@@ -305,7 +305,8 @@ Each language has a small set of questions, so a small gap between the scores of
 
 ## Safety evaluation
 
-[text: waiting for Evaluation. The list of tests is due in Lab 5. The results come 7 days after post-training ends, on the chat model.]
+[text: waiting for Evaluation. The dates are the Evaluation lead's ([comment on #878](https://github.com/theschoolofai/era-v5-lab/pull/878#issuecomment-7236006708)). The list of tests and how
+they are scored: in Lab 5. The results: on the chat model, 7 days after post-training ends.]
 
 ## Limitations and risks
 
@@ -450,10 +451,11 @@ How to fill it:
 | Quantized versions, and Serving | Quantization | yes, from the Quantization file `teams/12-quantization/model_card/quantized_versions_and_serving.md` ([#905](https://github.com/theschoolofai/era-v5-lab/pull/905)), with no edit. Every number waits for TSAI. Open for TSAI and Quantization: the router bias may be kept with the ERNIE export ([#838](https://github.com/theschoolofai/era-v5-lab/pull/838); job request [#907](https://github.com/theschoolofai/era-v5-lab/pull/907)). If TSAI chooses that route, the first bullet under "What every GGUF version loses" goes. Open for the KE2 lead and TSAI: the line that says the output head adds a bias for each token. KE2's design is not yet published, so this line needs their OK to stay | the source table in the Quantization file | Quantization: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7243018988)). The numbers wait for TSAI |
 | Intended use | Post-training, Release | the Release part: yes, drafted by Release. That the base model does not follow chat prompts is from the Evaluation lead ([comment on #878](https://github.com/theschoolofai/era-v5-lab/pull/878#issuecomment-7236006708)). The Post-training part: no | `publish_plan.md`, the Evaluation lead's comment | Post-training: no. Release: yes (the Release lead wrote this draft) |
 | Limitations and risks, and What this card does not claim | Evaluation, Release | the Release part: yes, drafted by Release from the sections of this card. The Evaluation part: no | the sections named in brackets; `updates/gate4.md` for the dry run | Evaluation: no. Release: yes (the Release lead wrote this draft) |
-| Sources | Release | yes, drafted by Release: the main source file of each section, and the one paper that the card cites | the review record rows above | Release: yes (the Release lead wrote this draft) |
+| Safety evaluation | Evaluation | a placeholder only. Its dates are from the Evaluation lead, and the sentence on the results is in the lead's words ([comment on #878](https://github.com/theschoolofai/era-v5-lab/pull/878#issuecomment-7236006708)) | the Evaluation lead's comment | Evaluation: yes for the scope ([comment on #878](https://github.com/theschoolofai/era-v5-lab/pull/878#issuecomment-7236006708)) |
+| Sources | Release | yes, drafted by Release: the main source file of each section, and the two papers that the card cites | the review record rows above | Release: yes (the Release lead wrote this draft) |
 | Every other section | the owner team in `model_card_outline.md` | no | waiting for the owner team | no |
 
-- [ ] `check_style.py` gives 0 errors
+- [x] `check_style.py` gives 0 errors
 - [ ] Every number in the text has TSAI approval
 - [ ] The text names teams only, and no person
 - [ ] Nothing from the internal list in `public_internal.md`
