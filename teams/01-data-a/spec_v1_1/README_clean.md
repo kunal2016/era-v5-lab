@@ -57,6 +57,10 @@ corpus-v1. `pipeline/clean.json` and `jobs/tokenizer_sample_v0_clean.json` pin i
 
 Both changes are made by `build/build_clean.py` while the sheet is frozen; `sheets/specv1_1.md` is unchanged.
 
+**When the sheet is unfrozen:**
+- DA-A5-002 is in `DEFERRED_RULES` only because `DEFER_AT_BUILD` in `build/build_clean.py` lists it. To keep it deferred, give its card (medicine 51) a `python deferred` fence, `STATUS = "DEFERRED"` and the same `DEFER_REASON`, remove it from `DEFER_AT_BUILD`, and move DA-B4-001's `\s+` into its card (medicine 53) with that build patch dropped. Checked on copies of the sheet and the build (29 Nov): the rebuild is `b9e78f73…` again, byte for byte, once the build's `literal()` reads the whole line; today it cuts a value at " #", so the reason's "#915" breaks the build, and writing "issue 915" instead builds `ef7b0da8…`, a new pin. A card changed while the build still makes the change stops the build; removing only the build's part rebuilds the old `d275556e…` exactly.
+- A rule leaves `DEFERRED_RULES` only through its card: `STATUS` back to `CANDIDATE` or `APPROVED`, an executable `python` fence, and code that keeps to lab rule 2 (NFC only). The rebuild then runs the rule again, so it is a new cleaner: a new sha256, both pins moved, and the tests, gold harm and a 1% rerun again, as for this change.
+
 **Tests:**
 - `python3 -m pytest spec_v1_1/tests -q`: **1,961 passed, 26 subtests passed**. `python3 -m unittest discover -s
   spec_v1_1/tests`: **206 tests, OK**, with no expected failures.
@@ -126,7 +130,8 @@ Both changes are made by `build/build_clean.py` while the sheet is frozen; `shee
     - **the shared F1 no longer replaces 1 e-mail address** (`24eb58a1f92356ad`). The address has a ligature next to
       it, and F1 finds it only after the fold.
   - The logs are `jobs/logs/2026-11-28-clean-fix-1pct/sample_math.txt`, `sample_math_rules.txt` and `sample_rest.txt`
-    (counts, document IDs and rule IDs only).
+    (counts, document IDs and rule IDs only). `sample_math_docs.txt` names all 409 documents, one per line: pack,
+    part, doc_id, old → new action, group (A5 only, B4 only, A5+B4), and the rules that changed it in each cleaner.
 
 ## Harm validation of the previous cleaner (after merged #88)
 
