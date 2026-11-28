@@ -288,8 +288,9 @@ main so that the row in §0 has its status, counts and gap.
 - **The split is Team 10's own.** From the 3,723 v1 rows, the close pool is 3,577 (116 statement-less and 30
   effort-suite tasks removed). The RL held-out set is 255 tasks, 252 of them in the close pool, and 82 pool tasks are in
   the SFT held-out split, 8 of them also held-out. So the training pool is 3,577 − 252 − 82 + 8 = 3,251. The id lists
-  are private (the manifest holds their sha256), so Team 1 cannot re-derive the split; the counts and sha256 in §0 agree
-  across #564's request file, `rl_data_v1_close.json` and the 28 Nov staging recipe.
+  are private (the manifest holds their sha256), so Team 1 cannot re-derive the split. The counts agree across #564's
+  request file, `rl_data_v1_close.json` and the 28 Nov staging recipe; the training-pool file's sha256 (`cd1aa76e…`)
+  is the same in the request file, the staging recipe and `capstone/rl_job_v1.py`.
 - **What is removed at training time** (`capstone/rl_job_v1.py`): the trained pool is the training pool minus the 66
   free-reward ids (`capstone/rl_exclusions_v1/free_reward_ids.txt`, sha256 `c9756895…`: 23 from the 18 Nov verifier
   audit and 43 found by `rl-data/free_reward_ids.py`) and the 55 effort-suite ids, which are already out of the close
