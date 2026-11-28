@@ -15,7 +15,9 @@ buffer on 10.7M parameters). Then it runs, each in a fresh process:
   ``fingerprints()``, as Team 7's save would keep them (``state_digest()`` already computes them).
 
 For each it prints the wall time, the peak memory (RSS) and the bytes read and written (Linux), and checks that both
-files hold the same tensors, bit for bit. ``--probe-device`` sets the device class of the saved probe bits: ``cpu``
+files hold the same tensors, bit for bit. Then it measures the scorer's side of ``--weights`` on the ``--verify files``
+file, in a fresh process after the model is built: the memory ``run_lab_ckpt.load_stripped()`` adds (Linux: the peak
+is reset after the build; anonymous memory apart from the mapped file); and one thread's sha256 rate on that file. ``--probe-device`` sets the device class of the saved probe bits: ``cpu``
 (the export compares them) or a GPU name (a GPU-trained run: the export runs the probe but cannot compare).
 
     python teams/09-evaluation/harness_lab/tests/bench_strip.py --work /tmp/bench --scale 1
@@ -129,6 +131,44 @@ rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform ==
 print(json.dumps({"seconds": round(t, 2), "peak_rss_bytes": rss, "read_bytes": r1 - r0, "written_bytes": w1 - w0}))
 '''
 
+LOAD = r'''
+import json, platform, sys, time
+from pathlib import Path
+sys.path[:0] = [sys.argv[1], sys.argv[1] + "/support/simulation", sys.argv[5], sys.argv[6]]
+import torch
+import model_def
+import run_lab_ckpt as rl
+from safetensors.torch import load_file
+L = json.loads(sys.argv[4]); w = Path(sys.argv[3]); mode = sys.argv[7]
+run_dir = Path(sys.argv[2])
+facts = rl.checkpoint_facts(run_dir, run_dir.as_posix(), rl.read_pointer(run_dir, None), None)
+from ckpt.ckpt import float_bits, key_spec   # imported before the measured part
+
+def status():   # Linux /proc/self/status, bytes
+    rows = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+    return {k: int(rows[k].split()[0]) * 1024 for k in ("VmRSS", "VmHWM", "RssAnon", "RssFile")}
+
+built = model_def.make(L)()   # the model is built first, outside the measured part
+
+class Scorer:
+    factory = staticmethod(lambda: built)
+    probe = staticmethod(model_def.probe)
+
+Path("/proc/self/clear_refs").write_text("5")   # reset the peak (VmHWM) to the current RSS
+s0 = status()
+t0 = time.perf_counter()
+if mode == "load":
+    m = rl.load_stripped(w, facts, Scorer)
+    s1 = status()    # while the model is alive; the file's mapping is closed
+elif mode == "sha256":
+    rl.sha256_file(w); t0 = time.perf_counter(); rl.sha256_file(w)   # the second pass: warm cache, CPU bound
+    s1 = status()
+t = time.perf_counter() - t0
+print(json.dumps({"seconds": round(t, 3), "model_rss_bytes": s0["VmRSS"], "model_anon_bytes": s0["RssAnon"],
+                  "peak_added_bytes": s1["VmHWM"] - s0["VmRSS"], "anon_added_bytes": s1["RssAnon"] - s0["RssAnon"],
+                  "file_bytes": w.stat().st_size, "machine": platform.machine(), "torch": torch.__version__}))
+'''
+
 
 def run(cmd: list[str]) -> dict:
     """Run one measured step in a fresh process; its last stdout line is its JSON result."""
@@ -166,9 +206,10 @@ def main(argv=None) -> int:
     code = a.work / "code"
     code.mkdir()
     (code / "model_def.py").write_text(MODEL_DEF)
-    build_py, export_py = code / "build.py", code / "export.py"
+    build_py, export_py, load_py = code / "build.py", code / "export.py", code / "load.py"
     build_py.write_text(BUILD)
     export_py.write_text(EXPORT)
+    load_py.write_text(LOAD)
     lay = layout(a.scale)
     built = run([sys.executable, str(build_py), str(TEAM07), json.dumps(lay), str(a.work), a.probe_device, str(code)])
     run_dir = a.work / "store" / "bench"
@@ -198,6 +239,20 @@ def main(argv=None) -> int:
     same = same_tensors(a.work / "export.safetensors", a.work / "strip-files.safetensors") \
         if "files" in a.variants.split(",") else None
     print(f"\nstrip --verify files gives the same tensors as export_safetensors, bit for bit: {same}")
+    if "files" in a.variants.split(","):
+        w = a.work / "strip-files.safetensors"
+        got = {m: run([sys.executable, str(load_py), str(TEAM07), str(run_dir), str(w), json.dumps(lay), str(code),
+                       str(LAB), m]) for m in ("load", "sha256")}
+        g = got["load"]
+        print(f"\nrun_lab_ckpt.load_stripped() on the {w.stat().st_size / 1e6:,.0f} MB file (fp32), in a fresh process "
+              f"after the model is built (RSS then {g['model_rss_bytes'] / 1e6:,.0f} MB, anonymous "
+              f"{g['model_anon_bytes'] / 1e6:,.0f} MB): {g['seconds']:.2f} s (sha256, key checks, strict load); "
+              f"peak RSS added {g['peak_added_bytes'] / 1e6:,.0f} MB, of which anonymous memory still held after the "
+              f"load {g['anon_added_bytes'] / 1e6:,.0f} MB. The rest is the mapped file (page cache the kernel can "
+              "reclaim), not a second copy.")
+        h = got["sha256"]
+        print(f"\nsha256 of the file, one thread, warm cache: {h['file_bytes'] / h['seconds'] / 1e9:.2f} GB/s "
+              f"({h['machine']}, torch {h['torch']})")
     return 0 if same in (True, None) else 1
 
 

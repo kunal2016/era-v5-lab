@@ -16,32 +16,45 @@ Command:
   python teams/09-evaluation/harness_lab/tests/bench_strip.py --work /tmp/d1 --scale 1    (and --scale 2)
   ... --strip <the strip before streaming, commit 861e2b7e>, and --group-mb 256 / 64, for the comparisons below
 
-Checks in the same state: harness_lab/tests on Linux, 95 passed, 3 runs (test_strip_ckpt.py: 19, one of them on a
-commit saved by FSDP2 over 2 ranks). The real Team 5 model check is in check_strip_team5.log.
+Checks in the same state: harness_lab/tests on Linux (test_strip_ckpt.py: 23, one of them on a commit saved by FSDP2
+over 2 ranks). The real Team 5 model check is in check_strip_team5.log.
 
-== 1. The final strip (streaming, default --group-mb 256) against the export
-commit: 176,398,881 parameters, 1,412.0 MB on disk (saved in 8.59 s); probe bits for 'cuda:NVIDIA H100 80GB HBM3'
-
-| Path | Wall time | Peak RSS | Read | Written |
-|---|---:|---:|---:|---:|
-| export_safetensors (as run_lab_ckpt.py) | 3.35 s | 2,692 MB | 3,546 MB | 2,118 MB |
-| strip --verify files | 0.85 s | 649 MB | 2,124 MB | 706 MB |
-| strip --verify fingerprints | 0.75 s | 931 MB | 713 MB | 706 MB |
-| strip --verify none | 0.45 s | 632 MB | 712 MB | 706 MB |
-| strip --verify files --dtype bfloat16 | 0.71 s | 515 MB | 2,124 MB | 353 MB |
-
-strip --verify files gives the same tensors as export_safetensors, bit for bit: True
-commit: 352,797,762 parameters, 2,823.7 MB on disk (saved in 17.65 s); probe bits for 'cuda:NVIDIA H100 80GB HBM3'
+== 1. The final strip (streaming, default --group-mb 256) against the export, and the scorer's side of --weights
+The last two lines of each run: run_lab_ckpt.load_stripped() on the --verify files file, after the model is built
+(Linux: the peak is reset with /proc/self/clear_refs after the build), and one thread's sha256 rate on that file.
+safetensors' load_file maps the file: the peak it adds is the file's pages (page cache the kernel can reclaim), and no
+anonymous memory is held after the load. The sha256 rate is for this ARM VM (aarch64, Apple M4 Pro host); the review
+of #917 measured 1.78 GB/s on an x86 laptop.
+commit: 176,398,881 parameters, 1,412.0 MB on disk (saved in 6.57 s); probe bits for 'cuda:NVIDIA H100 80GB HBM3'
 
 | Path | Wall time | Peak RSS | Read | Written |
 |---|---:|---:|---:|---:|
-| export_safetensors (as run_lab_ckpt.py) | 7.57 s | 5,040 MB | 7,082 MB | 4,235 MB |
-| strip --verify files | 1.81 s | 650 MB | 4,248 MB | 1,411 MB |
-| strip --verify fingerprints | 1.62 s | 764 MB | 1,425 MB | 1,411 MB |
-| strip --verify none | 1.09 s | 633 MB | 1,425 MB | 1,411 MB |
-| strip --verify files --dtype bfloat16 | 2.50 s | 527 MB | 4,248 MB | 706 MB |
+| export_safetensors (as run_lab_ckpt.py) | 3.31 s | 2,691 MB | 3,546 MB | 2,118 MB |
+| strip --verify files | 0.94 s | 649 MB | 2,124 MB | 706 MB |
+| strip --verify fingerprints | 0.81 s | 913 MB | 713 MB | 706 MB |
+| strip --verify none | 0.46 s | 632 MB | 712 MB | 706 MB |
+| strip --verify files --dtype bfloat16 | 0.74 s | 515 MB | 2,124 MB | 353 MB |
 
 strip --verify files gives the same tensors as export_safetensors, bit for bit: True
+
+run_lab_ckpt.load_stripped() on the 706 MB file (fp32), in a fresh process after the model is built (RSS then 1,147 MB, anonymous 1,060 MB): 0.26 s (sha256, key checks, strict load); peak RSS added 707 MB, of which anonymous memory still held after the load 0 MB. The rest is the mapped file (page cache the kernel can reclaim), not a second copy.
+
+sha256 of the file, one thread, warm cache: 2.85 GB/s (aarch64, torch 2.15.0+cpu)
+commit: 352,797,762 parameters, 2,823.7 MB on disk (saved in 16.69 s); probe bits for 'cuda:NVIDIA H100 80GB HBM3'
+
+| Path | Wall time | Peak RSS | Read | Written |
+|---|---:|---:|---:|---:|
+| export_safetensors (as run_lab_ckpt.py) | 7.45 s | 5,040 MB | 7,082 MB | 4,235 MB |
+| strip --verify files | 2.02 s | 650 MB | 4,248 MB | 1,411 MB |
+| strip --verify fingerprints | 1.65 s | 792 MB | 1,425 MB | 1,411 MB |
+| strip --verify none | 1.22 s | 633 MB | 1,425 MB | 1,411 MB |
+| strip --verify files --dtype bfloat16 | 1.77 s | 556 MB | 4,248 MB | 706 MB |
+
+strip --verify files gives the same tensors as export_safetensors, bit for bit: True
+
+run_lab_ckpt.load_stripped() on the 1,411 MB file (fp32), in a fresh process after the model is built (RSS then 1,989 MB, anonymous 1,901 MB): 0.53 s (sha256, key checks, strict load); peak RSS added 1,413 MB, of which anonymous memory still held after the load 0 MB. The rest is the mapped file (page cache the kernel can reclaim), not a second copy.
+
+sha256 of the file, one thread, warm cache: 2.53 GB/s (aarch64, torch 2.15.0+cpu)
 
 == 2. Before and after streaming (the strip of commit 861e2b7e, which held all weights and read the file back for its
    sha256, against the streaming strip with 1 GB groups). Scale 4 (705M parameters) could not be built in 16 GB: the

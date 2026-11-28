@@ -5,7 +5,8 @@ In simple words: ``make_lab_store.py`` saves a real Team 5 ``LanguageModel`` (an
 and Team 4's byte table) through Team 7's Checkpointer. For every commit this script then checks that
 
 1. ``strip_ckpt.py`` writes the same tensors as ``export_safetensors()``, bit for bit (keys, dtypes, values);
-2. the strip loads strictly into a fresh Team 5 model (the scorer's ``factory()``), in the saved dtype and in bf16;
+2. the strip loads strictly into a fresh Team 5 model (the scorer's ``factory()``), in the saved dtype and in bf16, and
+   ``run_lab_ckpt.load_stripped()`` refuses the bf16 strip (converted floats; it is for Team 12 only);
 3. ``run_lab_ckpt.load_stripped()`` finds the probe loss bits equal to the saved ones (the commit is made on CPU);
 4. tensors that share memory in the model (tied weights) are reported, with what the commit and the strip hold.
 
@@ -120,6 +121,12 @@ def main(argv=None) -> int:
         rec16 = sc.strip(run_dir, step, a.work / f"strip16-{step}.safetensors", dtype="bfloat16")
         m16 = scorer.factory()
         m16.load_state_dict(load_file(str(a.work / f"strip16-{step}.safetensors")), strict=True)
+        try:
+            rl.load_stripped(a.work / f"strip16-{step}.safetensors", facts, scorer)
+            check(False, f"step {step}: load_stripped took a bf16 strip of an fp32 run (its scores would share the v1 key)")
+        except SystemExit as err:
+            check("converted" in str(err), f"step {step}: load_stripped refuses the bf16 strip ({rec16['converted']} "
+                                           f"tensors converted), it is for Team 12 only")
         check(rec16["weights_bytes"] < 0.6 * rec["weights_bytes"] or not any(
             v.dtype == torch.float32 for v in s.values()), f"step {step}: bf16 strip loads strictly "
                                                            f"({rec16['weights_bytes']:,} against {rec['weights_bytes']:,} bytes)")

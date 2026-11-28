@@ -4,9 +4,11 @@
 In simple words: Team 7's ``export_safetensors()`` copies the whole commit (weights and optimizer state) to a local
 folder, builds the model twice on CPU, and runs the probe batch on CPU even when the saved probe bits are for a GPU and
 so are never compared. This script reads the commit in place and loads only the ``model.*`` tensors, in their saved
-dtype (or bf16 with ``--dtype bf16``), with no model class and no second copy. It writes one file and a small JSON
+dtype (or bf16 with ``--dtype bfloat16``), with no model class and no second copy. It writes one file and a small JSON
 record beside it. ``run_lab_ckpt.py --weights <file>`` scores that file, and Team 12's ``run_loop.py --weights`` can
-quantize the same file, so a commit is converted once and not once per reader.
+quantize the same file, so a commit is converted once and not once per reader. A file whose floats were converted
+(``--dtype bfloat16`` on an fp32 run) is for Team 12 only: ``run_lab_ckpt.py --weights`` refuses it, because its scores
+would carry the same v1 key as the scores of the saved weights. It also refuses a strip made with ``--verify none``.
 
     python teams/09-evaluation/harness_lab/strip_ckpt.py --run-dir <store>/<run> --step 1221 \\
         --out <dir>/step_1221.safetensors
@@ -37,7 +39,6 @@ import concurrent.futures
 import hashlib
 import json
 import os
-import resource
 import shutil
 import sys
 import time
@@ -76,6 +77,11 @@ def io_counters() -> dict:
 
 
 def peak_rss_bytes() -> int:
+    """Peak memory of this process, or 0 where the resource module does not exist (Windows)."""
+    try:
+        import resource
+    except ImportError:
+        return 0
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return rss if sys.platform == "darwin" else rss * 1024  # macOS reports bytes, Linux kilobytes
 
@@ -112,7 +118,8 @@ def strip(run_dir: Path, step: int | None, out: Path, dtype: str = "saved", veri
     """Write the weights of one commit to ``out`` and the record to ``out`` + ``.json``. Returns the record.
 
     A file of the commit that disappears while it is read (retention deleted the commit) is a StripError, and so is a
-    disk without room for the file: nothing is left behind in either case."""
+    disk without room for the file. In both cases neither ``out`` nor its record is written: both go to temporary files
+    first, the record is complete before the file is moved into place, and the record is moved last."""
     from torch.distributed.checkpoint.api import CheckpointException  # dcp wraps a missing or unreadable file in it
 
     tmps = [out.with_name(f".{out.name}.{os.getpid()}.tmp"), out.with_name(f".{out.name}.json.{os.getpid()}.tmp")]
@@ -250,10 +257,10 @@ def _strip(run_dir, step, out, dtype, verify, jobs, tmps, group_bytes) -> dict:
                 h.update(data)
             del target
     weights_sha = h.hexdigest()
-    os.replace(tmps[0], out)
     t_write = time.perf_counter() - t_write - t_load - t_fp
     if verify == "fingerprints":
         t_verify = t_fp
+    commit_bytes = sum((folder / name).stat().st_size for name in man["files"])  # before anything is moved into place
 
     io1 = io_counters()
     record = {
@@ -264,13 +271,14 @@ def _strip(run_dir, step, out, dtype, verify, jobs, tmps, group_bytes) -> dict:
         "model_revision": hashlib.sha256(raw).hexdigest(),
         "weights": out.name,
         "weights_sha256": weights_sha,
-        "weights_bytes": out.stat().st_size,
+        "weights_bytes": 8 + len(head) + offset,
         "dtype": dtype,
+        "converted": sum(out_dt[k] != saved_dt[k] for k in want),   # tensors whose dtype the strip changed
         "tensors": len(want),
         "parameters": sum(numel(v) for v in shapes.values()),
         "groups": len(groups),
         "group_bytes": group_bytes,
-        "commit_bytes": sum((folder / name).stat().st_size for name in man["files"]),
+        "commit_bytes": commit_bytes,
         "probe_loss": man.get("probe_loss") or {},
         "verify": verify,
         "seconds": {"verify": round(t_verify, 3), "load": round(t_load, 3), "write": round(t_write, 3),
@@ -281,7 +289,13 @@ def _strip(run_dir, step, out, dtype, verify, jobs, tmps, group_bytes) -> dict:
         record["io"] = {k: io1[k] - io0[k] for k in io0}
     tmp_rec = tmps[1]
     tmp_rec.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp_rec, out.with_name(out.name + ".json"))  # written last: a record means the file is complete
+    os.replace(tmps[0], out)
+    try:
+        os.replace(tmp_rec, out.with_name(out.name + ".json"))  # moved last: a record means the file is complete
+    except OSError:
+        out.unlink(missing_ok=True)   # and an older record of this name with it: a file and a record that disagree
+        out.with_name(out.name + ".json").unlink(missing_ok=True)
+        raise
     return record
 
 
@@ -292,12 +306,14 @@ def main(argv=None) -> int:
     ap.add_argument("--step", type=int, help="the commit of this step (default: the one latest.json names)")
     ap.add_argument("--out", type=Path, required=True, help="the .safetensors file to write (record: <out>.json)")
     ap.add_argument("--dtype", default="saved", choices=["saved", "bfloat16", "float32"],
-                    help="saved: as in the commit (the scores do not change); bfloat16 halves the file of an fp32 run "
-                         "(no float16: fp32 weights above 65,504 would become inf)")
+                    help="saved: as in the commit (the scores do not change); bfloat16 halves the file of an fp32 run, "
+                         "for Team 12's quantize stages (run_lab_ckpt.py --weights refuses a converted file; no "
+                         "float16: fp32 weights above 65,504 would become inf)")
     ap.add_argument("--verify", default="auto", choices=["auto", "fingerprints", "files", "none"],
                     help="fingerprints: each weight against MANIFEST.json fingerprints (reads the weights only); "
                          "files: sha256 of every file MANIFEST.json lists (as export_safetensors); auto: fingerprints "
-                         "if MANIFEST.json has them, else files")
+                         "if MANIFEST.json has them, else files; none: no check, for the bench only "
+                         "(run_lab_ckpt.py --weights refuses such a file)")
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="files hashed in parallel")
     ap.add_argument("--group-mb", type=int, default=256,
                     help="tensors loaded and written together, in MB of saved bytes; the peak memory beyond Python is "

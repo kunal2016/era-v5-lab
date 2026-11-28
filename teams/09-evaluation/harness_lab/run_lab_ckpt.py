@@ -460,9 +460,22 @@ def export_store(run_dir: Path, facts: dict, scorer):
     return model
 
 
+CHECKED_STRIP = ("files", "fingerprints")   # strip_ckpt.py --verify values that checked the weights it read
+
+
 def load_stripped(weights: Path, facts: dict, scorer):
-    """A file written by strip_ckpt.py for this commit, checked against its record, loaded strictly."""
-    from ckpt.ckpt import float_bits
+    """A file written by strip_ckpt.py for this commit, checked against its record and MANIFEST.json, loaded strictly.
+
+    Refused: a strip of another commit, a changed file, a strip whose weights were not checked against the commit
+    (``--verify none``), and a strip whose floats were converted (``--dtype bfloat16`` on an fp32 run). A converted
+    strip scores differently from the saved weights, but its records would carry the same ``model_revision``,
+    ``format`` and ``dtype``, so the two scores would share one v1 key. As in the export, the scorer's model must have
+    the ``model.*`` keys, shapes and dtypes of MANIFEST.json, and so must the file.
+
+    Memory: ``load_file`` maps the file (safetensors), so the load adds file-backed page cache that the kernel can
+    reclaim, not a second copy (``logs/strip_bench.log``). The CPU holds the scorer's model, as built by ``factory()``.
+    """
+    from ckpt.ckpt import float_bits, key_spec
     from safetensors.torch import load_file
 
     record_path = weights.with_name(weights.name + ".json")
@@ -474,22 +487,36 @@ def load_stripped(weights: Path, facts: dict, scorer):
     if rec["path"] != facts["pointer_path"] or rec["model_revision"] != facts["model_revision"]:
         raise SystemExit(f"{weights} is the strip of {rec['path']} (model_revision {rec['model_revision'][:12]}), not "
                          f"of {facts['pointer_path']} ({facts['model_revision'][:12]})")
+    if rec.get("verify") not in CHECKED_STRIP:
+        raise SystemExit(f"{weights}: made with --verify {rec.get('verify')}, so its weights were not checked against "
+                         f"the commit; strip again with --verify auto, files or fingerprints")
+    if rec.get("converted", 1):
+        raise SystemExit(f"{weights}: {rec.get('converted', 'some')} tensor(s) converted to {rec['dtype']}; its scores "
+                         "would share the v1 key of the saved weights. Score a strip in the saved dtype (--dtype saved)")
     got = sha256_file(weights)
     if got != rec["weights_sha256"]:
         raise SystemExit(f"{weights}: sha256 {got[:16]}, its record says {rec['weights_sha256'][:16]}")
+    want = {k: v for k, v in facts["manifest"]["keys"].items() if k.startswith("model.")}
     model = scorer.factory()
-    model.load_state_dict(load_file(str(weights)), strict=True)
+    sd = load_file(str(weights))   # mapped: the shapes and dtypes are read without touching the data
+    for name, have in (("the scorer's model", key_spec({"model": model.state_dict()})),
+                       (str(weights), key_spec({"model": sd}))):
+        if have != want:   # the export's own check (Team 7 ckpt.py: "export key mismatch")
+            other = sorted(k for k in set(have) & set(want) if have[k] != want[k])
+            raise SystemExit(f"{name} differs from MANIFEST.json keys: missing {sorted(set(want) - set(have))[:3]}, "
+                             f"extra {sorted(set(have) - set(want))[:3]}, other shape or dtype {other[:3]}")
+    model.load_state_dict(sd, strict=True)
+    del sd
     saved = (facts["manifest"].get("probe_loss") or {}).get("cpu")
-    if saved is not None and rec["dtype"] == "saved":
+    if saved is not None:
         bits = float_bits(scorer.probe(model))
         if bits != saved:
             raise SystemExit(f"{weights}: probe loss bits {bits} differ from the saved {saved}; not scored")
         print(f"load ok: stripped weights of step {rec['step']}, sha256 and keys checked, probe loss bits equal the "
               "saved ones")
     else:
-        why = (f"the weights were converted to {rec['dtype']}" if saved is not None else
-               f"the saved probe loss is for {', '.join(facts['probe_classes']) or 'no device'}")
-        print(f"load ok: stripped weights of step {rec['step']}, sha256 and keys checked; probe not compared ({why})")
+        print(f"load ok: stripped weights of step {rec['step']}, sha256 and keys checked; probe not compared (the saved "
+              f"probe loss is for {', '.join(facts['probe_classes']) or 'no device'})")
     return model
 
 

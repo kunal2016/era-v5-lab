@@ -148,7 +148,7 @@ def test_the_strip_does_not_read_the_optimizer_state(store, tmp_path):
     weights = rec["parameters"] * 4
     shards = sum(f.stat().st_size for f in (store / COMMIT).glob("*.distcp"))
     assert shards > 2.5 * weights
-    # read: the dcp metadata, the weight bytes, and the written file read back for its sha256 (2 x weights)
+    # read: the dcp metadata and the weight bytes; the written file is hashed on the way, never read back
     assert rec["io"]["read_bytes"] < 0.8 * shards
 
 
@@ -228,6 +228,8 @@ def test_a_shard_deleted_during_the_strip_is_a_clean_error(store, tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir() if "s.safetensors" in p.name) == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows refuses os.replace onto a file another process has open; "
+                                                   "the eval node is Linux")
 def test_two_strips_of_one_commit_at_once_leave_a_matching_file_and_record(store, tmp_path):
     """Two processes strip the same commit to the same file at the same moment: each writes its own temporary files,
     and the file and the record that remain agree."""
@@ -343,11 +345,58 @@ def test_weights_score_the_same_as_the_export_and_check_the_probe(store, tmp_pat
     assert "probe loss bits equal the saved ones" in capsys.readouterr().out
 
 
-def test_weights_converted_to_bf16_are_not_probe_compared(store, tmp_path, capsys):
-    sc.strip(store, 10, tmp_path / "h.safetensors", dtype="bfloat16")
+def test_weights_converted_to_bf16_are_refused(store, tmp_path):
+    """A bf16 strip of an fp32 run scores differently (the stub: 29.4690 against 29.4698) but its records
+    would carry the same model_revision, format and dtype: one v1 key for two scores. It is for Team 12 only."""
+    rec = sc.strip(store, 10, tmp_path / "h.safetensors", dtype="bfloat16")
+    assert rec["converted"] == 5      # a.weight, a.bias, b.weight, b.bias and scale; mask (bool) and lens (int16) stay
+    with pytest.raises(SystemExit, match="converted to bfloat16"):
+        score(store, tmp_path, "--weights", str(tmp_path / "h.safetensors"))
+
+
+def test_float32_on_an_fp32_run_converts_nothing_and_is_probe_compared(store, tmp_path, capsys):
+    rec = sc.strip(store, 10, tmp_path / "s.safetensors", dtype="float32")
+    assert rec["converted"] == 0
     capsys.readouterr()
-    score(store, tmp_path, "--weights", str(tmp_path / "h.safetensors"))
-    assert "probe not compared (the weights were converted to bfloat16)" in capsys.readouterr().out
+    score(store, tmp_path, "--weights", str(tmp_path / "s.safetensors"))
+    assert "probe loss bits equal the saved ones" in capsys.readouterr().out
+
+
+def test_weights_not_checked_against_the_commit_are_refused(store, tmp_path):
+    sc.strip(store, 10, tmp_path / "s.safetensors", verify="none")
+    with pytest.raises(SystemExit, match="were not checked against the commit"):
+        score(store, tmp_path, "--weights", str(tmp_path / "s.safetensors"))
+
+
+def test_a_file_whose_tensors_differ_from_the_manifest_keys_is_refused(store, tmp_path):
+    """A file that matches its own record but not the commit's keys (a tensor of another dtype): the export's key
+    check, done on the file too."""
+    from safetensors.torch import load_file, save_file
+    w = tmp_path / "s.safetensors"
+    sc.strip(store, 10, w)
+    t = load_file(str(w))
+    t["b.bias"] = t["b.bias"].double()
+    save_file(t, str(w))
+    rec_path = w.with_name(w.name + ".json")
+    rec = json.loads(rec_path.read_text())
+    rec_path.write_text(json.dumps(dict(rec, weights_sha256=hashlib.sha256(w.read_bytes()).hexdigest())))
+    with pytest.raises(SystemExit, match="safetensors differs from MANIFEST.json keys"):
+        score(store, tmp_path, "--weights", str(w))
+
+
+def test_a_record_that_cannot_be_moved_into_place_leaves_no_file(store, tmp_path, monkeypatch):
+    """The record is moved last; if that fails, the file goes too, so a file never stays without its record."""
+    real, calls = os.replace, []
+
+    def flaky(src, dst):
+        calls.append(dst)
+        if str(dst).endswith(".json"):
+            raise OSError("disk gone")
+        return real(src, dst)
+    monkeypatch.setattr(sc.os, "replace", flaky)
+    with pytest.raises(sc.StripError):
+        sc.strip(store, 10, tmp_path / "s.safetensors")
+    assert sorted(p.name for p in tmp_path.iterdir() if "s.safetensors" in p.name) == []
 
 
 def test_weights_of_another_commit_or_a_changed_file_are_refused(store, tmp_path):

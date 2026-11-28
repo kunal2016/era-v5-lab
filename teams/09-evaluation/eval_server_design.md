@@ -13,8 +13,10 @@ that gives it.
 
 ## 1. What we know
 
-- **Fact (planning assumption, not a decision):** one node, 8 GPUs with 80 GB each (Lab 5 briefing, Teams 5 and 7). Team
-  5 designs a model of about 30B total parameters (8% to 10% active) and one of about 100B (2% to 3% active).
+- **Fact (planning assumption, not a decision):** one node, 8 GPUs with 80 GB each (Lab 5 briefing, Teams 5 and 7). The
+  model is a mixture of experts, so the parameters active per token are a fraction of the total. This design states no
+  model size (Lab rule 5, 28 Nov): its numbers are per 1B parameters, total or active, to be multiplied at the
+  production scale TSAI sets.
 - **Fact:** the checkpoint interval rule gives "10 min at 64 to 256 GPUs and up to 30 min on a single 8-GPU node"
   (`../07-infrastructure/docs/checkpoint_interval.md`, summary). Dry run 2 saved every 600 s: its interval commits are
   660 s to 697 s apart, and the final commit came 340 s after the one before
@@ -90,35 +92,37 @@ What `export_safetensors()` does per checkpoint today (`../07-infrastructure/ckp
 5. it runs the probe batch through that model on CPU, then compares the bits with the saved ones only if the saved probe
    is for the same device class (`saved is None or bits == saved`).
 
-At the dry run sizes this costs 43 s to 52 s on the T4 (section 1). At the main-run size it is the largest part of the
-cost per checkpoint. The numbers below are formulas for the main-run sizes (bytes = parameters x 4 for fp32), with the
-storage dtype as the assumption; the measured rows at dry run 2 size follow the findings:
+At the dry run sizes this costs 43 s to 52 s on the T4 (section 1). At the production scale TSAI sets it is the largest
+part of the cost per checkpoint, because it grows with the total parameters. The numbers below are per 1B parameters,
+with fp32 storage as the assumption; the measured rows at dry run 2 size follow the findings:
 
-| | Dry run 2 (176M) | 30B | 100B |
-|---|---:|---:|---:|
-| Weights, fp32 | 705.6 MB | 120 GB | 400 GB |
-| Weights and one optimizer buffer, fp32 (what step 1 copies) | 1,453.8 MB (with AdamW's two buffers on 10.7M) | about 240 GB | about 800 GB |
-| Weights share of the bytes copied | 48.5% | about 50% | about 50% |
-| CPU memory for steps 2 and 4 (two fp32 models) | 1.4 GB | 240 GB | 800 GB |
-| Read time of the whole commit at 1 GB/s / 5 GB/s | 1.5 s / 0.3 s | 240 s / 48 s | 800 s / 160 s |
-| Read time of the weights only, bf16, at 1 GB/s / 5 GB/s | 0.4 s / 0.1 s | 60 s / 12 s | 200 s / 40 s |
+| | Dry run 2 (176M) | Per 1B parameters |
+|---|---:|---:|
+| Weights, fp32 | 705.6 MB | 4 GB |
+| Weights and one optimizer buffer, fp32 (what step 1 copies) | 1,453.8 MB (with AdamW's two buffers on 10.7M) | about 8 GB |
+| Weights share of the bytes copied | 48.5% | about 50% |
+| Peak CPU memory of the export (measured: 340 MB + 3.33 x the fp32 weight bytes, F2) | 2,691 MB | about 13.3 GB |
+| Read time of the whole commit at 1 GB/s / 5 GB/s | 1.5 s / 0.3 s | 8 s / 1.6 s |
+| Read time of the weights only, fp32, at 1 GB/s / 5 GB/s | 0.7 s / 0.14 s | 4 s / 0.8 s |
 
-How the numbers are made: bytes = parameters x 4 for fp32 (x 2 for bf16); "one optimizer buffer" is Muon's momentum,
-which holds most parameters (165.7M of 176.4M in dry run 2). 1 and 5 GB/s are example read rates, not measurements.
+How the numbers are made: bytes = parameters x 4 for fp32; "one optimizer buffer" is Muon's momentum, which holds most
+parameters (165.7M of 176.4M in dry run 2). 1 and 5 GB/s are example read rates, not measurements.
 
 **Findings (checked in the code, then measured):**
 
 - **F1. Half the bytes copied are not needed.** Step 1 copies the optimizer state too; scoring needs only the `model.*`
-  tensors. Measured on a commit of one tenth of dry run 2's size: a dcp load of the model keys alone read 76.5 MB of a
-  147.8 MB shard file (weights 70.6 MB, the rest dcp metadata), so dcp reads only the bytes it is asked for, in place,
-  from a mounted store.
-- **F2. Two fp32 models on CPU** (steps 2 and 4): 240 GB of RAM at 30B and 800 GB at 100B. Step 4 exists only to check
-  that the file round-trips.
+  tensors. Measured (`logs/strip_bench.log`, `--verify fingerprints`): a load of the model keys alone read 713 MB of a
+  1,412 MB commit at 176M (the weights are 706 MB), and 1,425 MB of 2,824 MB at 353M. So dcp reads only the bytes it is
+  asked for, in place, from a mounted store.
+- **F2. Two fp32 models on CPU** (steps 2 and 4), and the copy beside them. The export's peak memory was 2,691 MB at 176M
+  and 5,040 MB at 353M (`logs/strip_bench.log`): 340 MB + 3.33 x the fp32 weight bytes, about 13.3 GB per 1B
+  parameters. Step 4 exists only to check that the file round-trips.
 - **F3. The probe forward pass on CPU is wasted for a GPU-trained run.** The trainer saves the probe bits for its own
   device class (`probe_loss: {device_class: bits}`, where a GPU class is `cuda:<GPU name>`), so the CPU export never
   compares them. Step 5 still runs the full forward pass, on one CPU thread. The probe is 2 x 32 tokens
-  (`lm_eval_lab.PROBE_SHAPE`), so at 30B it is about 2 x 30e9 x 64 = 3.8 TFLOP on one CPU thread, with 120 GB of fp32
-  weights in RAM, for a result nobody reads.
+  (`lm_eval_lab.PROBE_SHAPE`), so its forward pass is about 2 x (active parameters) x 64 FLOP: 128 GFLOP per 1B active
+  parameters, on one CPU thread, with every weight in RAM (4 GB per 1B total parameters in fp32), for a result nobody
+  reads.
 - **F4. Each checkpoint is converted twice.** The watcher's scorer and Team 12's `run_loop.py` `strip` stage each call
   `export_safetensors()` on the same commit (#886 says so: "a 'keep the exported file' option in
   `run_lab_ckpt.export_store` would remove that copy").
@@ -130,19 +134,27 @@ which holds most parameters (165.7M of 176.4M in dry run 2). 1 and 5 GB/s are ex
 **Built: `harness_lab/strip_ckpt.py`, and `run_lab_ckpt.py --weights`.** The strip reads the commit in place and loads
 only the `model.*` tensors, in groups of `--group-mb` (default 256 MB of saved bytes). It writes the safetensors file as
 it loads: the header first (every shape and dtype is in MANIFEST.json), then each group, hashed on the way. So it holds
-one group in memory, never the whole model, and never reads its file back. bf16 is converted by the load itself. Checks:
+one group in memory, never the whole model, and never reads its file back. Checks:
 `--verify files` hashes every file MANIFEST.json lists, in parallel, as the export does; `--verify fingerprints` checks
 each loaded weight against MANIFEST.json `fingerprints` (F5); `--verify auto` (default) takes fingerprints when they are
-there. The record (`<file>.json`: commit path, `model_revision`, weights sha256) is written last. `run_lab_ckpt.py
---weights <file>` scores the file with no export: the record must name this commit and the file sha256 must match; the
-probe is compared where it can be (saved bits for `cpu`, weights in the saved dtype) and "not compared" is printed
-otherwise, as the export prints.
+there. The record (`<file>.json`: commit path, `model_revision`, weights sha256, the check used, the number of tensors
+converted) is written last. `run_lab_ckpt.py --weights <file>` scores the file with no export: the record must name this
+commit, the file sha256 must match, and, as in the export, the scorer's model and the file must both have the `model.*`
+keys, shapes and dtypes of MANIFEST.json. The probe is compared where it can be (saved bits for `cpu`) and "not
+compared" is printed otherwise, as the export prints.
+
+`--weights` refuses two kinds of strip. A strip made with `--verify none` (a bench option) checked nothing against the
+commit. A strip whose floats were converted (`--dtype bfloat16` on an fp32 run) scores differently from the saved
+weights (in the stub test 29.4690 against 29.4698), but its records would carry the same `model_revision`, `format` and
+`dtype`, so two scores would share one v1 key. On a GPU the scorer's bf16 autocast hides most of the difference, but not
+all of it: norm weights and embeddings are used outside autocast. A bf16 strip is for Team 12's quantize stages only.
 
 **Correctness, tested:**
 - **The real Team 5 model** (`tests/check_strip_team5.py`, `logs/check_strip_team5.log`): dry run 2's own arm
   (`dryrun2.yaml`: 176,398,881 parameters, KAS v2 head, 483 tensors) and `t2.yaml` (237,052,416 parameters, 477
   tensors), each at full depth and with 2 layers, 2 commits each. For every commit the strip equals the export bit for
-  bit, loads strictly into a fresh Team 5 model, and gives the saved probe loss bits; the bf16 strip loads strictly too.
+  bit, loads strictly into a fresh Team 5 model, and gives the saved probe loss bits; `load_stripped()` refuses the bf16
+  strip.
   Neither model has tensors that share memory (`t2.yaml` says `tied_embeddings_intended: true`, but the model built has
   no tied tensor).
 - **Sharded commits:** a commit saved by FSDP2 over 2 ranks (DTensor shards in 2 files, an int16 buffer) strips to
@@ -150,35 +162,45 @@ otherwise, as the export prints.
 - **The file itself:** one tensor per group, a few per group and all in one group give the same file content, which
   safetensors' own reader opens; 0-dim, bool and int16 tensors keep their dtype (a bf16 strip converts floats only).
 - **Failures:** a damaged byte (file check, or fingerprint check for the weights), a strip of another commit, a changed
-  file, a file deleted during the strip (also inside dcp), a full disk, and two strips of one commit at once.
-- 19 tests in `tests/test_strip_ckpt.py`; the whole `harness_lab/tests` folder: 95 passed on Linux, 3 runs.
+  file, a file whose tensors differ from MANIFEST.json, a converted or unchecked strip given to the scorer, a file deleted
+  during the strip (also inside dcp), a record that cannot be moved into place, a full disk, and two strips of one commit
+  at once.
+- 23 tests in `tests/test_strip_ckpt.py`; the whole `harness_lab/tests` folder: 99 passed on Linux, 3 runs.
 
 **Measured** (`logs/strip_bench.log`: a commit with dry run 2's parameter split, 176,398,881 parameters, 1,412 MB on
 disk, and twice that; Linux, 4 CPUs, torch 2.15.0 CPU, page cache warm; each path in a fresh process):
 
 | Path | 176M: time | peak RSS | read | written | 353M: time | peak RSS | read |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `export_safetensors()`, as `run_lab_ckpt.py` calls it | 3.35 s | 2,692 MB | 3,546 MB | 2,118 MB | 7.57 s | 5,040 MB | 7,082 MB |
-| strip, `--verify files` (the same guarantee) | 0.85 s | 649 MB | 2,124 MB | 706 MB | 1.81 s | 650 MB | 4,248 MB |
-| strip, `--verify fingerprints` (F5) | 0.75 s | 931 MB | 713 MB | 706 MB | 1.62 s | 764 MB | 1,425 MB |
-| strip, `--verify files --dtype bfloat16` | 0.71 s | 515 MB | 2,124 MB | 353 MB | 2.50 s | 527 MB | 4,248 MB |
+| `export_safetensors()`, as `run_lab_ckpt.py` calls it | 3.31 s | 2,691 MB | 3,546 MB | 2,118 MB | 7.45 s | 5,040 MB | 7,082 MB |
+| strip, `--verify files` (the same guarantee) | 0.94 s | 649 MB | 2,124 MB | 706 MB | 2.02 s | 650 MB | 4,248 MB |
+| strip, `--verify fingerprints` (F5) | 0.81 s | 913 MB | 713 MB | 706 MB | 1.65 s | 792 MB | 1,425 MB |
+| strip, `--verify files --dtype bfloat16` (Team 12 only) | 0.74 s | 515 MB | 2,124 MB | 353 MB | 1.77 s | 556 MB | 4,248 MB |
 
-- The strip writes the same tensors as the export, bit for bit. It is 3.9 to 4.2 times faster and writes 3 times less.
+The bench ran on an ARM VM (aarch64, 4 CPUs of an Apple M4 Pro). On x86 the times differ; the ratios are what to read.
+
+- The strip writes the same tensors as the export, bit for bit. It is 3.5 to 3.7 times faster and writes 3 times less.
 - **Peak memory is set by the group size, not the model size:** about 650 MB at 176M and at 353M parameters, where the
   export grows with the model (2,692 MB to 5,040 MB). With 64 MB groups the peak falls to 433 MB and 529 MB. Before
   streaming, the strip needed 1,186 MB and 2,030 MB.
 - With fingerprints the strip reads the weights only: 5 times less than the export (713 MB against 3,546 MB).
-- The bf16 row at 353M took 2.50 s here and 1.63 to 2.04 s in the other runs of the log: its time varies between runs.
+- **The scorer's side** (`run_lab_ckpt.py --weights`, same log): `load_stripped()` takes 0.26 s on the 706 MB file and
+  0.53 s on the 1,411 MB file (sha256, key checks, strict load). safetensors maps the file, so the load adds the file's
+  pages (page cache the kernel can reclaim), and no anonymous memory is held after it. The CPU memory it needs is the
+  scorer's model as `factory()` builds it (section 6), not a second copy.
 - Not measured above 353M: the bench's build of a 705M commit (weights, gradients, optimizer state and the save's
-  staging copy) did not fit in 16 GB. The export's memory at 30B is then an estimate (it doubled from 176M to 353M, so
-  about 450 GB at 30B); the strip's stays at the group size plus Python.
+  staging copy) did not fit in 16 GB. The export's memory per 1B parameters is the fit of F2 to the two sizes; the
+  strip's stays at the group size plus Python.
 
 **Proposal (one strip per checkpoint):**
-1. The eval node runs `strip_ckpt.py` once per commit, outside the GPU slot lock (it uses only CPU and disk), so the
-   strip of the next commit overlaps the scoring of this one. The Tier A scorer, the Tier B scorer and Team 12's
-   quantize stages all read its one file (`run_lab_ckpt.py --weights`, `run_loop.py --weights`). The file is deleted
-   when every stage that reads it has its marker (the newest 2 strips are kept, plus any commit still waiting for a
-   stage).
+1. The eval node runs `strip_ckpt.py` once per commit, in the saved dtype, outside the GPU slot lock (it uses only CPU
+   and disk), so the strip of the next commit overlaps the scoring of this one. The Tier A scorer, the Tier B scorer and
+   Team 12's quantize stages all read its one file (`run_lab_ckpt.py --weights`, `run_loop.py --weights`). The file is
+   deleted when every stage that reads it has its marker (the newest 2 strips are kept, plus any commit still waiting
+   for a stage).
+   **Ask to Team 12:** `run_loop.py --weights` hashes the file only. Please also check its record, as
+   `run_lab_ckpt.py --weights` does: the commit path and `model_revision` must be the commit the report names, and
+   `verify` must not be `none`.
 2. Team 7 keeps the `model.*` fingerprints in MANIFEST.json (F5); the strip then uses them by itself (`--verify auto`).
 3. The probe check runs only where it can compare. **Open:** whether bits saved on the training GPUs can match on the
    eval GPUs (the same GPU model and the same deterministic settings are needed: Team 7).
@@ -207,15 +229,24 @@ Points 2 and 3 are watcher changes. They are not built yet.
 
 ## 6. What hardware it needs
 
-- **GPU memory for scoring (weights in bf16, formula):** 30B is 60 GB, so it fits one 80 GB GPU with about 20 GB left
-  for activations of short multiple-choice prompts. 100B is 200 GB, so it needs 3 GPUs in bf16, or 2 at 8 bits (about
-  100 GB), or 1 at 4 bits (about 50 GB) through Team 12's copies.
-- **Proposal:** for the 30B model, one 80 GB GPU per tier is enough to hold the model; the number of GPUs comes from the
-  time per checkpoint (section 7). For the 100B model, score the bf16 model on 4 GPUs (3 for the weights, room for
-  activations) and the quantized copies on 1 GPU each. This is also the setup Team 12's loop needs.
-- **CPU and disk:** the strip of section 4 holds one group of tensors, not the model (measured: about 650 MB peak at
-  176M and at 353M parameters), where the export holds about 3.8 times the weights (2,692 MB at 176M). So CPU memory
-  does not size the eval node. Local disk holds 2 stripped files at a time: 120 GB at 30B in bf16, 400 GB at 100B.
+- **Fact (`lm_eval_lab.py`, `score`):** the scorer moves the model to the GPU in its saved dtype and runs bf16 autocast.
+  So an fp32 model takes 4 GB per 1B parameters on the GPU: one 80 GB GPU holds up to about 15B parameters with 20 GB
+  left for activations of short multiple-choice prompts. bf16 weights on the GPU would halve that, but they are a
+  different format: their scores need their own v1 key and label, as for Team 12's copies (8 bits: 1 GB per 1B
+  parameters, 4 bits: about 0.5 GB).
+- **Proposal:** the number of GPUs per tier comes from the model size in the scored dtype (above) and from the time per
+  checkpoint (section 7). If the fp32 model does not fit one GPU at the production scale, either score it over several
+  GPUs, or add bf16 on the GPU as its own labelled format (**Open**, TSAI and Team 9). This is also the setup Team 12's
+  loop needs.
+- **CPU memory:** the strip holds one group of tensors, not the model (measured: about 650 MB peak at 176M and at 353M
+  parameters), where the export holds 340 MB + 3.33 x the weights (F2). The scorer (`--weights`) holds its model on CPU
+  as `factory()` builds it, until the model moves to the GPU: 4 GB per 1B parameters in fp32, plus what the model's
+  init needs. The file adds only page cache (section 4). So each scorer process needs about 1 x the fp32 weights of
+  CPU memory, not 2 x and not the export's 3.3 x. **Open:** building the model on the meta device and loading the file
+  straight to the GPU would remove that CPU copy too; it needs Team 5's model to build on meta (its non-persistent
+  buffers), and the scorer contract to allow it (Team 5, Team 9).
+- **Disk:** local disk holds 2 stripped files in the saved dtype at a time (8 GB per 1B parameters in fp32), plus a bf16
+  strip if Team 12 wants one (2 GB per 1B parameters).
 - **Fact:** the eval slot GPU type is not in the record (`manifest.json` of #869 has `gpu: redacted`). **Open:** the
   eval node's GPU type and count (TSAI).
 
@@ -225,7 +256,7 @@ Cost per checkpoint `T_c` = pull + strip + Tier A + Tier B / 10 + the quantize s
 ours). It keeps up when `T_c` is at most the interval `I` (600 s in dry run 2, up to 1,800 s on one 8-GPU node).
 
 - **Fact:** at dry run 1 size `T_c` is about 223 s on the store path (estimate in `eval_schedule.md` section 3).
-- **Open:** `T_c` at the main-run size. The scoring part grows with the active parameters times the tokens scored; the
+- **Open:** `T_c` at the production scale TSAI sets. The scoring part grows with the active parameters times the tokens scored; the
   pull and strip parts grow with the total parameters (section 4). Both are measured on the first main-run commit, and
   the mini-benchmark (design task 1) sets the tokens scored.
 
@@ -278,6 +309,9 @@ Checked in the code or by a test (the source is given):
 | Two strips of one commit at once | Each writes its own temporary files; the file and the record that remain agree, and no temporary file is left (test) |
 | fp32 weights cast to float16 | Not offered: values above 65,504 would become inf. bf16 keeps the fp32 range |
 | A strip of another commit given to the scorer, or a changed file | Refused: the record must name the commit and the file sha256 must match (test) |
+| A bf16 strip of an fp32 run, or a strip made with `--verify none`, given to the scorer | Refused: one v1 key would hold two scores, or nothing was checked (tests; the bf16 case also on the real Team 5 model) |
+| A file whose tensors differ from MANIFEST.json, or a scorer model that does | Refused: the export's key check (keys, shapes, dtypes), on both (test) |
+| The strip runs on Windows | It runs (the peak memory is then not recorded). The eval node is Linux; one test that needs Linux file replace rules is skipped on Windows |
 | The trainer's DeepSpeed backend | Refused by the strip; Team 7's `export_ds` handles it |
 
 Found in this review, not yet in the sections above:
@@ -292,9 +326,10 @@ Found in this review, not yet in the sections above:
    (`run_loop.py`, `score_full` and the report). That is one extra full scoring per commit on the GPU. **Proposal:** run
    `--stages strip,quantize,report` with `--watcher-json` on every commit, and `score_full` as a cross-check on the
    first commit only (Team 12).
-3. **Each reader hashes the stripped file.** `run_lab_ckpt.py --weights` reads the whole file once for its sha256: at
-   the measured 3.42 GB/s for one thread, 60 GB (30B in bf16) is about 18 s per reader, from a local disk. With Tier A,
-   Tier B and Team 12 reading one file, that is up to 3 reads. **Proposal:** score Tier A and, on a Tier B commit, Tier
+3. **Each reader hashes the stripped file.** `run_lab_ckpt.py --weights` reads the whole file once for its sha256. One
+   thread hashes 2.5 to 2.9 GB/s on the bench's ARM VM (`logs/strip_bench.log`) and 1.78 GB/s on an x86 laptop (the
+   #917 review): 0.35 to 0.56 s per GB, so 1.4 to 2.2 s per 1B parameters of an fp32 file, per reader, from a local
+   disk. With Tier A, Tier B and Team 12 reading one file, that is up to 3 reads. **Proposal:** score Tier A and, on a Tier B commit, Tier
    B in one process on one loaded model, so the file is hashed and loaded once (not built yet).
 4. **The firewall rule and a long-running server.** Rule 4 places eval files only for an approved Team 9 job and deletes
    them when the job ends. A server that runs for the whole main run is one approved job that lasts the run, with its
@@ -309,7 +344,7 @@ Found in this review, not yet in the sections above:
 Not tested yet (needs hardware or data we do not have):
 
 - A real GPU, the real eval slot, and the step 1,221 weights of dry run 2 (TSAI shares them later).
-- Any size above 353M parameters (2 times dry run 2): the numbers at 30B and 100B are formulas or estimates.
+- Any size above 353M parameters (2 times dry run 2): the numbers per 1B parameters are formulas or fits.
 - A network store, and a cold page cache: every timing above is warm. On a network store the bytes read set the time.
 - A commit saved by 8 ranks (tested: 2), and tensor parallelism (tested: FSDP2 only).
 
@@ -320,11 +355,13 @@ Not tested yet (needs hardware or data we do not have):
 | 1 | Which store the main run uses (mounted folder or S3), and whether the eval node mounts it | TSAI, Team 7 |
 | 2 | The store's read and write bandwidth; a save timed with and without an eval read beside it (section 2) | Team 7 |
 | 3 | The eval node: GPU type and count, CPU memory, local disk | TSAI |
+| 3b | If the fp32 model does not fit one GPU: several GPUs, or bf16 on the GPU as its own labelled format (section 6) | TSAI, Team 9 |
+| 3c | The scorer's model built on the meta device and loaded straight to the GPU, so the CPU holds no copy (section 6) | Team 5, Team 9 |
 | 4 | Whether probe bits saved on training GPUs can match on the eval GPUs | Team 7 |
 | 5 | Keep the `model.*` fingerprints in MANIFEST.json (F5), so the strip reads only the weights | Team 7 |
-| 5b | The watcher runs the strip once per commit; Team 12's loop reads the same file (`--weights`) | Team 9 (after #896, #902), Team 12 |
+| 5b | The watcher runs the strip once per commit; Team 12's loop reads the same file (`--weights`) and checks its record | Team 9 (after #896, #902), Team 12 |
 | 6 | Newest-first after an outage, and Tier A priority on the slot (section 5) | Team 9 |
-| 7 | `T_c` at the main-run size and the tokens of the mini-benchmark | Team 9 (design task 1), after the first main-run commit |
+| 7 | `T_c` at the production scale TSAI sets and the tokens of the mini-benchmark | Team 9 (design task 1), after the first main-run commit |
 | 8 | Pages for exit 1/78, a store outage and a Tier B `gone` (section 8) | Team 8 with Team 9 |
 | 9 | Load `seconds`, `slot_wait_s`, `lag_s` into ClickHouse for a cost panel | Team 9 with Team 8 |
 | 10 | NTP on the training node, the eval node, ClickHouse and the alarm host; a clock check at watcher start (9b.1) | TSAI, Team 9 |
