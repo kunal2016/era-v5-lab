@@ -5,7 +5,8 @@
     python stage.py smoke --work W                      GPU check: tests, 3 SFT updates per optimizer, 2 GRPO steps
     python stage.py sft   --work W --arm adamw|hybrid_muon [--gpu 0]
     python stage.py grpo  --work W --sft-model DIR --optim adamw|hybrid_muon --steps N [--gpu 0] [--max-seconds S]
-    python stage.py eval  --work W --model DIR --name NAME [--gpu 0]
+    python stage.py eval  --work W --model DIR --name NAME [--gpu 0] [--limit N]
+    python stage.py probe --work W --model DIR --optim adamw|hybrid_muon [--gpu 0]   worst-case GRPO GPU memory
 
 Everything a stage reads comes from public, pinned sources (PINS) or from the repository clone; nothing is uploaded
 from a laptop. Every stage writes W/<stage>/manifest.json with the sha256 of each input and output it touched.
@@ -19,6 +20,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -44,6 +46,10 @@ SFT_ARGS = ["--method", "full", "--steps", "150", "--batch-target-tokens", "8000
             "--max-tokens", "2048", "--micro-tokens", "4096", "--warmup", "10", "--log-every", "10",
             "--grad-checkpointing"]  # a T4 (14.6 GB) runs out of memory without it at 4,096-token microbatches
 MUON_LR = "0.002"
+# GRPO sizes; probe() measures the worst case of these on the GPU before any long stage starts
+GRPO_K, GRPO_MAX_NEW, GRPO_MICRO_ROWS, GRPO_SAMPLER_ROWS = 8, 384, 4, 64
+GRPO_SCREEN = {"n": 128, "k": GRPO_K, "min_mixed": 8}  # 128 prompts: a weak SFT model still yields >= 8 mixed
+PROBE_MAX_SHARE = 0.90  # of the GPU's memory; above it a long run is too close to an out-of-memory error
 
 
 def sha256_file(path: Path) -> str:
@@ -229,7 +235,7 @@ def stage_sft(args, steps: int | None = None, tag: str | None = None) -> dict:
     cmd = [PY, str(TEAM / "sft" / "bench" / "train.py"), "--train", str(prep / "sft_train.tok.jsonl"),
            "--model", str(work / "src" / "model"), "--revision", PINS["model"][1],
            "--tokenizer-dir", str(work / "src" / "model"), "--device", "cuda", "--seed", str(args.seed),
-           "--save-every", "50", "--out", str(sd), *SFT_ARGS]
+           "--save-every", "0", "--out", str(sd), *SFT_ARGS]  # a Kaggle session cannot resume: no 4.3 GB states
     if steps is not None:
         cmd[cmd.index("--steps") + 1] = str(steps)
     if args.arm == "hybrid_muon":
@@ -254,10 +260,11 @@ def stage_sft(args, steps: int | None = None, tag: str | None = None) -> dict:
 def grpo_config(work: Path, sft_model: Path, out: Path, optim: str, steps: int, max_seconds: float | None,
                 screen: bool = True) -> dict:
     prep = work / "prep"
-    train = {"algo": "objective_v1", "steps": steps, "prompts_per_step": 16, "k": 8, "max_new": 384,
+    # no state_dir: a Kaggle session cannot resume, and each kept state is 4.3 GB of a 20 GB working disk
+    train = {"algo": "objective_v1", "steps": steps, "prompts_per_step": 16, "k": GRPO_K, "max_new": GRPO_MAX_NEW,
              "temperature": 1.0, "lr": 1.0e-6, "ppo_epochs": 1, "grad_clip": 1.0, "eval_every": 10, "eval_k": 1,
-             "sampler": "hf_batch", "sampler_max_rows": 64, "micro_rows": 4, "state_dir": str(out / "state"), "state_every": 10,
-             "screen": {"n": 64, "k": 8, "min_mixed": 8}, "time_sync": True,
+             "sampler": "hf_batch", "sampler_max_rows": GRPO_SAMPLER_ROWS, "micro_rows": GRPO_MICRO_ROWS,
+             "screen": dict(GRPO_SCREEN), "time_sync": True,
              "save_trainable": str(out / "trainable_fp32.pt"), "save_trainable_dtype": "float32"}
     if not screen:
         del train["screen"]
@@ -295,13 +302,14 @@ def stage_grpo(args) -> dict:
         files.append(build_final_model(Path(args.sft_model), sd / "trainable_fp32.pt", sd / "final_model"))
         (sd / "trainable_fp32.pt").unlink()
     write_manifest(sd, {k: v for k, v in info.items() if k != "result"}, files)
+    result_status = (info["result"] or {}).get("status")
+    if result_status and str(result_status).startswith("NO_GO"):  # train.py exits 0; the kernel must see it
+        raise RuntimeError(f"{sd.name}: {result_status}, no GRPO model (see {sd / 'summary.json'})")
     return info
 
 
 def build_final_model(sft_model: Path, weights: Path, out: Path) -> Path:
     """SFT model folder + the GRPO run's fp32 trainable weights -> a loadable model folder (G10 template installed)."""
-    import shutil  # noqa: PLC0415
-
     import torch  # noqa: PLC0415
     from transformers import AutoModelForCausalLM  # noqa: PLC0415
 
@@ -381,16 +389,97 @@ def stage_eval(args) -> dict:
     env = gpu_env(args.gpu)
     if args.gpu is not None:
         os.environ.update(env)
-    info["gsm8k_test"] = gsm_eval(model, prep, sd / "gsm_generations.jsonl")
+    limit = getattr(args, "limit", None)  # smoke: every code path of the eval on a few rows
+    info["gsm8k_test"] = gsm_eval(model, prep, sd / "gsm_generations.jsonl", limit=limit)
     rep = sd / "bench_eval.json"
     info["bench_eval_seconds"] = round(run(
         [PY, str(TEAM / "sft" / "bench" / "evaluate.py"), "--model", str(model), "--tokenizer",
          str(model / "tokenizer.json"), "--split-file", str(prep / "sft_test.tok.jsonl"), "--metrics", "bpb,format,forget",
-         "--gen-limit", str(DOLLY_TEST_ROWS), "--generations-out", str(sd / "format_generations.jsonl"),
-         "--device", "cuda", "--out", str(rep)], sd / "eval.log", env=env), 1)
+         "--gen-limit", str(min(limit or DOLLY_TEST_ROWS, DOLLY_TEST_ROWS)),
+         "--generations-out", str(sd / "format_generations.jsonl"), "--out", str(rep)], sd / "eval.log", env=env), 1)
     info["bench_eval"] = json.loads(rep.read_text())
     (sd / "summary.json").write_text(json.dumps(info, indent=1))
     write_manifest(sd, {"stage": sd.name, "model": str(model)}, [rep, sd / "summary.json"])
+    return info
+
+
+def longest_prompt(model_dir: Path, prep: Path) -> int:
+    """Token length of the longest RL prompt (train and held-out) as the RL loop renders it."""
+    from transformers import AutoTokenizer  # noqa: PLC0415
+
+    tok = AutoTokenizer.from_pretrained(str(model_dir))
+    template = (TEAM / "chat-format" / "chat_template.jinja").read_text(encoding="utf-8")
+    want = set((prep / "gsm_train_ids.txt").read_text().split()) | set((prep / "gsm_heldout_ids.txt").read_text().split())
+    probs = [r["problem"] for r in map(json.loads, (prep / "gsm_tasks.jsonl").read_text().splitlines()) if r["id"] in want]
+    probs = sorted(probs, key=len)[-32:]  # token length follows character length closely; render only the longest
+    lens = []
+    for p in probs:
+        ids = tok.apply_chat_template([{"role": "user", "content": p}], chat_template=template,
+                                      add_generation_prompt=True, tokenize=True, effort=EFFORT)
+        lens.append(len(ids["input_ids"] if hasattr(ids, "keys") else ids))
+    return max(lens)
+
+
+def probe_run(model, optim: str, plen: int, max_new: int = GRPO_MAX_NEW, rows: int = GRPO_SAMPLER_ROWS,
+              micro_rows: int = GRPO_MICRO_ROWS) -> dict:
+    """One backward on micro_rows rows of plen + max_new tokens and an optimizer step (its state stays resident), then
+    sampled generation of `rows` prompts forced to max_new tokens. Peak bytes are reported on CUDA (0 elsewhere)."""
+    import torch  # noqa: PLC0415
+
+    dev = next(model.parameters()).device
+    cuda = dev.type == "cuda"
+    sys.path.insert(0, str(TEAM / "rl-loop"))
+    train_mod = load_module("g10_rl_train", TEAM / "rl-loop" / "train.py")
+    opt, opt_info = train_mod.build_optimizer({"optim": optim, "lr": 1e-6,
+                                               **({"muon_lr": 2e-5} if optim == "hybrid_muon" else {})},
+                                              [(n, p) for n, p in model.named_parameters() if p.requires_grad])
+    vocab = model.config.vocab_size
+    g = torch.Generator(device=dev).manual_seed(0)
+    model.train()
+    seq = torch.randint(0, vocab, (micro_rows, plen + max_new), device=dev, generator=g)
+    logits = model(input_ids=seq).logits.float()
+    torch.log_softmax(logits, -1).gather(-1, seq[..., None]).mean().backward()
+    del logits
+    opt.step()
+    opt.zero_grad(set_to_none=True)
+    train_peak = torch.cuda.max_memory_allocated() if cuda else 0
+    if cuda:
+        torch.cuda.reset_peak_memory_stats()
+    model.eval()
+    prompts = torch.randint(0, vocab, (rows, plen), device=dev, generator=g)
+    with torch.no_grad():
+        out = model.generate(input_ids=prompts, attention_mask=torch.ones_like(prompts), do_sample=True,
+                             temperature=1.0, max_new_tokens=max_new, min_new_tokens=max_new, pad_token_id=0)
+    return {"optim": opt_info, "longest_prompt": plen, "rows": rows, "micro_rows": micro_rows,
+            "generated": list(out.shape), "train_peak_bytes": train_peak, "generate_peak_bytes": torch.cuda.max_memory_allocated() if cuda else 0}
+
+
+def stage_probe(args) -> dict:
+    """Worst-case GRPO memory on this GPU: fp32 weights, a full backward on micro_rows longest rows and an optimizer
+    step (so its state is resident), then sampled generation of sampler_max_rows longest prompts that never stop."""
+    import torch  # noqa: PLC0415
+    from transformers import AutoModelForCausalLM  # noqa: PLC0415
+
+    if args.gpu is not None:
+        os.environ.update(gpu_env(args.gpu))
+    if not torch.cuda.is_available():
+        raise RuntimeError("probe needs a CUDA GPU")
+    work, model_dir = Path(args.work), Path(args.model)
+    plen = longest_prompt(model_dir, work / "prep")
+    t0 = time.time()
+    model = AutoModelForCausalLM.from_pretrained(str(model_dir), dtype=torch.float32).cuda()
+    info = {"stage": f"probe_{args.optim}", **probe_run(model, args.optim, plen), "max_share": PROBE_MAX_SHARE,
+            "seconds": round(time.time() - t0, 1)}
+    train_peak, gen_peak = info["train_peak_bytes"], info["generate_peak_bytes"]
+    total = torch.cuda.get_device_properties(0).total_memory
+    info.update(train_peak_gb=round(train_peak / 2**30, 2), generate_peak_gb=round(gen_peak / 2**30, 2),
+                total_gb=round(total / 2**30, 2))
+    sd = work / "smoke"
+    sd.mkdir(parents=True, exist_ok=True)
+    (sd / f"probe_{args.optim}.json").write_text(json.dumps(info, indent=1))
+    if max(train_peak, gen_peak) > PROBE_MAX_SHARE * total:
+        raise RuntimeError(f"probe: peak {max(train_peak, gen_peak) / 2**30:.2f} GB is above "
+                           f"{PROBE_MAX_SHARE:.0%} of {total / 2**30:.2f} GB")
     return info
 
 
@@ -419,11 +508,23 @@ def stage_smoke(args) -> dict:
                                      steps=3, tag="smoke_sft_adamw")
     info["sft_hybrid_20"] = stage_sft(argparse.Namespace(**{**vars(smoke_args), "arm": "hybrid_muon", "gpu": 0}),
                                       steps=3, tag="smoke_sft_hybrid")
-    g_args = argparse.Namespace(work=args.work, sft_model=str(work / "smoke_sft_adamw" / "model"), optim="adamw",
+    smoke_model = work / "smoke_sft_adamw" / "model"
+    for optim in ("adamw", "hybrid_muon"):  # in a child process each: the memory it measures is its own
+        run([PY, str(HERE / "stage.py"), "probe", "--work", str(work), "--model", str(smoke_model), "--optim", optim,
+             "--gpu", "0"], log)
+        info[f"probe_{optim}"] = json.loads((sd / f"probe_{optim}.json").read_text())
+    run([PY, str(HERE / "stage.py"), "eval", "--work", str(work), "--model", str(smoke_model), "--name", "smoke",
+         "--limit", "8", "--gpu", "0"], log)
+    info["eval_8"] = json.loads((work / "eval_smoke" / "summary.json").read_text())
+    g_args = argparse.Namespace(work=args.work, sft_model=str(smoke_model), optim="adamw",
                                 steps=2, gpu=0, max_seconds=None, tag="smoke_grpo",
                                 no_screen=True)
     info["grpo_2"] = stage_grpo(g_args)
     (sd / "summary.json").write_text(json.dumps(info, indent=1))
+    for d in ("smoke_sft_adamw", "smoke_sft_hybrid", "smoke_grpo"):  # 1.4 GB models; logs and reports stay
+        for big in [work / d / "model", work / d / "final_model"]:
+            if big.is_dir():
+                shutil.rmtree(big)
     failed = [k for k, v in tests.items() if not v["pass"]]
     if failed:  # the full run must not start on a box where the touched tests fail
         raise RuntimeError(f"smoke: tests failed on the GPU box: {failed}")
@@ -432,7 +533,7 @@ def stage_smoke(args) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("stage", choices=("fetch", "prep", "smoke", "sft", "grpo", "eval"))
+    ap.add_argument("stage", choices=("fetch", "prep", "smoke", "sft", "grpo", "eval", "probe"))
     ap.add_argument("--work", required=True)
     ap.add_argument("--arm", choices=("adamw", "hybrid_muon"), default="adamw")
     ap.add_argument("--muon-lr", default=MUON_LR)
@@ -446,9 +547,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tag", help="grpo: output folder name (default grpo_<optim>)")
     ap.add_argument("--model")
     ap.add_argument("--name")
+    ap.add_argument("--limit", type=int, help="eval: GSM8K problems and format rows (smoke)")
     args = ap.parse_args(argv)
+    if args.limit is not None and args.limit < 1:
+        ap.error("--limit must be at least 1")
     fn = {"fetch": lambda a: {"stage": "fetch", **{k: str(v) for k, v in download(Path(a.work)).items()}},
-          "prep": stage_prep, "smoke": stage_smoke, "sft": stage_sft, "grpo": stage_grpo, "eval": stage_eval}
+          "prep": stage_prep, "smoke": stage_smoke, "sft": stage_sft, "grpo": stage_grpo, "eval": stage_eval,
+          "probe": stage_probe}
     info = fn[args.stage](args)
     print(json.dumps({"stage": args.stage, "done": True, **{k: v for k, v in info.items() if k in ("seconds", "stage")}}))
     return 0
