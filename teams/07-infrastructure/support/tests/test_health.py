@@ -277,3 +277,18 @@ def test_team08_wrong_collective_has_max_error(tmp_path):
     rc, r = collectives(tmp_path, 2, {"V5_COLL_CORRUPT": "all_reduce"})
     sizes = next(o for o in r["ops"] if o["op"] == "all_reduce")["metrics"]["sizes"]
     assert all(s["max_error"] > 0 and s["all_ranks_correct"] is False for s in sizes)
+
+
+def test_busbw_below_floor_fails_and_no_baseline_says_so():
+    """ADR 0003 floor: 0.9 x the baseline median per op, size and world size. Without a baseline the op passes, and
+    the detail says the floor is off (it was silently off before: nothing read the baseline)."""
+    sizes = [{"bytes": 2 ** 20, "busbw_gbps": 50.0}, {"bytes": 2 ** 30, "busbw_gbps": 100.0}]
+    r = {"backend": "nccl", "ranks": 8, "ops": [{"name": "nccl_all_reduce", "op": "all_reduce", "status": "pass",
+                                                  "detail": "exact values", "metrics": {"sizes": sizes}}]}
+    nccl = {"busbw_floor_ratio": 0.9, "baseline_busbw_gbps": {8: {"all_reduce": {2 ** 30: 200.0}}}}
+    c = health_check.collective_checks(r, nccl)[0]
+    assert c["status"] == "fail" and "1024 MiB 100.0 < 180.0" in c["detail"]
+    nccl["baseline_busbw_gbps"][8]["all_reduce"][2 ** 30] = 105.0
+    assert health_check.collective_checks(r, nccl)[0]["status"] == "pass"
+    c = health_check.collective_checks(dict(r, ranks=2), nccl)[0]
+    assert c["status"] == "pass" and "floor off" in c["detail"]

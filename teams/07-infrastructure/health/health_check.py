@@ -258,14 +258,32 @@ def allreduce_check(th, expect) -> list:
     # wrote its JSON) from a hang or crash (no JSON). The JSON decides; the old one is removed first.
     if not os.path.exists(out):
         return [check("nccl_collectives", "fail", f"test did not finish (exit {p.returncode})", required=True)]
-    return collective_checks(json.load(open(out)))
+    return collective_checks(json.load(open(out)), th["nccl"])
 
 
-def collective_checks(r) -> list:
+def busbw_floor(o, r, nccl) -> tuple:
+    """ADR 0003: busbw below busbw_floor_ratio x the baseline median, at any size the baseline has, fails the op.
+    thresholds.yaml baseline_busbw_gbps is {world_size: {op: {bytes: median GB/s}}}: the four collectives differ,
+    and a 2-GPU number says nothing about 8 GPUs. No baseline for this op and world: no floor, and the detail says so."""
+    if o["status"] != "pass" or r["backend"] != "nccl":
+        return o["status"], o["detail"]
+    base = (nccl.get("baseline_busbw_gbps") or {}).get(r["ranks"], {}).get(o["op"])
+    if not base:
+        return "pass", o["detail"] + "; busbw floor off (no baseline for this op and world size)"
+    ratio = nccl["busbw_floor_ratio"]
+    low = [f"{s['bytes'] >> 20} MiB {s['busbw_gbps']} < {round(ratio * base[s['bytes']], 1)}"
+           for s in o["metrics"]["sizes"] if s["bytes"] in base and s["busbw_gbps"] < ratio * base[s["bytes"]]]
+    return ("fail", f"busbw below {ratio} x baseline: " + ", ".join(low)) if low else ("pass", o["detail"])
+
+
+def collective_checks(r, nccl=None) -> list:
     """One check per collective: all-reduce (DDP), reduce-scatter / all-gather (ZeRO, FSDP), all-to-all (MoE)."""
-    return [check(o["name"], o["status"], f"{r['backend']} x{r['ranks']}: {o['detail']}", required=True,
-                  metrics=dict(o["metrics"], backend=r["backend"], world_size=r["ranks"], status=o["status"]))
-            for o in r["ops"]]
+    out = []
+    for o in r["ops"]:
+        status, detail = busbw_floor(o, r, nccl or {})
+        out.append(check(o["name"], status, f"{r['backend']} x{r['ranks']}: {detail}", required=True,
+                         metrics=dict(o["metrics"], backend=r["backend"], world_size=r["ranks"], status=status)))
+    return out
 
 
 def verdict(checks) -> str:
