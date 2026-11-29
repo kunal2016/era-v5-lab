@@ -18,10 +18,13 @@ Run ID:          g7-failure-test-20261129-01
 Devices:         8
 Log path:        ./out/g7-failure-test-20261129-01/logs/
 Checkpoint path: ./out/g7-failure-test-20261129-01/ckpt/
+Depends on:      g7-health-baseline-8gpu-20261128-01 (status pass, medians in thresholds.yaml)
 ```
 
-Note for the reviewer: `result.json` holds every number above, per case. The job never drains the node: it runs `health_check.py --mode periodic --report-only` and sends SIGUSR1 itself, in place of Slurm. The F1 drill is a file in `./out/<run_id>/health_state/`, and the job removes it at the end even if it fails. Nothing in the job can harm the GPUs: F2 is a rank that sleeps, F3 is `SIGSTOP` on one trainer process.
+Note for the reviewer: run it only after the baseline job above has passed and its medians are in `health/thresholds.yaml`. Without an 8-GPU entry there, the script stops at once with exit 78 and says why. **F2 runs for the first time on this node**: on CPU it is skipped because it needs NCCL, so this run is its first real test.
+
+`result.json` holds every number above, per case. The job never drains the node: it runs `health_check.py --mode periodic --report-only` and sends SIGUSR1 itself, in place of Slurm. The F1 drill is a file in `./out/<run_id>/health_state/`, and the job removes it at the end even if it fails. Nothing in the job can harm the GPUs: F2 is a rank that sleeps, F3 is `SIGSTOP` on one trainer process.
 
 If `logs/health/f1_before.json` shows a real `fail` before the drill, F1 is reported as failed with that reason, because the drill would prove nothing on a node that is already failing. That report is then a finding about the node.
 
-Python packages: `torch==2.5.1` (NCCL), `pyyaml==6.0.2`. `torchfrtrace` is used for `logs/f2_torchfrtrace.txt` if it is installed; F2's pass does not depend on it.
+Python packages: `torch==2.14.1` (the lab pin; NCCL), `pyyaml==6.0.2`. `torchfrtrace` is used for `logs/f2_torchfrtrace.txt` if it is installed; F2's pass does not depend on it.

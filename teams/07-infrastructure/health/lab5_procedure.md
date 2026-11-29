@@ -111,7 +111,7 @@ About 2 GPU-hours on one 8-GPU node. H2 is sent first as its own job because H3 
 | busbw floor read from `thresholds.yaml` | built in this PR (nothing read the baseline before); test `test_busbw_below_floor_fails_and_no_baseline_says_so` |
 | H2 baseline on 8 GPUs | job spec written, **not run**. Earlier baselines ran on 1 GPU (no collectives) |
 | F1, F3 | passed in Docker Slurm with a spare (detect 26 s, MTTR 88 s, 0 steps lost; hang MTTR 88 s). `failure_test.py` on CPU, 2 ranks: both PASS (F1 0 steps lost, F3 watchdog at 20 s; 600 of 600 steps bit-equal). **Not run on GPUs** |
-| F2 | script ready (`support/kaggle/nccl_timeout_test.py`), **not run on GPUs**; the trace folder is not set in `mainrun.sbatch` yet (runbook §14) |
+| F2 | script ready (`support/kaggle/nccl_timeout_test.py`), **not run on GPUs**; its first real run is the failure test job on the node; the trace folder is not set in `mainrun.sbatch` yet (runbook §14) |
 | F4, F5, F6 | pass on CPU in CI; not run on the GPU node |
 | a single job script for F1 to F3 on the 8-GPU node | `jobs/failure_test/failure_test.py`, request `jobs/2026-11-29-failure-test.md` (pending approval) |
 

@@ -265,6 +265,23 @@ def kill_tree(p: subprocess.Popen):
     p.wait()
 
 
+class NoBaseline(Exception):
+    pass
+
+
+def check_baseline(world: int) -> None:
+    """TSAI (#1001): this job runs after g7-health-baseline-8gpu-20261128-01. Without that baseline in
+    thresholds.yaml the busbw floor is off, so a health check during F1 could pass a slow node: stop with 78."""
+    import yaml
+    with open(TEAM / "health" / "thresholds.yaml", encoding="utf-8") as f:
+        base = (yaml.safe_load(f).get("nccl") or {}).get("baseline_busbw_gbps") or {}
+    ops = ("all_reduce", "reduce_scatter", "all_gather", "all_to_all")
+    missing = [op for op in ops if not (base.get(world) or {}).get(op)]
+    if missing:
+        raise NoBaseline(f"health/thresholds.yaml has no {world}-GPU baseline for {', '.join(missing)}: "
+                         f"run g7-health-baseline-8gpu-20261128-01 and copy its medians first")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--run-id", help="g7-failure-test-<YYYYMMDD>-<NN>; without it, a local run in jobs/failure_test/out/")
@@ -301,6 +318,8 @@ def main(argv=None) -> int:
     started = time.time()
     job, cases, status, code = Job(a), {}, "fail", 78
     try:
+        if cuda:
+            check_baseline(a.nproc)
         cases["ref"] = job.ref()
         ref = job.rows("ref")
         for c in a.cases.split(",") if cases["ref"]["pass"] else []:   # no reference: nothing to compare with
@@ -309,6 +328,9 @@ def main(argv=None) -> int:
                   f"{json.dumps(cases[c])}", flush=True)
         ok = cases["ref"]["pass"] and all(cases[c]["pass"] is not False for c in a.cases.split(","))
         status, code = ("pass", 0) if ok else ("fail", 78)
+    except NoBaseline as e:
+        print(f"not started: {e}", flush=True)
+        cases["baseline"] = {"pass": False, "reason": str(e)}
     except Deadline as e:
         print(f"stopped at the time limit while waiting for: {e}", flush=True)
         status, code = "stopped_at_limit", 75
