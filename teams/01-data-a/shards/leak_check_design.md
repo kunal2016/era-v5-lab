@@ -91,11 +91,14 @@ the `.bin` almost nothing: about 10 core-minutes per billion tokens, so a few mi
 
 Exit code 0: no leak. 1: a leak (the files are written). 2: refused (nothing is written).
 
-## Pipeline (second step of this PR)
+## Pipeline
 
 An optional stage `leak` after `reconcile` (`stages.leak: {"workers": N}`), on `<run>/shards` for both sets; it needs
-`stages.shards.split: "all"` and is refused otherwise (no validation shards to check). Output in `<run>/leak/`
-(a new reserved folder). A run without the key is unchanged.
+`stages.reconcile` and `stages.shards.split: "all"`, and is refused otherwise. Output in `<run>/leak/` (a new reserved
+folder). When configured it is where the run ends by default; a run with an inventory or `"intermediates": "drop"` may
+end at reconcile or at leak. Its checks: it read every shard `shards_summary.json` lists as written, and no validation
+doc is in a train shard; a leak stops the run after `leaks.csv` and `leak_summary.json` are written. A run without the
+key is unchanged.
 
 ## D4 (next PR)
 

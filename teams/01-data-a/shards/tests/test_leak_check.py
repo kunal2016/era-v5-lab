@@ -1,5 +1,5 @@
 """leak_check.py: train shards against validation shards. Most tests write small shards directly with G6's baseline
-tokenizer, so a leak can be planted; the last one checks the shards the pipeline writes with split all.
+tokenizer, so a leak can be planted; the last two run the pipeline with split all and its leak stage.
 
   python -m pytest teams/01-data-a/shards/tests/test_leak_check.py
 """
@@ -20,6 +20,7 @@ import pyarrow.parquet as pq  # noqa: E402
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from synthetic_run import make_run  # noqa: E402  (also puts shards/ and pipeline/ on the path)
+import run_pipeline as rp  # noqa: E402
 import run_shards  # noqa: E402,F401  (puts G6's folder on the path)
 import leak_check as lc  # noqa: E402
 from dataio.tokenizer import BrahmicTokenizer  # noqa: E402
@@ -208,16 +209,42 @@ def test_the_outputs_are_the_same_with_one_and_three_workers(tmp_path):
         assert (tmp_path / "one" / name).read_bytes() == (tmp_path / "three" / name).read_bytes()
 
 
-def test_the_pipelines_split_all_shards_are_checked(tmp_path, monkeypatch):
-    """The synthetic run's train and held-out parts share their texts and dedup removes nothing: every one is a leak."""
-    texts = [WATER, GO]
-    rows = lambda tag: [{"doc_id": f"{tag}{k}", "text": t, "url": "", "lang_label": "en", "pack_id": "pk-a"} for k, t in enumerate(texts)]  # noqa: E731
+def pipeline_run(tmp_path, monkeypatch, heldout_texts, leak=None):
+    """A synthetic pipeline run of pk-a with split all, reconcile and stages.leak (default {}); the train part holds WATER
+    and GO, the held-out part heldout_texts. Dedup removes nothing, so a held-out text that is also a train text leaks."""
+    rows = lambda tag, texts: [{"doc_id": f"{tag}{k}", "text": t, "url": "", "lang_label": "en", "pack_id": "pk-a"}  # noqa: E731
+                               for k, t in enumerate(texts)]
     table = tmp_path / "pack_table.json"
     table.write_text(json.dumps({"packs": {"pk-a": {"language": "en", "script": "Latn", "domain": "web", "lane": "english"}}}), encoding="utf-8")
-    parts = {("train", "pk-a/part-00000.parquet"): rows("a_"), ("heldout", "pk-a/part-00000.parquet"): rows("h_")}
-    run_dir = make_run(tmp_path / "pipeline", monkeypatch, parts,
-                       shards={"tokenizer": str(BASE), "any_tokenizer": True, "pack_table": str(table), "split": "all"})
-    shards = run_dir / "shards"
-    code, s, found = run(tmp_path, [shards], [shards])
-    assert code == 1 and s["sets"]["train"]["shards"] == s["sets"]["validation"]["shards"] == 1
+    parts = {("train", "pk-a/part-00000.parquet"): rows("a_", [WATER, GO]), ("heldout", "pk-a/part-00000.parquet"): rows("h_", heldout_texts)}
+    return make_run(tmp_path / "pipeline", monkeypatch, parts, reconcile=True, leak={} if leak is None else leak,
+                    shards={"tokenizer": str(BASE), "any_tokenizer": True, "pack_table": str(table), "split": "all"})
+
+
+def test_the_leak_stage_ends_a_pipeline_run_and_is_recorded(tmp_path, monkeypatch):
+    run_dir = pipeline_run(tmp_path, monkeypatch, [HINDI, STARS], leak={"workers": 2})
+    m = json.loads((run_dir / "pipeline_manifest.json").read_text(encoding="utf-8"))
+    rec = m["stages"][-1]
+    assert [s["stage"] for s in m["stages"]][-3:] == ["shards", "reconcile", "leak"] and all(c["ok"] for c in m["checks"])
+    s = json.loads((run_dir / "leak" / lc.SUMMARY_OUT).read_text(encoding="utf-8"))
+    assert s["passed"] and rec["counts"] == {"train_shards": 1, "train_docs": 2, "train_tokens": s["sets"]["train"]["tokens"],
+                                             "validation_shards": 1, "validation_docs": 2,
+                                             "validation_tokens": s["sets"]["validation"]["tokens"],
+                                             "leak_pairs": 0, "doc_id_pairs": 0, "tokens_pairs": 0, "h1_pairs": 0}
+    assert rec["shard_list_sha256"] == {n: s["sets"][n]["shard_list_sha256"] for n in ("validation", "train")}
+    assert rec["code_sha256"] == sha(Path(lc.__file__)) and rec["command"][-1] == "2" and rec["output"] == "leak"
+    assert {c["check"] for c in rec["checks"]} == {"leak: it checked every shard the shard stage wrote",
+                                                     "leak: no validation document is in a train shard (doc_id, tokens, H1 key of the decoded text)"}
+    again = rp.run(run_dir.parents[1] / "pipeline.json", start="leak")  # resumed at the leak stage: the same record
+    assert again["stages"][-1]["digest"] == rec["digest"] and again["stages"][-1]["counts"] == rec["counts"]
+
+
+def test_a_leak_stops_the_pipeline_run_after_writing_the_leaks(tmp_path, monkeypatch):
+    with pytest.raises(rp.Stop, match="leak: no validation document is in a train shard .*: 2 leaking pair"):
+        pipeline_run(tmp_path, monkeypatch, [WATER, GO])
+    run_dir = tmp_path / "pipeline" / "runs" / "test-run"
+    with (run_dir / "leak" / lc.LEAKS_OUT).open(encoding="utf-8", newline="") as f:
+        found = list(csv.reader(f))[1:]
     assert sorted((r[0], r[3], r[7]) for r in found) == [("tokens+h1", "h_0", "a_0"), ("tokens+h1", "h_1", "a_1")]
+    m = json.loads((run_dir / "pipeline_manifest.json").read_text(encoding="utf-8"))
+    assert [s["stage"] for s in m["stages"]][-1] == "reconcile"  # the stage that stopped the run is not recorded

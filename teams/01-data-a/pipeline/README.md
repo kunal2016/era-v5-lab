@@ -14,7 +14,7 @@ Data A's pipeline, as one command: `run_pipeline.py --config <file>`. It runs (o
 
 | | |
 |---|---|
-| **Order** | clean → overlap → H3 (when configured) → dedup → **apply the remove list** → **F2** → **survivor loss** → **ledger** → **shards** → **reconcile** |
+| **Order** | clean → overlap → H3 (when configured) → dedup → **apply the remove list** → **F2** → **survivor loss** → **ledger** → **shards** → **reconcile** → **leak** (when configured) |
 | **Shards and reconcile** | Run only when the config has `stages.shards` (and `stages.reconcile`); without them the run ends at the ledger. **The production job configures both**, and a run with an [expected inventory](#expected-inventory) is refused without them |
 | **In** | the raw parts and their input manifest (clean in `"mode": "run"`), or the folders TSAI's clean, overlap and dedup jobs returned (`"mode": "adopt"`) |
 | **Out** | token shards (G3's frozen p1536 tokenizer) · `pipeline_manifest.json` · the ledger, one row per document · the reconciliation, one status per kept document · filtered Parquet (`deduped/`, `final/`), kept or dropped at the end (`"intermediates"`) |
@@ -179,7 +179,8 @@ One run of `run_pipeline.py`, from the raw training parts to reconciled shards. 
                  "split": "all",                                     // production: train and validation shards in one job
                  "validation_fraction": 1,                            // production: every held-out doc (G9 picks its slice later); below 1, a fixed-seed slice
                  "validation_seed": 20261101 },                        // the slice's seed; split, fraction and seed are recorded in shards_summary.json
-    "reconcile": {}
+    "reconcile": {},
+    "leak":    { "workers": <cores> }                                  // the leak check: train shards against validation shards (needs split all)
   }
 }
 ```
@@ -208,6 +209,7 @@ python -I teams/01-data-a/pipeline/run_pipeline.py --config teams/01-data-a/jobs
 | `<run>/pipeline_manifest.json` | every stage's record, digest, counts and checks; `totals`; `by_pack`; `inventory.checked` (the inventory each check point passed with) |
 | `<run>/inventory_check.json` | the last check point's report: `"ok": true`, or every difference |
 | `<run>/reconcile/reconcile_summary.json` | per pack and split, the count of each status |
+| `<run>/leak/leak_summary.json`, `leaks.csv` | with `stages.leak`: whether any validation document is in a train shard, counts per level, each set's shard-list hash; the leaking pairs (IDs only) |
 | `<run>/shards/shards_summary.json` | per part: status, its shards (id, docs, tokens, rows), docs, tokens, `truncated` |
 
 On the returned folders, the same inventory check runs without the pipeline: `inventory_check.py --inventory … --cleaned <run>/clean --ledger <run>/ledger --shards <run>/shards`.
@@ -283,8 +285,9 @@ H1/H2 (same language) and, if agreed, H3 (another language, #44) all go through 
 | 07 | **ledger** | `pipeline/ledger.py` | new | cleaned parts (+ raw parts), dedup's list, groups and log, F2's reports and final parts | `ledger/<split>/<pack>.parquet`, `ledger_summary.json`, `ledger_sample.csv` |
 | 08 | **shards** | `shards/run_shards.py` → `shard_writer.py`, after `cleaning_pipeline.json` is written | #39 | `final/<split>/<part>` + the manifest | `shards/<pack>-<split>-NNNNNN.{bin,idx.npy,docs.parquet,json,quality_report.json,dump.md}`, `shards_summary.json` |
 | 09 | **reconcile** | `pipeline/reconcile_shards.py` | new | `ledger/` + `shards/` | `reconcile/reconcile_docs.parquet` (a status per kept document), `reconcile_summary.json` |
+| 10 | **leak** | `shards/leak_check.py` | new | `shards/` (train and validation shards) | `leak/leak_summary.json`, `leak/leaks.csv` |
 
-Without `stages.shards` the run stops after the ledger, and `"to": "shards"` is an error; `stages.reconcile` needs `stages.shards`. In **run** mode each of clean, overlap and dedup gets its folder and its script's paths from the run config (`settings`; see [Configuration reference](#configuration-reference)), and `--plan` prints them.
+Without `stages.shards` the run stops after the ledger, and `"to": "shards"` is an error; `stages.reconcile` needs `stages.shards`, and `stages.leak` needs `stages.reconcile` and `stages.shards.split: "all"`. In **run** mode each of clean, overlap and dedup gets its folder and its script's paths from the run config (`settings`; see [Configuration reference](#configuration-reference)), and `--plan` prints them.
 
 <details>
 <summary><b>The same flow, with every file</b></summary>
@@ -547,6 +550,10 @@ python -I teams/01-data-a/shards/shard_writer.py --input <run>/final/train/<pack
 
 It also fails when a document in a shard is not a kept ledger document at that position, a position is in two shards, a left-out document is not kept or is also in a shard, a shard's `doc_count` differs from its `docs.parquet`, or a listed pack holds no kept documents. It writes `reconcile_docs.parquet` (one row per kept document: `pack_id, split, input_part, input_row, doc_id, shard_id, shard_status`) and `reconcile_summary.json` before it stops, so they show what failed. With `"inventory"`, check point 2 runs after it.
 
+### Leak check
+
+With `stages.leak`, the run ends with `shards/leak_check.py` on its own shards (`split: "all"`): no validation document may be in a train shard, compared by `doc_id`, by its tokens (without EOS), and by dedup's H1 key of its decoded text. Dedup's rule 0 already removes every train copy of a held-out document; this checks the result on the shards alone, independently of the stages that produced them (near duplicates, H2 and H3, stay dedup's). A leak stops the run after `leak/leaks.csv` (the leaking pairs, IDs only) and `leak/leak_summary.json` are written; the stage also checks that it read every shard `shards_summary.json` lists as written. The same script runs by hand on any two shard sets, e.g. shards of two runs (`shards/leak_check_design.md`).
+
 ### Expected inventory
 
 <p align="center"><img src="assets/inventory.svg" width="100%" alt="The inventory gate: expected_inventory.json, written before the run from the approved input manifest, feeds check point 1 on entry to the shard stage (6 checks: the input manifest the clean job read, ledger mode B, exactly the listed parts, the listed packs and no other with kept documents, each part's raw sha256 and raw rows) and check point 2 after reconcile (those six plus the shard summary: exactly the listed parts, each in a listed status and of its listed pack). A difference stops the run and is written to inventory_check.json"></p>
@@ -617,7 +624,7 @@ Between the input and the shards, a run writes Parquet three times: `clean/` (wh
 |---|---|---|
 | **Use it for** | the cleaner audit (task 5), which reads the parts before and after `clean.py`; trials; any run you may resume | a run whose product is the shards |
 | **At the end of the run** | nothing is deleted | in `deduped/` and `final/`, the Parquet of every part **whose kept documents are all in shards, or left out by the shard writer for a stated reason,** is deleted |
-| **Needs** | nothing | a run that ends at `reconcile` (so `stages.shards` and `stages.reconcile`, and no earlier `"to"`) |
+| **Needs** | nothing | a run that ends at `reconcile`, or at `leak` after it (so `stages.shards` and `stages.reconcile`, and no earlier `"to"`) |
 | **Afterwards** | `"from"` works as usual | the run cannot be resumed or rerun in place: a new run needs a new `run_id` |
 
 **Which parts go.** The drop reads `reconcile/reconcile_docs.parquet`, the reconciliation's one row per kept document. A part's Parquet is deleted only when **every** kept document of that part has the status `in_shard` or `left_out:<reason>`, and `shards_summary.json` reports the part as `written`. Anything else keeps the whole part, in both folders:
@@ -678,11 +685,11 @@ The run config is JSON. Paths are relative to the repository root, or absolute; 
 | `run_id` | text, **required** | names the run: its folders are `<out>/<run_id>/` (the clean job refuses an existing folder, so a new run needs a new `run_id`) |
 | `out` | folder (default `out/pipeline`) | where run folders go; git ignores `out/` |
 | `stages` | object | one entry per stage below; a key that is not a stage (and does not start with `_`) is refused |
-| `to` | a stage | stop after this stage; only the stages up to it are checked, so a clean-only job needs no overlap or dedup entry. Default: `reconcile` when shards and reconcile are configured, else `shards` when shards is, else `ledger` |
+| `to` | a stage | stop after this stage; only the stages up to it are checked, so a clean-only job needs no overlap or dedup entry. Default: `leak` when it is configured, else `reconcile` when shards and reconcile are configured, else `shards` when shards is, else `ledger` |
 | `from` | a stage | resume at this stage: the earlier stages must be recorded in the manifest with unchanged digests |
 | `hash_cache` | `true` (default) · `false` | **true**: every sha256 is computed once and kept in `<run>/cache/sha256.json`, keyed on each file's device, inode, size, mtime and change time (ctime on Linux, NTFS's ChangeTime on Windows), so the digests reuse apply's hashes and a resumed run hashes nothing it has hashed already. **false**: hash everything again, for an audit |
-| `intermediates` | `keep` (default) · `drop` | see [Intermediate Parquet](#intermediate-parquet-keep-or-drop); `drop` needs a run that ends at reconcile |
-| `inventory` | file (optional) | the [expected inventory](#expected-inventory); makes the run a production run, which needs `stages.ledger.raw`, `stages.shards` and `stages.reconcile` and must end at reconcile. Without it (or `null`), nothing is compared with an input manifest |
+| `intermediates` | `keep` (default) · `drop` | see [Intermediate Parquet](#intermediate-parquet-keep-or-drop); `drop` needs a run that ends at reconcile (or leak) |
+| `inventory` | file (optional) | the [expected inventory](#expected-inventory); makes the run a production run, which needs `stages.ledger.raw`, `stages.shards` and `stages.reconcile` and must end at reconcile (or leak). Without it (or `null`), nothing is compared with an input manifest |
 
 **Clean, overlap and dedup** (`stages.clean`, `stages.overlap`, `stages.dedup`):
 
@@ -725,6 +732,7 @@ The run config is JSON. Paths are relative to the repository root, or absolute; 
 | `stages.shards.dataset_version` | text (**required**, unless `any_tokenizer`) | the corpus release every shard manifest records, e.g. `"corpus-v1"` (the corpus-v1 shards; `prepare_run.py` sets it) or `"sample"`; never `"test"`. With `any_tokenizer` leave it out: those shards are `"test"` |
 | `stages.shards.script` · `.any_tokenizer` | path · `true` | `run_shards.py` (default `teams/01-data-a/shards/run_shards.py`); `any_tokenizer: true` accepts another tokenizer (tests only) |
 | `stages.reconcile` | `{}` | adds the reconciliation after shards (needs `stages.shards`); it takes no keys and uses `stages.shards.packs` |
+| `stages.leak` | `{}`, or `{"workers": N}` | adds the [leak check](#leak-check) after reconcile (needs `stages.reconcile` and `stages.shards.split: "all"`): the run's train shards against its validation shards. `workers`: processes keying the shards (default 1; one shard of up to 256 MiB in memory each); the result is the same for any number |
 
 Keys inside a stage's entry that the runner does not read are not refused, except `inventory` and `intermediates`, which are run parameters (`config: stages.<stage>.inventory: … set it at the top level`).
 
