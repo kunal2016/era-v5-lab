@@ -26,7 +26,7 @@ The table that builds the training files records both for each set ([#966](https
 | Kind of text | Source | Licence |
 |---|---|---|
 | English web text | [FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu) | ODC-By v1.0 |
-| English web text | [DCLM baseline](https://huggingface.co/datasets/mlfoundations/dclm-baseline-1.0-parquet) | CC-BY-4.0, with the terms of Common Crawl |
+| English web text | [DCLM baseline](https://huggingface.co/datasets/mlfoundations/dclm-baseline-1.0-parquet) | CC-BY-4.0, with the terms of Common Crawl. Its card says that it is meant for research. The licence table records this as a statement of intent, not a licence term |
 | English web text, and text rewritten by a model | [Nemotron-CC](https://huggingface.co/datasets/nvidia/Nemotron-CC) | The terms of Common Crawl. The rewritten part adds Apache-2.0, and its rewrites of Wikipedia keep CC-BY-SA |
 | Maths | [FineMath](https://huggingface.co/datasets/HuggingFaceTB/finemath) | ODC-By v1.0 |
 | Maths | [MegaMath](https://huggingface.co/datasets/LLM360/MegaMath), the web part | ODC-By v1.0 |
@@ -39,7 +39,7 @@ The table that builds the training files records both for each set ([#966](https
 | Indian languages | [Sangraha](https://huggingface.co/datasets/ai4bharat/sangraha) | CC-BY-4.0 |
 | Hindi | [HPLT](https://data.hplt-project.org/three/sorted/hin_Deva) | CC0-1.0 for the packaging, and the terms of the web for the text |
 | Hindi | [IndicCorp v2](https://huggingface.co/datasets/ai4bharat/IndicCorpV2) | CC-BY-4.0 |
-| Telugu | chandassu | MIT |
+| Telugu | [chandassu](https://huggingface.co/datasets/BodduSriPavan111/chandassu) | MIT |
 
 HPLT is not in the packs staged for training today (`teams/01-data-a/jobs/2026-11-19-first-training/staged_packs_33.json`). If corpus v1 leaves it out, its row goes, as the Data B lead noted ([comment on #866](https://github.com/theschoolofai/era-v5-lab/pull/866#issuecomment-7241405764)). TSAI decides.
 
