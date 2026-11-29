@@ -1,8 +1,15 @@
 r"""D3, freeze before tokenizing: check that every input of the full tokenizing run is fixed, and that every team pins the
 same value, before the shard stage starts. Writes one report whose freeze_sha256 names the frozen set.
 
-    python -I teams/01-data-a/pipeline/freeze_check.py --tokenizer <p1536>/tokenizer.json \
-        [--run-config jobs/<date>-<name>/run.json] [--pack-table <job's pack table>] --out out/freeze/freeze_report.json
+    python -I teams/01-data-a/pipeline/freeze_check.py --run-config <job>/run.json --out out/freeze/freeze_report.json
+    python -I teams/01-data-a/pipeline/freeze_check.py --run-config <job>/run.json --manifests <run>/shards --out ...
+
+Mix weights are outside this freeze: shards do not depend on them. The loader applies them at read time from the
+manifests, and the loader config that holds them gets its own pinned sha256 before training starts (TSAI, #1029).
+
+The checked files are the job's own: the tokenizer and the pack table are the ones the run config's shard stage names
+(prepare_run.py writes both paths into run.json). --tokenizer and --pack-table may be given too, and must then be the
+same files (same sha256), so the gate cannot pass on other inputs than the job's.
 
 What must be fixed (TSAI's Lab 5 design task 3), and what this checks for each. A change to any of them after tokenizing
 means tokenizing again (the tokens, or the manifests that describe them, would be wrong):
@@ -22,15 +29,19 @@ means tokenizing again (the tokens, or the manifests that describe them, would b
   5. mix              lane weights and repeats are NOT frozen here: the loader applies them at read time from the shard
                       manifests, so they can change without tokenizing again. What a mix reads must be frozen: each
                       pack's lane (item 3), the split mapping (shard_writer.SHARD_SPLIT: heldout -> validation), and the
-                      validation slice (approved_inputs split_policy: validation_fraction, validation_seed). With
-                      --run-config, its shard stage must use those values, a real tokenizer (no any_tokenizer) and a
-                      named dataset_version.
+                      validation slice (approved_inputs split_policy: validation_fraction, validation_seed). The run
+                      config's shard stage must use the production policy: split "all" (train and validation shards
+                      from one job), validation_fraction and validation_seed written out and equal to split_policy, a
+                      real tokenizer (no any_tokenizer) and a named dataset_version.
 
-Proof on a sample (--manifests DIR): every shard manifest (*.json with schema_version shard-v1) under DIR is checked
-against the frozen values: tokenizer_sha256, eos_token_id, the pack's language, script, domain and capability_lane,
-license and license_source, split (train or validation), and dataset_version (named, not "test"). Run it on the
-manifests of a sample shard run made with the same inputs: if they pass, the full run's manifests will carry the same
-values, and nothing tokenized on the sample has to be redone. It works the same on the full run's manifests.
+Proof on a sample (--manifests DIR, a shard folder): DIR's shards_summary.json (run_shards.py) is the inventory. Its
+settings must be the frozen run's (dataset_version, tokenizer_sha256, split, validation_fraction, validation_seed), and
+the manifests in DIR must be exactly the shards it lists as written: a listed shard without a manifest, a manifest it
+does not list, and a manifest file that does not parse, is not shard-v1 or names another shard_id all fail. Every
+manifest is checked against the frozen values: tokenizer_sha256, eos_token_id, the pack's language, script, domain and
+capability_lane, license and license_source, split (train or validation), and dataset_version equal to the run's. Run
+it on the manifests of a sample shard run made with the same inputs: if they pass, the full run's manifests will carry
+the same values, and nothing tokenized on the sample has to be redone. It works the same on the full run's shards.
 
 Scope: the packs of approved_inputs.json (or --packs, a JSON list such as staged_packs_33.json). No document is read;
 needs only the standard library and tokenizers (no torch). Exit 0 when every item passes, 1 otherwise; the report lists
@@ -62,6 +73,8 @@ PATHS = {
 FIELDS = ("language", "script", "domain", "lane")
 LICENCE = ("license", "license_source")
 EOS = "<|endoftext|>"
+PRODUCTION_SPLIT = "all"   # TSAI's production policy (#952, #973): train and validation shards from one job
+NOT_MANIFESTS = ("shards_summary.json", "cleaning_pipeline.json")   # other JSON files of a shard folder
 
 
 def text_sha256(path):
@@ -233,31 +246,65 @@ def mix_items(r, approved, run_config, root):
             r.check("5_mix", "shard stage uses the real tokenizer (no any_tokenizer)", not sh.get("any_tokenizer"))
             r.check("5_mix", "shard stage names a dataset_version", bool(sh.get("dataset_version")) and sh.get("dataset_version") != "test",
                     {"dataset_version": sh.get("dataset_version")})
-            for key in ("validation_fraction", "validation_seed"):
-                got = sh.get(key, 1.0 if key == "validation_fraction" else None)
-                ok = got == sp.get(key) or (key == "validation_seed" and got is None and sp.get("validation_fraction") == 1.0)
-                r.check("5_mix", f"shard stage {key} = approved split_policy", ok, {"run": got, "approved": sp.get(key)})
+            r.check("5_mix", f"shard stage split = {PRODUCTION_SPLIT!r} (train and validation from one job)",
+                    sh.get("split") == PRODUCTION_SPLIT, {"run": sh.get("split")})
+            for key in ("validation_fraction", "validation_seed"):          # written out, never defaulted
+                got = sh.get(key)
+                r.check("5_mix", f"shard stage {key} = approved split_policy", key in sh and got == sp.get(key),
+                        {"run": got if key in sh else "missing", "approved": sp.get(key)})
             frozen["run"] = {k: sh.get(k) for k in ("dataset_version", "tokens", "split", "validation_fraction", "validation_seed")}
     for k, v in frozen.items():
         r.freeze("5_mix", k, v)
 
 
 def manifest_items(r, folder, frozen):
-    """Every shard manifest under folder carries the frozen values."""
+    """The shard folder holds exactly the manifests its shards_summary.json lists, and each carries the frozen values."""
+    folder = Path(folder)
+    item = "proof_manifests"
     tok = frozen["1_tokenizer_hash"]["tokenizer_sha256"]
     eos = frozen["2_dictionary"]["eos_token_id"]
     rows, lic = frozen["3_pack_table_rows"]["packs"], frozen["4_licence_rows"]["packs"]
-    found = 0
-    for path in sorted(Path(folder).rglob("*.json")):
+    run = frozen["5_mix"].get("run") or {}
+    summary_path = folder / "shards_summary.json"
+    expected = None
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        expected = {sh["shard_id"] for part in summary["parts"].values() if part.get("status") == "written"
+                    for sh in part.get("shards", [])}
+        settings = summary.get("settings", {})
+        want = {"dataset_version": run.get("dataset_version"), "tokenizer_sha256": tok, "split": run.get("split"),
+                "validation_fraction": run.get("validation_fraction"), "validation_seed": run.get("validation_seed")}
+        differ = {k: {"summary": settings.get(k), "frozen": v} for k, v in want.items() if settings.get(k) != v}
+        r.check(item, "shards_summary.json settings = the frozen run", not differ, differ or None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        r.check(item, "shards_summary.json is there and readable (the shard inventory)", False,
+                {"error": type(e).__name__})
+    found, malformed = {}, []
+    for path in sorted(folder.glob("*.json")):
+        if path.name in NOT_MANIFESTS or path.name.endswith(".quality_report.json"):
+            continue
         try:
             m = json.loads(path.read_text(encoding="utf-8"))
         except ValueError:
+            malformed.append({"file": path.name, "problem": "does not parse"})
             continue
         if not isinstance(m, dict) or m.get("schema_version") != "shard-v1":
+            malformed.append({"file": path.name, "problem": "not a shard-v1 manifest"})
             continue
-        found += 1
+        if m.get("shard_id") != path.stem:
+            malformed.append({"file": path.name, "problem": f"names shard_id {m.get('shard_id')!r}"})
+            continue
+        found[path.stem] = m
+    r.check(item, "every manifest file parses, is shard-v1 and names its own shard_id", not malformed, malformed or None)
+    if expected is not None:
+        missing, unexpected = sorted(expected - set(found)), sorted(set(found) - expected)
+        r.check(item, "every shard the summary lists as written has its manifest", not missing,
+                {"missing": missing[:20], "count": len(missing)} if missing else None)
+        r.check(item, "no manifest the summary does not list", not unexpected,
+                {"unexpected": unexpected[:20], "count": len(unexpected)} if unexpected else None)
+    for shard_id, m in sorted(found.items()):
         pid = m.get("pack_id")
-        want = {"tokenizer_sha256": tok, "eos_token_id": eos}
+        want = {"tokenizer_sha256": tok, "eos_token_id": eos, "dataset_version": run.get("dataset_version")}
         if pid in rows:
             want.update(language=rows[pid]["language"], script=rows[pid]["script"], domain=rows[pid]["domain"],
                         capability_lane=rows[pid]["lane"], license=lic[pid]["license"],
@@ -268,20 +315,44 @@ def manifest_items(r, folder, frozen):
         if m.get("split") not in ("train", "validation"):
             differ["split"] = {"manifest": m.get("split")}
         if not m.get("dataset_version") or m.get("dataset_version") == "test":
-            differ["dataset_version"] = {"manifest": m.get("dataset_version")}
-        r.check("proof_manifests", f"{m.get('shard_id') or path.name} carries the frozen values", not differ,
-                differ or None)
-    r.check("proof_manifests", "at least one shard manifest found", found > 0, {"folder": Path(folder).name, "manifests": found})
-    return found
+            differ.setdefault("dataset_version", {"manifest": m.get("dataset_version")})
+        r.check(item, f"{shard_id} carries the frozen values", not differ, differ or None)
+    r.check(item, "at least one shard manifest found", len(found) > 0, {"folder": folder.name, "manifests": len(found)})
+    return len(found)
+
+
+def bound_input(r, item, what, named, given, root):
+    """The run config's file for `what` (resolved from the repository root); a --flag copy must be the same file."""
+    path = None if not named else (Path(named) if Path(named).is_absolute() else root / named)
+    r.check(item, f"the run config's shard stage names its {what}", bool(named) and path.is_file(),
+            {"named": named, "exists": bool(path and path.is_file())} if not (named and path.is_file()) else None)
+    if not (named and path.is_file()):
+        return None
+    if given is not None:
+        same = file_sha256(given) == file_sha256(path)
+        r.check(item, f"--{what.replace(' ', '-')} is the run config's {what} (same sha256)", same,
+                None if same else {"given": Path(given).name, "run_config": named})
+    return path
+
+
+def _finish(r, a, tokenizer, table, scope, note, manifests):
+    """A report for a run config that names no usable tokenizer: nothing else can be checked."""
+    out = a.out.resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    report = {"check": "D3 freeze before tokenizing", "passed": False, "freeze_sha256": None,
+              "items": {k: {"passed": r.ok(k), **v} for k, v in sorted(r.items.items())},
+              "inputs": {"run_config_sha256": text_sha256(a.run_config)}}
+    out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    return "ERROR: the run config's shard stage names no tokenizer file that exists; nothing else was checked"
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--tokenizer", required=True, type=Path, help="the tokenizer.json the shard stage will use")
-    ap.add_argument("--pack-table", type=Path, help="the job's pack table (default: the repository's shards/pack_table.json)")
+    ap.add_argument("--tokenizer", type=Path, help="optional: must be the run config's tokenizer (same sha256)")
+    ap.add_argument("--pack-table", type=Path, help="optional: must be the run config's pack table (same sha256)")
     ap.add_argument("--approved", type=Path, default=REPO / PATHS["approved"])
     ap.add_argument("--packs", type=Path, help="JSON list of pack_ids in scope (default: every pack of approved_inputs.json)")
-    ap.add_argument("--run-config", type=Path, help="the job's run.json, to check its shard stage")
+    ap.add_argument("--run-config", type=Path, required=True, help="the job's run.json: its shard stage names the tokenizer and pack table")
     ap.add_argument("--manifests", type=Path, help="a folder of shard manifests to check against the frozen values")
     ap.add_argument("--root", type=Path, default=REPO, help=argparse.SUPPRESS)
     ap.add_argument("--out", type=Path, required=True, help="report path inside the repository's out/")
@@ -291,10 +362,16 @@ def main(argv=None):
         raise SystemExit("ERROR: --out must be inside the repository's out/ folder")
     approved = json.loads(a.approved.read_text(encoding="utf-8"))
     scope = json.loads(a.packs.read_text(encoding="utf-8")) if a.packs else [x["pack_id"] for x in approved["packs"]]
-    table = a.pack_table or a.root / PATHS["repo_pack_table"]
 
     r = Report()
-    tokenizer_items(r, a.tokenizer, a.root)
+    shard_stage = (json.loads(a.run_config.read_text(encoding="utf-8")).get("stages") or {}).get("shards") or {}
+    tokenizer = bound_input(r, "1_tokenizer_hash", "tokenizer", shard_stage.get("tokenizer"), a.tokenizer, a.root)
+    table = bound_input(r, "3_pack_table_rows", "pack table", shard_stage.get("pack_table"), a.pack_table, a.root)
+    if tokenizer is None:
+        raise SystemExit(_finish(r, a, None, None, scope, None, None))
+    if table is None:
+        table = a.root / PATHS["repo_pack_table"]   # checked anyway, so the report shows what the default would give
+    tokenizer_items(r, tokenizer, a.root)
     approved, note = table_items(r, table, a.approved, scope, a.root)
     mix_items(r, approved, a.run_config, a.root)
 
@@ -305,10 +382,10 @@ def main(argv=None):
         "check": "D3 freeze before tokenizing", "passed": r.ok(), "freeze_sha256": freeze_sha,
         "items": {k: {"passed": r.ok(k), **v} for k, v in sorted(r.items.items())},
         "notes": {"repository_pack_table": note} if note else {},
-        "inputs": {"tokenizer": a.tokenizer.name, "pack_table": Path(table).name,
+        "inputs": {"tokenizer": Path(tokenizer).name, "pack_table": Path(table).name,
                    "pack_table_sha256": text_sha256(table), "approved_inputs_sha256": text_sha256(a.approved),
                    "scope_packs": len(scope),
-                   **({"run_config_sha256": text_sha256(a.run_config)} if a.run_config else {}),
+                   "run_config_sha256": text_sha256(a.run_config),
                    **({"manifests_checked": manifests} if a.manifests else {}),
                    "pins": {k: text_sha256(a.root / v) for k, v in sorted(PATHS.items()) if (a.root / v).is_file()}},
     }

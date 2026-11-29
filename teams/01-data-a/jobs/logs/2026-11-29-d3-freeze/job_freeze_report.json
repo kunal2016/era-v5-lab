@@ -1,11 +1,15 @@
 {
   "check": "D3 freeze before tokenizing",
-  "passed": false,
-  "freeze_sha256": "f97e6f2f9c5229136f71c010d49023b784ccd61361a0960ab278bf5940f1c79a",
+  "passed": true,
+  "freeze_sha256": "2f1831ba1c8759495df1628802e0556211487989f3e693d7817ff22cdd93ec5c",
   "items": {
     "1_tokenizer_hash": {
       "passed": true,
       "checks": [
+        {
+          "check": "the run config's shard stage names its tokenizer",
+          "ok": true
+        },
         {
           "check": "shard_writer.py TOKENIZER_SHA256 = the file's sha256",
           "ok": true
@@ -112,6 +116,10 @@
     "3_pack_table_rows": {
       "passed": true,
       "checks": [
+        {
+          "check": "the run config's shard stage names its pack table",
+          "ok": true
+        },
         {
           "check": "code-go: fields set, lane valid, equal to approved_inputs.json",
           "ok": true
@@ -499,584 +507,318 @@
       }
     },
     "4_licence_rows": {
-      "passed": false,
+      "passed": true,
       "checks": [
         {
           "check": "code-go: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "code-js-ts: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "code-java: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "code-cpp: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "code-rust: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "code-python: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "en-fineweb-edu: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "en-dclm: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "en-nemotroncc-synth: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "en-nemotroncc: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "math-megamath: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "math-finemath: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "sci-finepdfs: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "cadj-commits: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "cadj-notebooks: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "cadj-stackexchange: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-bn-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-bn-sangraha-v: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-gu-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-hi-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-hi-hplt: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-hi-indiccorp: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-hi-sangraha-s: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-hi-sangraha-v: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-kn-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-kn-sangraha-s: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-kn-sangraha-v: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-ml-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-mr-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-mr-sangraha-v: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-or-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-sa-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-ta-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-ta-sangraha-s: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-ta-sangraha-v: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-te-fw2: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-te-sangraha-s: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         },
         {
           "check": "ind-te-sangraha-v: licence set, equal to approved_inputs.json, licence_usable",
-          "ok": false,
-          "detail": {
-            "empty": [],
-            "differ": [
-              "license_source"
-            ],
-            "licence_usable": true
-          }
+          "ok": true
         }
       ],
       "frozen": {
         "packs": {
           "code-go": {
             "license": "other (per-file permissive Stack licences; attribution required)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "code-js-ts": {
             "license": "other (per-file upstream licensing; attribution required)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "code-java": {
             "license": "other (per-file permissive Stack licences; attribution required)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "code-cpp": {
             "license": "other (per-file permissive Stack licences; attribution required)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "code-rust": {
             "license": "other (per-file permissive Stack licences; attribution required)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "code-python": {
             "license": "other (per-file permissive Stack licences; attribution required)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "en-fineweb-edu": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "en-dclm": {
             "license": "CC-BY-4.0 (DCLM packaging, rev `817d675276`; Common Crawl terms; card's \"intended/designed for research purposes only\" under Uses/Bias is a statement of intent/fitness disclaimer, not a licence term, same as Dolci; fastText filter only, no generated text)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "en-nemotroncc-synth": {
             "license": "Common Crawl terms + permissive synthetic contribution (Mistral-NeMo-12B-Instruct, Apache-2.0; Wikipedia rewrites inherit CC-BY-SA)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "en-nemotroncc": {
             "license": "Common Crawl terms (pipeline Apache-2.0)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "math-megamath": {
             "license": "ODC-By v1.0 (`megamath-web` subset; commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "math-finemath": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "sci-finepdfs": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "cadj-commits": {
             "license": "mit (per-file upstream repository licences; attribution required)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "cadj-notebooks": {
             "license": "apache-2.0",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "cadj-stackexchange": {
             "license": "cc-by-sa-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-bn-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-bn-sangraha-v": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-gu-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-hi-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-hi-hplt": {
             "license": "CC0-1.0 (packaging) / Web terms",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-hi-indiccorp": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-hi-sangraha-s": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-hi-sangraha-v": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-kn-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-kn-sangraha-s": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-kn-sangraha-v": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-ml-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-mr-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-mr-sangraha-v": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-or-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-sa-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-ta-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-ta-sangraha-s": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-ta-sangraha-v": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-te-fw2": {
             "license": "ODC-By v1.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-te-sangraha-s": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           },
           "ind-te-sangraha-v": {
             "license": "CC-BY-4.0 (commercial use permitted with attribution)",
-            "license_source": "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+            "license_source": "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
           }
         },
         "licence_sources": [
-          "teams/10-post-training/licences/licence_table.md@1ee65d5c0cff67ca668ffefa5839da10e904e8ec (Stage 0)"
+          "teams/10-post-training/licences/licence_table.md@ecb9a27d367189a9bfd58a37dba28e44dfcb500a (Stage 0)"
         ]
       }
     },
@@ -1100,6 +842,40 @@
               "science"
             ]
           }
+        },
+        {
+          "check": "shard stage uses the real tokenizer (no any_tokenizer)",
+          "ok": true
+        },
+        {
+          "check": "shard stage names a dataset_version",
+          "ok": true,
+          "detail": {
+            "dataset_version": "corpus-v1"
+          }
+        },
+        {
+          "check": "shard stage split = 'all' (train and validation from one job)",
+          "ok": true,
+          "detail": {
+            "run": "all"
+          }
+        },
+        {
+          "check": "shard stage validation_fraction = approved split_policy",
+          "ok": true,
+          "detail": {
+            "run": 1.0,
+            "approved": 1.0
+          }
+        },
+        {
+          "check": "shard stage validation_seed = approved split_policy",
+          "ok": true,
+          "detail": {
+            "run": 20261101,
+            "approved": 20261101
+          }
         }
       ],
       "frozen": {
@@ -1117,17 +893,34 @@
           "math",
           "science"
         ],
-        "weights": "not frozen: applied at read time from the manifests (pack_id, capability_lane, split, token_count)"
+        "weights": "not frozen: applied at read time from the manifests (pack_id, capability_lane, split, token_count)",
+        "run": {
+          "dataset_version": "corpus-v1",
+          "tokens": null,
+          "split": "all",
+          "validation_fraction": 1.0,
+          "validation_seed": 20261101
+        }
       }
     }
   },
-  "notes": {},
+  "notes": {
+    "repository_pack_table": {
+      "repository default": "teams/01-data-a/shards/pack_table.json",
+      "packs_that_differ": 38,
+      "fields": [
+        "license_source"
+      ],
+      "meaning": "not used by this job (its own table is); only a run given the repository default would differ"
+    }
+  },
   "inputs": {
     "tokenizer": "tokenizer.json",
-    "pack_table": "pack_table.json",
-    "pack_table_sha256": "8a667f91f8e2b10f5db7d727f5b3fc94bc9fd4d4b01b00eac967cc220acefdd1",
+    "pack_table": "pack_metadata.json",
+    "pack_table_sha256": "0fef5b82fe096ba59263b8536d764506267046114106ddd80e751805a1a84bde",
     "approved_inputs_sha256": "1e23375b6b84ac84ffff05bf017e735ea7877b4761d301ad131c75e46385adfb",
     "scope_packs": 38,
+    "run_config_sha256": "a0c1bd94b3bae3cc4a1ffc73b003d8859588f70af23a43c04ebfbd7c421dca57",
     "pins": {
       "approved": "1e23375b6b84ac84ffff05bf017e735ea7877b4761d301ad131c75e46385adfb",
       "g3_generation": "5dc28dc77c74a02b84a65dbab68741ab4d9b25c256bfab610ed575bf012247c6",

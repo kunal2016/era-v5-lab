@@ -4,10 +4,14 @@ TSAI's design task 3 for Team 1 (28 Nov): *Do not tokenize before the unit list 
 before the full tokenizing run (dictionary, pack table rows, mix, licence rows, tokenizer hash) and how you prove each
 on a sample so that nothing is redone.*
 
+**Mix weights are outside this freeze.** Shards do not depend on the lane weights or repeats: the loader applies them
+at read time from the manifests, and the loader config that holds them gets its own pinned sha256 before training
+starts (TSAI, #1029). What this freeze fixes is what the shards themselves record.
+
 **Answer in one line:** five inputs are fixed before the shard stage, one command (`pipeline/freeze_check.py`) checks
 that every team pins the same value for each and names the frozen set with one hash (`freeze_sha256`), and the same
-command, pointed at the manifests of a sample shard run, proves those values reach every shard. The mix's **weights**
-are not frozen: the loader applies them at read time, so they can change after tokenizing without redoing it.
+command, pointed at the manifests of a sample shard run, proves those values reach every shard. The gate takes the tokenizer and
+the pack table from the job's own `run.json`, so it cannot pass on other files than the ones the job uses.
 
 ## What is fixed, where it is pinned, and what a change costs
 
@@ -25,9 +29,17 @@ check covers both: their tokenizer hash (row 1) and their size and special ids (
 ## The check (`pipeline/freeze_check.py`)
 
 ```
-python -I teams/01-data-a/pipeline/freeze_check.py --tokenizer <p1536>/tokenizer.json \
-    --pack-table <job>/pack_metadata.json --run-config <job>/run.json --out out/freeze/freeze_report.json
+python -I teams/01-data-a/pipeline/freeze_check.py --run-config <job>/run.json --out out/freeze/freeze_report.json
+python -I teams/01-data-a/pipeline/freeze_check.py --run-config <job>/run.json --manifests <run>/shards --out out/freeze/manifests.json
 ```
+
+- **The job's own inputs.** `--run-config` is required. The tokenizer and the pack table are the files its shard stage
+  names (`prepare_run.py` writes both paths into `run.json`); `--tokenizer` and `--pack-table`, if given, must be the
+  same files (same sha256). A run config that names no pack table fails item 3; one whose tokenizer is missing stops
+  the check.
+- **The production split policy.** The shard stage must say `split: all` (train and validation from one job) and write
+  out `validation_fraction` and `validation_seed`, equal to `approved_inputs.json`'s `split_policy` (1.0 and 20261101);
+  nothing is defaulted.
 
 - Reads no document and needs only the standard library and `tokenizers` (no torch), so it runs in a second on any
   machine before the job starts. It reads the pins from the files themselves (constants from the source, without
@@ -36,9 +48,12 @@ python -I teams/01-data-a/pipeline/freeze_check.py --tokenizer <p1536>/tokenizer
 - `freeze_sha256` is the sha256 of the frozen values (canonical JSON, no paths or times). Two runs over the same inputs
   give the same value; any change to a frozen input changes it. A job request can name it, and the job checks it again
   on the host.
-- `--manifests <folder>` adds the proof step: every shard manifest under the folder must carry the frozen tokenizer
-  hash, eos id, the pack's language, script, domain and lane, its licence and licence source, a split of train or
-  validation, and a named `dataset_version`.
+- `--manifests <shard folder>` adds the proof step. The folder's `shards_summary.json` is the inventory: its settings
+  must be the frozen run's (dataset_version, tokenizer sha256, split, fraction, seed), and the manifests must be exactly
+  the shards it lists as written. A listed shard without its manifest, a manifest it does not list, and a manifest file
+  that does not parse, is not `shard-v1` or names another `shard_id` all fail. Each manifest must then carry the frozen
+  tokenizer hash, eos id, the pack's language, script, domain and lane, its licence and licence source, a split of
+  train or validation, and **the run's `dataset_version`**.
 
 ## Proof on a sample, so nothing is redone
 
@@ -46,13 +61,13 @@ Evidence files are in `jobs/logs/2026-11-29-d3-freeze/` (its README says which r
 
 | Step | Evidence | Result |
 |---|---|---|
-| The gate on the corpus-v1-shaped job config (`job/run.json`, the job's pack table `job/pack_metadata.json`) | `job_freeze_report_1.json`, `job_run2.json`, `job_run3.json`; again on main `f7a893b1` (29 Nov, 20:50 IST): `job_main_f7a893b1.json` | **PASS**, every item: 10 tokenizer pins, 10 dictionary checks, 38 pack rows, 38 licence rows, 6 mix checks. Three runs, the same `freeze_sha256` `2f1831ba…`; on main `f7a893b1` the same value, no pin changed |
+| The gate on the corpus-v1-shaped job config (`job/run.json`, which names the job's pack table `job/pack_metadata.json`) | `job_freeze_report.json` (full report); every other run below in `runs_summary.json` | **PASS**, every item, on main `f7a893b1`. Three runs give byte-identical reports with `freeze_sha256` `2f1831ba…`; with the inputs also given as flags, the same |
 | G3's own check of the tokenizer file (`release/verify_release.py`) | `g3_verify_release_linux.log` | **PASS**: sha256 and 20 pinned files, BPE structure, roles, round trip in 11 Indic languages, English and code (its 5th check, `transformers`' AutoTokenizer, skipped: not installed where it ran; `proof.sh` runs it again in the `.venv`) |
-| The gate catches what it should (22 tests, `pipeline/tests/test_freeze_check.py`) | made-up repository with a tiny tokenizer | each of 10 single changes fails its item (a writer, KE2 or byte-table pin to another tokenizer; another vocab size or eos; another special token; an invalid lane; an unsettled or unusable licence; held-out not mapped to validation); manifests off the freeze fail; `freeze_sha256` changes with a frozen value. Three deliberate breaks of the check itself each made tests fail |
-| A config that is not production is refused | the 1% trial config (`jobs/2026-11-28-clean-fix-1pct/run.json`) | **FAIL** item 5, as it should: `any_tokenizer` and no `dataset_version` |
-| A shard written before the freeze is caught | the committed example shard `shards/sample/code-go-train-000000.json` | **FAIL**: tokenizer `15468e66…` (C3) against the frozen `e6b93a93…`, and no licence. Under this freeze it would be redone |
+| The gate catches what it should (45 tests, `pipeline/tests/test_freeze_check.py`) | made-up repository with a tiny tokenizer | each of 10 single changes to a pin fails its item; the run config off the production policy (split, fraction or seed other or missing; any_tokenizer; dataset_version "test") fails; a `--tokenizer` or `--pack-table` that is not the run's, or a run config without a pack table, fails; a manifest with another `dataset_version` fails; a shard folder with a missing, unexpected or malformed manifest, without its summary, or whose summary has other settings, fails; `freeze_sha256` changes with a frozen value. Ten deliberate breaks of the check itself each made tests fail |
+| A config that is not production is refused | the 1% trial config (`jobs/2026-11-28-clean-fix-1pct/run.json`) | **refused**, as it should: its shard stage names a tokenizer that is not in the repository (`inputs/sample_1pct/…`), and it uses `any_tokenizer` with no `dataset_version` |
+| A shard written before the freeze is caught | the committed example shard `shards/sample/code-go-train-000000.json` | **FAIL**: no `shards_summary.json` beside it, tokenizer `15468e66…` (C3) against the frozen `e6b93a93…`, and no licence. Under this freeze it would be redone |
 | Sharding the same inputs twice gives the same bytes | B4's evidence (`jobs/logs/2026-11-28-b4-validation-shards/`) | 229 of 229 files byte-identical; every manifest with p1536; `verify_shards.py` and G3's round trip pass |
-| **The 1% slice through the whole pipeline with the frozen inputs, sharded twice, every manifest checked** | `proof/`: `proof.sh`, `proof.log`, `freeze_manifests.json`, `freeze_manifests_again.json`, `g3_verify_release_windows.log` (29 Nov, Windows 11, the `.venv`); the manifests again on main `f7a893b1`: `freeze_manifests_main_f7a893b1.json` | **PASS, every step.** The gate before tokenizing: `freeze_sha256` `1b8128ff…` (it differs from the job's only in `dataset_version` "sample"). Pipeline: 14,450 raw docs → 14,106 cleaned → 0 removed by dedup → 14 dropped by F2 → 14,092; 86 shards (48 train, 38 validation); reconcile: 14,057 in shards and 35 left out as `secret`, every doc accounted for. The shard stage again into another folder: **517 of 517 files byte-identical**. `freeze_check --manifests`: **all 86 manifests carry the frozen values**, in both folders, with the same `freeze_sha256`. `verify_shards.py`: 0 problems. G3's check: sums match in LF form; structure, roles, 13 round trips and `transformers`' AutoTokenizer pass |
+| **The 1% slice through the whole pipeline with the frozen inputs, sharded twice, every manifest checked** | `proof/`: `proof.sh`, `proof.log`, `g3_verify_release_windows.log` (29 Nov, Windows 11, the `.venv`); the hardened gate on both shard folders: `proof/freeze_manifests.json` (full report) and `runs_summary.json` | **PASS, every step.** The gate before tokenizing: `freeze_sha256` `1b8128ff…` (it differs from the job's only in `dataset_version` "sample"). Pipeline: 14,450 raw docs → 14,106 cleaned → 0 removed by dedup → 14 dropped by F2 → 14,092; 86 shards (48 train, 38 validation); reconcile: 14,057 in shards and 35 left out as `secret`, every doc accounted for. The shard stage again into another folder: **517 of 517 files byte-identical**. `freeze_check --manifests` (the hardened gate, on main `f7a893b1`): **91 of 91 checks** in both folders: the summary's settings are the frozen run's, all 86 listed shards have their manifest, none is extra or malformed, and every one carries the frozen values, with the same `freeze_sha256`. `verify_shards.py`: 0 problems. G3's check: sums match in LF form; structure, roles, 13 round trips and `transformers`' AutoTokenizer pass |
 
 So the order for corpus-v1 is: the gate on the job's config passes and its `freeze_sha256` goes into the job request;
 the shard stage runs; `freeze_check --manifests` on the written manifests passes with the same `freeze_sha256`. A
@@ -64,7 +79,8 @@ failure at the first step costs a second; a failure found only after the full ru
   `shards/pack_table.json` (#966) gives every pack `licence_table.md@1ee65d5c… (Stage 0)`; `approved_inputs.json` and
   the job's pack table give `@ecb9a27d…`. The licence values are the same in all 38 packs. The corpus-v1 job uses its
   own table, so its manifests are not affected; a run given the repository default would write the other commit into
-  every manifest. One of the two should be updated so they agree.
+  every manifest (`runs_summary.json`: item 4 fails for all 38 packs). Both pins are to be aligned in one separate PR
+  (TSAI and the lead, #1029).
 - **The committed example shard is from before the freeze** (C3, no licence), as above. It is an example of the format,
   not training data, but a reader should not take its manifest as current.
 

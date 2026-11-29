@@ -7,6 +7,10 @@
       "passed": true,
       "checks": [
         {
+          "check": "the run config's shard stage names its tokenizer",
+          "ok": true
+        },
+        {
           "check": "shard_writer.py TOKENIZER_SHA256 = the file's sha256",
           "ok": true
         },
@@ -112,6 +116,10 @@
     "3_pack_table_rows": {
       "passed": true,
       "checks": [
+        {
+          "check": "the run config's shard stage names its pack table",
+          "ok": true
+        },
         {
           "check": "code-go: fields set, lane valid, equal to approved_inputs.json",
           "ok": true
@@ -847,6 +855,13 @@
           }
         },
         {
+          "check": "shard stage split = 'all' (train and validation from one job)",
+          "ok": true,
+          "detail": {
+            "run": "all"
+          }
+        },
+        {
           "check": "shard stage validation_fraction = approved split_policy",
           "ok": true,
           "detail": {
@@ -891,6 +906,22 @@
     "proof_manifests": {
       "passed": true,
       "checks": [
+        {
+          "check": "shards_summary.json settings = the frozen run",
+          "ok": true
+        },
+        {
+          "check": "every manifest file parses, is shard-v1 and names its own shard_id",
+          "ok": true
+        },
+        {
+          "check": "every shard the summary lists as written has its manifest",
+          "ok": true
+        },
+        {
+          "check": "no manifest the summary does not list",
+          "ok": true
+        },
         {
           "check": "cadj-commits-train-000000 carries the frozen values",
           "ok": true

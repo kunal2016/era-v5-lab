@@ -56,13 +56,28 @@ def repo(tmp_path, **change):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(text, encoding="utf-8")
     (root / "out").mkdir()
+    write_run(root, tok)
     return root, tok
+
+
+RUN = {"dataset_version": "sample", "split": "all", "validation_fraction": 1.0, "validation_seed": 20261101}
+
+
+def write_run(root, tok, **change):
+    """The job's run.json: its shard stage names the tokenizer (absolute) and the pack table (repo-relative)."""
+    shards = {"tokenizer": str(tok), "pack_table": fc.PATHS["repo_pack_table"], **RUN}
+    for k, v in change.items():
+        if v is None:
+            shards.pop(k, None)
+        else:
+            shards[k] = v
+    (root / "out" / "run.json").write_text(json.dumps({"stages": {"shards": shards}}))
 
 
 def run(root, tok, *extra):
     out = root / "out" / "freeze.json"
-    code = fc.main(["--tokenizer", str(tok), "--root", str(root), "--approved", str(root / fc.PATHS["approved"]),
-                    "--out", str(out), *extra])
+    code = fc.main(["--run-config", str(root / "out" / "run.json"), "--root", str(root),
+                    "--approved", str(root / fc.PATHS["approved"]), "--out", str(out), *extra])
     return code, json.loads(out.read_text(encoding="utf-8"))
 
 
@@ -110,12 +125,62 @@ def test_a_change_changes_the_freeze_sha(tmp_path):
     assert a != b
 
 
-def test_run_config_must_use_the_real_tokenizer(tmp_path):
+@pytest.mark.parametrize("change", [
+    {"any_tokenizer": True},                  # not the real tokenizer
+    {"dataset_version": "test"},              # not a named release
+    {"split": "train"},                       # review point 1: production is split "all"
+    {"split": None},                          #   ... written out
+    {"validation_fraction": 0.1},             #   fraction 1.0
+    {"validation_fraction": None},            #   ... written out, never defaulted
+    {"validation_seed": 7},                   #   the approved seed
+    {"validation_seed": None},
+])
+def test_run_config_must_use_the_production_policy(tmp_path, change):
     root, tok = repo(tmp_path)
-    cfg = root / "out" / "run.json"
-    cfg.write_text(json.dumps({"stages": {"shards": {"any_tokenizer": True}}}))
-    code, r = run(root, tok, "--run-config", str(cfg))
+    write_run(root, tok, **change)
+    code, r = run(root, tok)
     assert code == 1 and "5_mix" in failed(r)
+
+
+def test_inputs_come_from_the_run_config(tmp_path):            # review point 2
+    root, tok = repo(tmp_path)
+    code, r = run(root, tok)
+    assert code == 0 and r["inputs"]["tokenizer"] == tok.name
+    assert r["inputs"]["pack_table"] == Path(fc.PATHS["repo_pack_table"]).name
+
+
+def test_a_given_tokenizer_must_be_the_run_configs(tmp_path):
+    root, tok = repo(tmp_path)
+    other = tmp_path / "other.json"
+    other.write_text(tok.read_text(encoding="utf-8").replace('"a"', '"z"'))
+    code, r = run(root, tok, "--tokenizer", str(other))
+    assert code == 1 and "1_tokenizer_hash" in failed(r)
+    assert run(root, tok, "--tokenizer", str(tok))[0] == 0      # the same file passes
+
+
+def test_a_given_pack_table_must_be_the_run_configs(tmp_path):
+    root, tok = repo(tmp_path)
+    other = root / "out" / "other_table.json"
+    other.write_text(json.dumps({"packs": {"code-go": {**{k: PACK[k] for k in ("language", "script", "domain", "lane",
+                                                                                 "license_source")}, "license": "x"}}}))
+    code, r = run(root, tok, "--pack-table", str(other))
+    assert code == 1 and "3_pack_table_rows" in failed(r)
+
+
+def test_run_config_without_a_pack_table_fails(tmp_path):
+    root, tok = repo(tmp_path)
+    write_run(root, tok, pack_table=None)
+    code, r = run(root, tok)
+    assert code == 1 and "3_pack_table_rows" in failed(r)
+
+
+def test_run_config_without_a_tokenizer_stops(tmp_path):
+    root, tok = repo(tmp_path)
+    write_run(root, tok, tokenizer="missing/tokenizer.json")
+    with pytest.raises(SystemExit, match="names no tokenizer"):
+        run(root, tok)
+    r = json.loads((root / "out" / "freeze.json").read_text())
+    assert r["passed"] is False and "1_tokenizer_hash" in failed(r)
 
 
 def manifest(folder, **change):
@@ -126,22 +191,91 @@ def manifest(folder, **change):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{m['shard_id']}.json").write_text(json.dumps(m))
     (folder / "cleaning_pipeline.json").write_text(json.dumps({"not": "a manifest"}))   # skipped
+    (folder / f"{m['shard_id']}.quality_report.json").write_text(json.dumps({"also": "skipped"}))
+
+
+def summary(folder, tok, shard_ids=("code-go-train-000000",), **settings):
+    folder.mkdir(parents=True, exist_ok=True)
+    s = {"tokenizer_sha256": hashlib.sha256(tok.read_bytes()).hexdigest(), **RUN, **settings}
+    parts = {f"train/code-go/part-{i:05d}.parquet": {"pack_id": "code-go", "status": "written",
+                                                     "shards": [{"shard_id": sid}]} for i, sid in enumerate(shard_ids)}
+    parts["train/code-go/part-99999.parquet"] = {"pack_id": "code-go", "status": "empty", "shards": []}
+    (folder / "shards_summary.json").write_text(json.dumps({"settings": s, "parts": parts}))
 
 
 def test_manifests_with_the_frozen_values_pass(tmp_path):
     root, tok = repo(tmp_path)
     shards = root / "out" / "shards"
     manifest(shards, tokenizer_sha256=hashlib.sha256(tok.read_bytes()).hexdigest())
+    summary(shards, tok)
     code, r = run(root, tok, "--manifests", str(shards))
     assert code == 0 and r["inputs"]["manifests_checked"] == 1
 
 
 @pytest.mark.parametrize("change", [{"tokenizer_sha256": "0" * 64}, {"license": None}, {"capability_lane": "math"},
-                                    {"dataset_version": "test"}, {"split": "heldout"}])
+                                    {"dataset_version": "test"}, {"split": "heldout"},
+                                    {"dataset_version": "corpus-v1"}])      # review point 3: not the run's dataset_version
 def test_a_manifest_off_the_freeze_fails(tmp_path, change):
     root, tok = repo(tmp_path)
     shards = root / "out" / "shards"
     manifest(shards, **{"tokenizer_sha256": hashlib.sha256(tok.read_bytes()).hexdigest(), **change})
+    summary(shards, tok)
+    code, r = run(root, tok, "--manifests", str(shards))
+    assert code == 1 and "proof_manifests" in failed(r)
+
+
+def sha(tok):
+    return hashlib.sha256(tok.read_bytes()).hexdigest()
+
+
+def test_a_listed_shard_without_its_manifest_fails(tmp_path):       # review point 4: missing
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    manifest(shards, tokenizer_sha256=sha(tok))
+    summary(shards, tok, shard_ids=("code-go-train-000000", "code-go-train-000001"))
+    code, r = run(root, tok, "--manifests", str(shards))
+    bad = [c for c in r["items"]["proof_manifests"]["checks"] if not c["ok"]]
+    assert code == 1 and bad[0]["detail"]["missing"] == ["code-go-train-000001"]
+
+
+def test_a_manifest_the_summary_does_not_list_fails(tmp_path):      # unexpected
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    manifest(shards, tokenizer_sha256=sha(tok))
+    manifest(shards, tokenizer_sha256=sha(tok), shard_id="code-go-train-000007")
+    summary(shards, tok)
+    code, r = run(root, tok, "--manifests", str(shards))
+    bad = [c for c in r["items"]["proof_manifests"]["checks"] if not c["ok"]]
+    assert code == 1 and bad[0]["detail"]["unexpected"] == ["code-go-train-000007"]
+
+
+@pytest.mark.parametrize("text", ["{not json", json.dumps({"schema_version": "shard-v0", "shard_id": "x"}),
+                                  json.dumps({"schema_version": "shard-v1", "shard_id": "another-shard"})])
+def test_a_malformed_manifest_fails(tmp_path, text):                 # malformed
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    manifest(shards, tokenizer_sha256=sha(tok))
+    summary(shards, tok)
+    (shards / "code-go-train-000005.json").write_text(text)
+    code, r = run(root, tok, "--manifests", str(shards))
+    assert code == 1 and "proof_manifests" in failed(r)
+
+
+def test_a_shard_folder_without_its_summary_fails(tmp_path):
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    manifest(shards, tokenizer_sha256=sha(tok))
+    code, r = run(root, tok, "--manifests", str(shards))
+    assert code == 1 and "proof_manifests" in failed(r)
+
+
+@pytest.mark.parametrize("change", [{"dataset_version": "corpus-v1"}, {"split": "train"}, {"validation_seed": 1},
+                                    {"tokenizer_sha256": "0" * 64}])
+def test_a_summary_from_other_settings_fails(tmp_path, change):
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    manifest(shards, tokenizer_sha256=sha(tok))
+    summary(shards, tok, **change)
     code, r = run(root, tok, "--manifests", str(shards))
     assert code == 1 and "proof_manifests" in failed(r)
 
@@ -156,4 +290,4 @@ def test_no_manifest_found_fails(tmp_path):
 def test_out_must_be_inside_out(tmp_path):
     root, tok = repo(tmp_path)
     with pytest.raises(SystemExit, match="inside the repository's out/"):
-        fc.main(["--tokenizer", str(tok), "--root", str(root), "--out", str(tmp_path / "x.json")])
+        fc.main(["--run-config", str(root / "out" / "run.json"), "--root", str(root), "--out", str(tmp_path / "x.json")])
