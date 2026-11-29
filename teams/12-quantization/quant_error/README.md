@@ -26,6 +26,7 @@ An offline measuring tool for Team 12 &nbsp;·&nbsp; quantized GGUFs against the
 > [!NOTE]
 > Supported: `olmoe` and our model as `export_hf.py --target ernie4_5_moe` writes it (#838). The default Granite MoE
 > Shared export is not supported yet ([section 8](#8--a-new-architecture)). `--device cuda` has not been run on CUDA.
+> The folder name `quant_error/` is kept (it was provisional in #962), so Release and the report can link to it.
 
 **Contents** &nbsp;
 [1 · Run it](#1--run-it) ·
