@@ -23,7 +23,7 @@
       "fieldConfig": {
         "defaults": {
           "custom": {
-            "axisLabel": "bits per byte",
+            "axisLabel": "bits per byte (normalized-text bytes)",
             "lineWidth": 2,
             "showPoints": "auto",
             "spanNulls": false,
