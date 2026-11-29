@@ -206,6 +206,10 @@ def segment(rank: int, world: int, a: argparse.Namespace, run_id: str, label: st
         info = ck.restore(net, optim, loader, probe, from_step=a.save_at)
         if info["step"] != a.save_at:
             raise RuntimeError(f"restored step {info['step']}, wanted {a.save_at}")
+        if a.perturb:   # test only (T39): a wrong restore that moves the weights a little must still fail
+            with torch.no_grad():   # every weight x (1 + perturb): a uniform shift of one tensor a norm can cancel
+                for q in model.parameters():
+                    q.mul_(1 + a.perturb)
         step = a.save_at
 
     rows = []
@@ -297,6 +301,7 @@ def parse(argv=None) -> argparse.Namespace:
     ap.add_argument("--run-id", default=None,
                     help="job mode (queue rules v1): everything goes to ./out/<run_id>/ under the current folder")
     ap.add_argument("--max-time-min", type=int, default=30, help="job mode: recorded in result.json (R8)")
+    ap.add_argument("--perturb", type=float, default=0.0, help=argparse.SUPPRESS)   # test only: see segment()
     a = ap.parse_args(argv)
     a.resume_nproc = a.resume_nproc or a.nproc
     if a.loader_factory and a.loader_factory.count(":") != 1:

@@ -21,6 +21,12 @@ checkpoint then gives every new rank the saved state of old rank 0. That is only
 has no meaning for a different set of ranks: data would repeat or be skipped. The checkpointer also checks this
 at every save (`loader_global` in the manifest) and refuses a resharded restore of a loader that fails it
 (ReshardError, exit 78). The test below also proves the same offset resumes correctly at another world size.
+
+Why next_batch_id() must name the global batch, the same on every rank: at a save the Checkpointer writes rank 0's
+next_batch_id() into MANIFEST.json (`next_batch`), and at a restore every rank compares its own against it. A loader
+that hashes only its own rank's rows passes every per-rank check here, yet every restore on more than one rank fails
+(RestoreCheckError, "check failed on another rank"), at the same world size too. Found on Team 06's mixture loader,
+#991 at c2f0729a (fixed in d2f9b4e9); the check below and test T15b were added for it in #1002.
 """
 import argparse
 import hashlib

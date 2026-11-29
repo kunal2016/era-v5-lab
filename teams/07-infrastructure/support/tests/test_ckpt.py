@@ -821,6 +821,31 @@ def test_restore_job_with_loader_factory(tmp_path, nproc):
 
 
 @needs(2)
+def test_t39_small_weight_change_after_a_reshard_restore_fails(tmp_path):
+    """The negative case for the 4-unit rounding floor (TSAI on #1002): after a 2 -> 1 restore, every weight
+    scaled by (1 + 1e-6), a millionth, must still fail the first-step check (measured gap 3.6e-06 against a
+    tolerance of 1.0e-06). The same run without the change passes, so the floor is what decides."""
+    pytest.importorskip("kronecker_embeddings")
+    job = os.path.join(SUB, "jobs", "restore_test", "restore_test.py")
+
+    def run(name, *extra):
+        out = tmp_path / name
+        cmd = [sys.executable, job, "--steps", "20", "--save-at", "10", "--stop-at", "15", "--nproc", "2",
+               "--resume-nproc", "1", "--device", DEVICE, "--out", str(out), *extra]
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        return p, json.loads((out / "result.json").read_text())
+
+    ok, good = run("ok")
+    assert ok.returncode == 0 and good["pass"], ok.stdout + ok.stderr
+    bad, res = run("bad", "--perturb", "1e-6")
+    assert bad.returncode == 1 and not res["pass"], bad.stdout + bad.stderr
+    gaps = res["reshard_loss_gaps"]
+    assert res["first_diff"]["step"] == 11 and res["first_diff"]["field"] == "loss"
+    assert gaps["first_step"] > gaps["first_step_tolerance"] >= gaps["ulp_floor"]
+    assert gaps["first_step"] < 1e-4, gaps                       # a small change, not a wrecked model
+
+
+@needs(2)
 def test_restore_job_mode_follows_queue_rules(tmp_path):
     """--run-id (job mode, jobs/2026-11-29-reshard-drill.md): a 2 -> 1 restore writes only ./out/<run_id>/ and the
     output passes queue_rules.py check-out (job.log, events.jsonl, ckpt/<arm>/ COMPLETE, result.json last)."""
