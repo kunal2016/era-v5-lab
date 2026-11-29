@@ -184,16 +184,17 @@ A laptop CPU run (fp32, one row per step, 3 timed steps; `--batch 1 --steps 4 --
 | n | Pieces match the format | The reader's pieces equal `piece_check.py`'s pieces built from the stored document; a wrong EOS byte length is caught |
 | o | Packed rows and the cache | A packed row carries both documents' EOS targets with 0 bytes and positions restarting; the window cache is refused with EOS |
 
-All in `tests/test_packed_rows.py`: 24 passed. Full Team 5 suite: 328 passed, 12 skipped (CPU).
+All in `tests/test_packed_rows.py`: 24 passed. Full Team 5 suite after merging main (29 Nov): 332 passed, 12 skipped, 1 failed (CPU); the failure, `test_week2_kas_terms.py::test_confirmed_parameter_names_are_grouped_with_the_output_head`, fails the same way on main alone (d3fb672b).
 
 ## 7. What is left
 
 | Item | Who | Due |
 |---|---|---|
-| Run `piece_check.py --check` on pieces from their loader (or diff against `--out`), and confirm the per-piece contract (section 2) | Team 6 (Raj H, Vaibhav Lohar) | Asked on the PR, 29 Nov |
+| Run `piece_check.py --check` on pieces from their loader, and confirm the per-piece contract (section 2) | Team 6 (Vaibhav Lohar) | Done 29 Nov: PASS, 0 differences (English at 2,048 and 4,096; Hindi, Tamil, code, science, maths) |
 | Start and end of a document: BOS first, EOS as the last target with 0 bytes | Agreed with Team 6 (Vaibhav, 28 Nov); in the code and tested (m, n) | Done |
 | The sampler offset in windows for the restart test | Team 7 | With their restart test |
-| Mark #890 ready for review | Deepjyoti | After Team 6's check |
+| Mark #890 ready for review | Deepjyoti | Done 29 Nov |
+| Team 6's loader (#991) as the trainer's batch source, its state saved through the Checkpointer | To be agreed (Udit's question on #991) | Separate PR |
 
 ## 8. Limits
 
