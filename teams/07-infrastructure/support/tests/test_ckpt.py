@@ -755,6 +755,55 @@ def test_restore_job(tmp_path, nproc):
     assert res["pass"] and [r["step"] for r in res["run_b"]] == list(range(1, 21))
 
 
+def _factory_env():
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.join(HERE, "fixtures"),
+                                                       os.environ.get("PYTHONPATH", "")]))
+    env.pop("V5_EVENTS_DIR", None)
+    return env
+
+
+@parametrize("nproc", [1, pytest.param(2, marks=needs(2))])
+def test_restore_job_with_loader_factory(tmp_path, nproc):
+    """--loader-factory: another team's loader (here a stand-in with Team 06's packed [rows, 5, L] batch and ids
+    above the tiny vocabulary) goes through the real Checkpointer. The batch ids are that loader's own, steps
+    11-20 match the straight run (nproc 1), and with 2 -> 1 ranks the data ids still match (its state is one global
+    position). The stand-in passes the loader contract first, so a failure here is the job's, not the loader's."""
+    pytest.importorskip("kronecker_embeddings")
+    from ckpt.loader_contract import check
+    sys.path.insert(0, os.path.join(HERE, "fixtures"))
+    import packed_loader
+    assert check(packed_loader.factory) == []
+    job = os.path.join(SUB, "jobs", "restore_test")
+    out = tmp_path / "out"
+    cmd = [sys.executable, os.path.join(job, "restore_test.py"), "--steps", "20", "--save-at", "10", "--stop-at",
+           "15", "--nproc", str(nproc), "--resume-nproc", "1", "--device", DEVICE, "--out", str(out),
+           "--loader-factory", "packed_loader:factory"]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=_factory_env())
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert p.stdout.splitlines()[-1].startswith("PASS") and "loader=packed_loader:factory" in p.stdout
+    res = json.loads((out / "result.json").read_text())
+    assert res["pass"] and res["loader"] == "packed_loader:factory"
+    want = packed_loader.factory(0, 1)
+    for _ in range(10):
+        want.next()
+    assert res["run_b"][10]["batch_id"] == want.next_batch_id()   # step 11 reads global batch 10 of that loader
+
+
+def test_restart_job_with_loader_factory(tmp_path):
+    """--loader-factory through restart_test: SIGKILL at a drawn step, the supervisor restarts, the trainer
+    restores that loader's state from the newest COMPLETE checkpoint, and steps 1-40 are bit-equal."""
+    pytest.importorskip("kronecker_embeddings")
+    if DEVICE != "cpu":
+        pytest.skip("restart_test's CPU path is the one this checks")
+    out = tmp_path / "out"
+    cmd = [sys.executable, os.path.join(SUB, "jobs", "restart_test", "restart_test.py"), "--steps", "40",
+           "--save-every", "10", "--kill-seed", "3", "--out", str(out), "--loader-factory", "packed_loader:factory"]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=_factory_env(), cwd=SUB)
+    assert p.returncode == 0, p.stdout + p.stderr
+    last = [x for x in p.stdout.splitlines() if x.startswith(("PASS", "FAIL"))][-1]
+    assert last.startswith("PASS restart_test") and "loader=packed_loader:factory" in last, last
+
+
 def test_t31_restore_candidates_follow_the_shared_rule(tmp_path):
     """Checkpointer.candidates() and queue/job_queue.py start-mode share ckpt/candidates.py, so they cannot drift."""
     from ckpt.candidates import pick_candidates
