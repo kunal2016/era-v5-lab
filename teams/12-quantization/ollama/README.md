@@ -51,13 +51,17 @@ python teams/12-quantization/ollama/package_ollama.py ... --out release \
   `[... waiting for ...]` placeholder, with any label (`[sha256: waiting for TSAI]`, `[text: still waiting for X]`), also
   when it wraps over lines (the count and the first one are in the message). The check ignores the review record, which
   quotes one.
-- `--draft-card` (only with `--card`) turns the header and placeholder refusals into warnings and prints the number of
-  placeholders left, to try a draft of the card. The README.md of such a run is not for upload.
-- `release.json` has a `card` entry (`source`, `sha256` of the file, `draft`, `placeholders`, `review_record_removed`);
-  it is `null` without `--card`. `source` is the card's file name, or its path inside this repository (for example
+- A second placeholder check (TSAI, #1014): a whole-word, upper-case `TBD` or `TODO` (also `[TBD]`, `TBD:`; not `tbd`,
+  `to do` or `TODOS`) outside code fences and comments, in the published part (the metadata header too, so `license: TBD`
+  counts). Strict mode refuses and names the token and the first line numbers; `--draft-card` warns.
+- `--draft-card` (only with `--card`) turns the header, placeholder and TBD/TODO refusals into warnings and prints the
+  number of placeholders left, to try a draft of the card. The README.md of such a run is not for upload.
+- `release.json` has a `card` entry (`source`, `sha256` of the file, `draft`, `placeholders` (`waiting for`),
+  `other_placeholders` (TBD/TODO), `review_record_removed`); it is `null` without `--card`. `source` is the card's file name, or its path inside this repository (for example
   `teams/11-release/model_card/model_card_v0.md`), never a path outside it: `release.json` is uploaded.
 - Without `--card` the packager writes its own draft card, as before, and prints a note that it is not for upload. It
-  has text and numbers TSAI has not approved for the model card.
+  has text and numbers TSAI has not approved for the model card. The note is printed again as the last line of the run
+  and on stderr, so a long `--smoke` output does not bury it; `"card": null` in `release.json` marks it for machines.
 - `run_ollama_job.py` does not pass `--card`: its release folder has the packager's own README. The release README comes
   from running `package_ollama.py` again on the job's folder, with `--card`: the same `--hf-dir` (`<work>/hf_export`),
   `--tokenizer`, `--name`, `--repo` and `--out` (`<work>/release`). The GGUF files are then reused, not converted again
@@ -170,7 +174,7 @@ the refusal just named):
 | `make_random_checkpoint.py` | writes `standin/checkpoint.pt` and `manifest.json` | 0.8 s |
 | `run_flow.py` | A1 with router_bias zeroed PASS (A1 against G5 as trained FAILs, as expected with the bias dropped); A3 over its 0.05 limit with random weights (16 of 16 same top-1); `out/runs.csv` has a bf16 and a Q8_0 row; 100 prompts x 2 formats | 45 s; A1 max 1.8e-05 (256 of 256 positions), A3 max 0.68 |
 | `export_hf.py` | exit 0, two warnings (the dropped biases) | 3 s |
-| `package_ollama.py` | `release/` has the two GGUF files, two Modelfiles, `release.json` and `README.md`; the README has no `Review record`; `release.json` has `card` with `draft: true`, `placeholders: 36`, `review_record_removed: true` | 3 s; 76.6 MB and 43.5 MB |
+| `package_ollama.py` | `release/` has the two GGUF files, two Modelfiles, `release.json` and `README.md`; the README has no `Review record`; `release.json` has `card` with `draft: true`, `placeholders: 36`, `review_record_removed: true` (this run predates the TBD/TODO check; the smoke run in `smoke_standin.md` shows `other_placeholders: 0` on the same card) | 3 s; 76.6 MB and 43.5 MB |
 
 In all, about 52 s from the first command to the last. The model has random weights, so the scores (0.0 on the 20 own
 items) say only that the files run.

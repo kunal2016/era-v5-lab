@@ -24,11 +24,15 @@ character changes, and no Unicode normalization is applied. The metadata header 
 is the card's own: TSAI decides it. The script refuses (exit 1, before it creates --out) a card that is missing, empty,
 not UTF-8, has none, or more than one, "## What is released" heading, has a review record that is not the last section
 or a "Review record" heading left after the cut, has no metadata header (opened and closed by exactly `---`) with those
-four keys, each with a value, or still has a `[... waiting for ...]` placeholder.
---draft-card (needs --card) turns the last two refusals (header, placeholders) into warnings, to try a draft of the
+four keys, each with a value, or still has a `[... waiting for ...]` placeholder or a whole-word, upper-case `TBD` or
+`TODO` (outside code fences and comments; the message names the token and the first line numbers).
+--draft-card (needs --card) turns the last three refusals (header, placeholders, TBD/TODO) into warnings, to try a draft of the
 card; its README.md is not for upload.
 Headings are ATX (`## Title`) outside code fences and `<!-- -->` comments. Setext headings (a text line over `---` or
 `===`) are not recognised, and a `---` line is a rule only after a blank line.
+
+Without --card the packager's own draft card is written and a note says so: printed first, and again as the last line
+of the run (stdout) and on stderr, so that a long --smoke output does not bury it.
 
 Nothing is uploaded: TSAI uploads the release folder to its Hugging Face org.
 """
@@ -55,6 +59,10 @@ OLLAMA = "http://localhost:11434"
 # a placeholder of the model card, whatever its label: "[text: waiting for Release]", "[sha256: waiting for TSAI]",
 # "[text: still waiting for X]"; may wrap over lines. [^\[\]]*? keeps it inside one pair of brackets.
 PLACEHOLDER = re.compile(r"\[[^\[\]]*?\bwaiting\s+for\b[^\]]*\]", re.IGNORECASE)
+# a second kind of placeholder (TSAI, #1014): the words TBD and TODO, whole word, upper case only ("TODOS", "todo" and
+# "to do" are not). \b: letters, digits and "_" around it make it part of a longer word; brackets, colons, "-" do not.
+OTHER_PLACEHOLDER = re.compile(r"\b(TBD|TODO)\b")
+NO_CARD_NOTE = "note: README.md is the packager's own draft card, not for upload; pass --card (publish_plan.md)"
 RELEASED_TITLE = "What is released"
 RELEASED_HEADING = "## " + RELEASED_TITLE
 REVIEW_TITLE = re.compile(r"Review record\b")
@@ -166,12 +174,11 @@ _ATX = re.compile(r" {0,3}(#{1,6})(?:[ \t]+(.*))?$")
 _RULE = re.compile(r" {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 
 
-def _scan(lines: list[str], first: int = 0) -> list[dict]:
-    """The ATX headings (`#` to `######`, up to 3 leading spaces, closing hashes and trailing spaces dropped) from line
-    `first` on, outside fenced code blocks and outside `<!-- ... -->` comments (also over several lines). Each is
-    {start, end, level, text} (line indexes). Setext headings (a text line over `===` or `---`) are not recognised: the
-    card uses ATX headings."""
-    found, fence, comment = [], None, False
+def _visible(lines: list[str], first: int = 0):
+    """(index, text) of the lines from line `first` on that are neither inside a fenced code block nor inside a
+    `<!-- ... -->` comment (also over several lines); the fence lines themselves are left out, and a comment is cut out of
+    its line."""
+    fence, comment = None, False
     for i in range(first, len(lines)):
         line = lines[i]
         m = _FENCE.match(line)
@@ -189,10 +196,27 @@ def _scan(lines: list[str], first: int = 0) -> list[dict]:
         m = _FENCE.match(line)
         if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):    # a backtick fence has no backtick in its info
             fence = (m.group(1)[0], len(m.group(1)))
-        elif (a := _ATX.match(line)):
+        else:
+            yield i, line
+
+
+def _scan(lines: list[str], first: int = 0) -> list[dict]:
+    """The ATX headings (`#` to `######`, up to 3 leading spaces, closing hashes and trailing spaces dropped) from line
+    `first` on, outside fenced code blocks and outside `<!-- ... -->` comments (also over several lines). Each is
+    {start, end, level, text} (line indexes). Setext headings (a text line over `===` or `---`) are not recognised: the
+    card uses ATX headings."""
+    found = []
+    for i, line in _visible(lines, first):
+        if (a := _ATX.match(line)):
             text = re.sub(r"(^|[ \t]+)#+$", "", (a.group(2) or "").rstrip()).strip()
             found.append({"start": i, "end": i, "level": len(a.group(1)), "text": text})
     return found
+
+
+def _other_placeholders(lines: list[str]) -> list[tuple[int, str]]:
+    """(line number from 1, token) of every whole-word upper-case TBD or TODO outside code fences and comments, in the
+    whole text (the metadata header too: `license: TBD` is published)."""
+    return [(i + 1, m.group(1)) for i, line in _visible(lines) for m in OTHER_PLACEHOLDER.finditer(line)]
 
 
 def _is_rule(lines: list[str], i: int) -> bool:
@@ -268,7 +292,8 @@ def load_card(path: Path, draft: bool) -> dict:
 
     Returns text (LF newlines, no byte order mark, review record removed; nothing else changed), source (the card's
     file name, or its path inside this repository: never a path outside it), sha256 (of the file as given),
-    placeholders (how many `[... waiting for ...]` remain), review_record_removed, draft, warnings.
+    placeholders (how many `[... waiting for ...]` remain), other_placeholders (how many whole-word `TBD` or `TODO`),
+    review_record_removed, draft, warnings.
     """
     if not path.exists():
         sys.exit(f"refusing: card {path} is missing")
@@ -289,16 +314,21 @@ def load_card(path: Path, draft: bool) -> dict:
     if len(released) != 1:
         sys.exit(f"refusing: card {path} has {len(released)} '{RELEASED_HEADING}' headings, it needs exactly one")
     placeholders = PLACEHOLDER.findall(text)
+    others = _other_placeholders(lines)
     warnings = _header_problems(text)
     if placeholders:
         warnings.append(f"{len(placeholders)} placeholder(s) `[... waiting for ...]` remain, the first is "
                         + " ".join(placeholders[0].split()))
+    if others:
+        warnings.append(f"{len(others)} `TBD`/`TODO` marker(s) remain (outside code and comments), first "
+                        + ", ".join(f"`{t}` at line {n}" for n, t in others[:3]))
     if warnings and not draft:
         sys.exit(f"refusing: card {path}: " + "; ".join(warnings) + " (--draft-card only warns about these)")
     for w in warnings:
         print(f"warning: card {path}: {w}", file=sys.stderr)
     return {"text": text, "source": _source_label(path), "sha256": hashlib.sha256(raw).hexdigest(), "draft": draft,
-            "placeholders": len(placeholders), "review_record_removed": removed, "warnings": warnings}
+            "placeholders": len(placeholders), "other_placeholders": len(others),
+            "review_record_removed": removed, "warnings": warnings}
 
 
 def _source_label(path: Path) -> str:
@@ -354,8 +384,8 @@ def main() -> None:
                     help="remap_vocab.py scripts applied to the GGUF vocabulary (default gurmukhi; none: --remap)")
     ap.add_argument("--card", type=Path, help="the approved model card (teams/11-release/model_card/model_card_v0.md): "
                     "written as README.md without its review record, plus the file table in 'What is released'")
-    ap.add_argument("--draft-card", action="store_true", help="with --card: only warn about a missing metadata header or "
-                    "placeholders `[... waiting for ...]`, to try a draft of the card (its README.md is not for upload)")
+    ap.add_argument("--draft-card", action="store_true", help="with --card: only warn about a missing metadata header, "
+                    "placeholders `[... waiting for ...]` or TBD/TODO, to try a draft of the card (its README.md is not for upload)")
     ap.add_argument("--smoke", action="store_true", help="ollama create + generate, compared with llama.cpp")
     ap.add_argument("--smoke-tokens", type=int, default=8)
     ap.add_argument("--llama-completion", default="llama-completion")
@@ -410,7 +440,8 @@ def main() -> None:
     report = a.hf_dir / "export_report.json"
     release = {"name": a.name, "repo": a.repo, "built": datetime.date.today().isoformat(), "files": files,
                "hf_export": str(a.hf_dir), "context_length": ctx,
-               "card": ({k: card_info[k] for k in ("source", "sha256", "draft", "placeholders", "review_record_removed")}
+               "card": ({k: card_info[k] for k in ("source", "sha256", "draft", "placeholders", "other_placeholders",
+                                          "review_record_removed")}
                         if card_info else None),
                "export_report": json.loads(report.read_text()) if report.exists() else None,
                "tokenizer": {"sha256": a.tokenizer_sha256, "pre_tokenizer": "granite-embed-multi-97m",
@@ -422,11 +453,12 @@ def main() -> None:
     readme = a.out / "README.md"
     if card_info:
         readme.write_text(card_readme(card_info["text"], files), encoding="utf-8", newline="\n")
+        other = f" and {card_info['other_placeholders']} TBD/TODO" if card_info["other_placeholders"] else ""
         print(f"README.md: card {card_info['source']} (sha256 {card_info['sha256']}), {card_info['placeholders']} "
-              f"placeholder(s) left{' (draft, not for upload)' if card_info['draft'] else ''}, file table in What is released")
+              f"placeholder(s){other} left{' (draft, not for upload)' if card_info['draft'] else ''}, file table in What is released")
     else:
         readme.write_text(card(a, release), encoding="utf-8", newline="\n")
-        print("note: README.md is the packager's own draft card, not for upload; pass --card (publish_plan.md)")
+        print(NO_CARD_NOTE)
 
     if a.smoke:
         results = []
@@ -467,6 +499,9 @@ def main() -> None:
         if not ok:
             sys.exit(1)
     print("release folder:", a.out)
+    if not card_info:       # the note again as the last line, and on stderr like the warnings: a long smoke run buries the first
+        print(NO_CARD_NOTE)
+        print(NO_CARD_NOTE, file=sys.stderr)
 
 
 if __name__ == "__main__":

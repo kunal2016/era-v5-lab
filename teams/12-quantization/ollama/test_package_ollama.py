@@ -200,6 +200,74 @@ def test_placeholders_in_review_record_do_not_count(tmp_path):
     assert card["placeholders"] == 0 and card["review_record_removed"] is True
 
 
+# ---- (b2) strict mode: TBD and TODO (TSAI, #1014) ----------------------------------------------------------
+def others(tmp_path, body, draft=True, name="card.md"):
+    return po.load_card(write(tmp_path, GOOD + body, name), draft)["other_placeholders"]
+
+
+@pytest.mark.parametrize("body", ["Release date: TBD\n", "The licence is TODO.\n", "TBD\n", "TODO: ask TSAI\n",
+                                  "Tokens: [TBD]\n", "Tokens: (TBD)\n", "TBD: number\n", "a/TBD/b\n",
+                                  "TODO-list\n", "\u0c9a\u0cc1 TBD \u0c9a\u0cc1\n", "- TODO\n", "| TBD | 3 |\n"])
+def test_tbd_and_todo_are_found(tmp_path, body):
+    assert others(tmp_path, "\n" + body) == 1
+    msg = refusal(write(tmp_path, GOOD + "\n" + body, "s.md"))
+    assert "TBD" in msg or "TODO" in msg
+
+
+def test_other_placeholders_are_counted_with_line_numbers_in_the_message(tmp_path):
+    src = FRONT + "## What is released\n\nTBD here, TODO there.\nand TODO\nTBD\nTBD\n"
+    msg = refusal(write(tmp_path, src))
+    assert "5 `TBD`/`TODO` marker(s)" in msg
+    assert "first `TBD` at line 10, `TODO` at line 10, `TODO` at line 11" in msg      # three are named, in text order
+    assert "--draft-card only warns" in msg
+
+
+def test_tbd_in_the_metadata_header_counts(tmp_path):
+    src = FRONT.replace("apache-2.0", "TBD") + "## What is released\n\nfine\n"
+    msg = refusal(write(tmp_path, src))
+    assert "`TBD` at line 2" in msg
+
+
+@pytest.mark.parametrize("body", ["```\nTBD\nTODO\n```\n", "~~~text\nTODO\n~~~\n", "   ```\nTBD\n   ```\n",
+                                  "````\nTBD\n```\nTODO\n````\n"])
+def test_tbd_and_todo_inside_a_code_fence_are_ignored(tmp_path, body):
+    assert others(tmp_path, "\n" + body + "\nfine\n", draft=False) == 0
+
+
+@pytest.mark.parametrize("body", ["<!-- TBD -->\n", "<!--\nTODO\nTBD\n-->\n", "text <!-- TODO --> text\n",
+                                  "<!-- a --> <!-- TBD -->\n", "start <!-- TODO\nTBD\n--> end\n"])
+def test_tbd_and_todo_inside_a_comment_are_ignored(tmp_path, body):
+    assert others(tmp_path, "\n" + body, draft=False) == 0
+
+
+def test_tbd_after_a_closed_fence_or_comment_counts_again(tmp_path):
+    assert others(tmp_path, "\n```\nTBD\n```\nTODO\n<!-- TBD -->\nTBD\n") == 2
+
+
+@pytest.mark.parametrize("word", ["tbd", "todo", "Tbd", "Todo", "to do", "To Do", "TODOS", "TBDs", "MYTODO", "ATBD",
+                                  "TODO_LIST", "TBD2", "2TBD", "to-do", "T.B.D.", "TB D", "TO DO"])
+def test_lowercase_and_longer_words_are_not_matched(tmp_path, word):
+    assert others(tmp_path, f"\nThe {word} item, a {word}.\n", draft=False) == 0
+
+
+def test_tbd_and_todo_in_the_review_record_do_not_count(tmp_path):
+    card = po.load_card(write(tmp_path, GOOD + "\n" + REVIEW + "\nTBD and TODO\n"), False)
+    assert card["other_placeholders"] == 0 and card["review_record_removed"] is True
+
+
+def test_strict_refuses_tbd_even_with_no_waiting_placeholder(tmp_path):
+    msg = refusal(write(tmp_path, GOOD + "\nLicence: TBD\n"))
+    assert "card.md" in msg and "1 `TBD`/`TODO` marker(s)" in msg and "waiting for" not in msg
+
+
+def test_draft_warns_about_tbd_and_counts_it_apart_from_waiting_for(tmp_path, capsys):
+    card = po.load_card(write(tmp_path, GOOD + "\n[a: waiting for X]\nTBD and TODO\n"), draft=True)
+    assert card["placeholders"] == 1 and card["other_placeholders"] == 2 and card["draft"] is True
+    assert "TBD and TODO" in card["text"]                        # kept as written
+    err = capsys.readouterr().err
+    assert "2 `TBD`/`TODO` marker(s)" in err and "1 placeholder(s)" in err
+
+
 # ---- (c) draft mode ----------------------------------------------------------------------------------------
 def test_draft_accepts_placeholders_and_counts(tmp_path, capsys):
     card = po.load_card(write(tmp_path, GOOD + "\n[a: waiting for X]\n[b: waiting for\nY]\n"), draft=True)
@@ -519,7 +587,7 @@ def test_main_with_card(packager, capsys):
     sha = hashlib.sha256(card.read_bytes()).hexdigest()
     # the card's file name, never the path it was given: release.json is uploaded
     assert release["card"] == {"source": "card.md", "sha256": sha, "draft": False, "placeholders": 0,
-                               "review_record_removed": True}
+                               "other_placeholders": 0, "review_record_removed": True}
     assert str(card) not in raw and str(packager.tmp / "card.md") not in raw
     f = release["files"][0]
     readme_text = (out / "README.md").read_bytes().decode("utf-8")
@@ -550,6 +618,22 @@ def test_main_with_draft_card_reports_placeholders(packager, capsys):
     release = json.loads((out / "release.json").read_text())
     assert release["card"]["draft"] is True and release["card"]["placeholders"] == 1
     assert "1 placeholder" in capsys.readouterr().out
+
+
+def test_main_with_draft_card_reports_tbd_apart_in_release_json(packager, capsys):
+    card = write(packager.tmp, FRONT + "## What is released\n\n[text: waiting for Release]\nTBD, TODO\n")
+    out = packager("--card", str(card), "--draft-card")
+    release = json.loads((out / "release.json").read_text())
+    assert release["card"]["placeholders"] == 1 and release["card"]["other_placeholders"] == 2
+    assert "1 placeholder(s) and 2 TBD/TODO left" in capsys.readouterr().out
+
+
+def test_main_strict_with_tbd_creates_nothing(packager):
+    card = write(packager.tmp, GOOD + "\nTBD\n")
+    with pytest.raises(SystemExit) as e:
+        packager("--card", str(card))
+    assert str(e.value.code).startswith("refusing: ") and "`TBD` at line" in str(e.value.code)
+    assert not (packager.tmp / "release").exists()
 
 
 def test_main_with_card_writes_lf_even_if_platform_would_not(packager):
@@ -616,7 +700,24 @@ def test_main_without_card_keeps_own_card_and_notes_it(packager, capsys):
     a = types.SimpleNamespace(name="m", repo="org/m")
     assert (out / "README.md").read_text(encoding="utf-8") == po.card(a, release)
     printed = capsys.readouterr().out
-    assert printed.count("not for upload") == 1 and "--card" in printed and "publish_plan.md" in printed
+    assert printed.count("not for upload") == 2 and "--card" in printed and "publish_plan.md" in printed   # first and last
+
+
+def test_no_card_note_is_also_the_last_line_of_stdout_and_of_stderr(packager, capsys):
+    packager()
+    cap = capsys.readouterr()
+    out, err = cap.out.strip().splitlines(), cap.err.strip().splitlines()
+    assert out[-1] == po.NO_CARD_NOTE and err[-1] == po.NO_CARD_NOTE          # the end note, on both streams
+    assert out.count(po.NO_CARD_NOTE) == 2 and out[-2].startswith("release folder:")
+    first = next(i for i, l in enumerate(out) if l == po.NO_CARD_NOTE)
+    assert first < len(out) - 2                                              # the first print stays, before the end
+
+
+def test_no_end_note_with_a_card(packager, capsys):
+    packager("--card", str(write(packager.tmp, GOOD)))
+    cap = capsys.readouterr()
+    assert po.NO_CARD_NOTE not in cap.out and "not for upload" not in cap.err
+    assert cap.out.strip().splitlines()[-1].startswith("release folder:")
 
 
 # ---- (j) refusals leave nothing behind ---------------------------------------------------------------------
