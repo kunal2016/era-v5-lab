@@ -1,4 +1,7 @@
-"""Small base-to-chat run (SmolLM2-360M, Lab 5 Team 10 stand-in): one stage per Kaggle kernel session.
+"""Surrogate-model helper only: small base-to-chat run (SmolLM2-360M, Lab 5 Team 10 stand-in) on Kaggle.
+
+Not for capstone dry-run-2 or main-run checkpoints (capstone GPU jobs run only via TSAI `JOB_REQUEST.md`). One stage
+per Kaggle kernel session:
 
     python stage.py fetch --work W                      pinned downloads only (a kernel that links earlier outputs)
     python stage.py prep  --work W                      pinned downloads, decontamination, SFT rows, RL and eval tasks

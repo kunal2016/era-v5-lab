@@ -1,4 +1,6 @@
-"""Write one Kaggle kernel for a stage plan and push it (private, T4, internet on). Runs on the laptop.
+"""Surrogate-model helper only: write one Kaggle kernel for a surrogate stage plan and push it (private, T4).
+
+Not for capstone dry-run-2 or main-run checkpoints (capstone GPU jobs run only via TSAI `JOB_REQUEST.md`). Runs on the laptop.
 
     python push.py --kernel k0 --sha <commit on the public fork> --dir <scratch folder> [--dry-run]
 
