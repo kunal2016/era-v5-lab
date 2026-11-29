@@ -174,7 +174,7 @@ def main(argv=None):
         "env": {"device": torch.cuda.get_device_name(dev), "torch": torch.__version__, "cuda": torch.version.cuda,
                 "python": platform.python_version(), "triton": pkg_version("triton"),
                 "flash-linear-attention": pkg_version("flash-linear-attention")},
-        "git_sha": git("rev-parse", "HEAD"), "git_dirty": bool(git("status", "--porcelain", "--", ".")),
+        "git_sha": git("rev-parse", "HEAD"), "git_dirty": bool(git("status", "--porcelain", "--untracked-files=no", "--", ".")),
         "command": " ".join([sys.executable] + sys.argv),
     }
     text = json.dumps(result, indent=2)
