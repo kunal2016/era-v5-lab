@@ -65,6 +65,7 @@ Both changes are made by `build/build_clean.py` while the sheet is frozen; `shee
 
 TSAI accepted the first two, as they follow lab rule 2 (NFC only, never NFKC). When the sheet is unfrozen, they move into
 the "Side effects" lines of the DA-A5-002 card (medicine 51) and the DA-C7-002 card (medicine 67), with the deferral.
+The DA-A8-001 line moves into the "Side effects" line of the DA-B4-001 card (medicine 53).
 
 **When the sheet is unfrozen:**
 - DA-A5-002 is in `DEFERRED_RULES` only because `DEFER_AT_BUILD` in `build/build_clean.py` lists it. To keep it deferred, give its card (medicine 51) a `python deferred` fence, `STATUS = "DEFERRED"` and the same `DEFER_REASON`, remove it from `DEFER_AT_BUILD`, and move DA-B4-001's `\s+` into its card (medicine 53) with that build patch dropped. Checked on copies of the sheet and the build (29 Nov): the rebuild is `b9e78f73…` again, byte for byte, once the build's `literal()` reads the whole line; today it cuts a value at " #", so the reason's "#915" breaks the build, and writing "issue 915" instead builds `ef7b0da8…`, a new pin. A card changed while the build still makes the change stops the build; removing only the build's part rebuilds the old `d275556e…` exactly.
