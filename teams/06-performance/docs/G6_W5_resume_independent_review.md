@@ -1,63 +1,55 @@
-# G6 Lab 5 — Independent loader/resume evidence review
+# G6 Lab 5: Independent loader and resume evidence review
 
-**Reviewer:** @AJJAPUSIVA  
-**Status:** Source review only — independent runtime verification pending  
-**Scope:** `teams/06-performance/` loader contract, resume hashes, and Muon momentum checkpoint evidence  
-**Owner boundaries:** Vaibhav owns the loader (#991); Tharun owns acceptance tests (#949); Team 7 owns real Checkpointer kill-and-resume. This note changes none of their implementations.
+**Review date:** 29 November 2026  
+**Team 6 loader PR #991 commit:** `adb14dc784f8de05f7181963b434072807d22b1d`  
+**Team 6 acceptance-test PR #949 commit:** `84e3680106fbe6cb9fb8c6c82416c4cafed3200f`  
+**Reviewer:** @AJJAPUSIVA, Team 6 Performance  
+**Scope:** Independent source review and reproducible loader contract / resume verification  
+**Status:** Source findings confirmed. Runtime commands not run by this reviewer yet.
 
-## Reviewed sources
+## Scope and ownership
 
-- [Class #991](https://github.com/theschoolofai/era-v5-lab/pull/991), loader draft at `adb14dc784f8de05f7181963b434072807d22b1d` (source reviewed 29 Nov 2026).
-- [Class #949](https://github.com/theschoolofai/era-v5-lab/pull/949), test draft at `84e3680106fbe6cb9fb8c6c82416c4cafed3200f`.
-- `teams/07-infrastructure/ckpt/loader_contract.py` on class main.
-- `teams/06-performance/jobs/mixture_proofs.py` in the #991 loader branch.
-- `teams/06-performance/models/optim.py` on class main; pending shape-based Muon changes are outside this review.
+This is a review note. Team 6 loader implementation remains with the #991 owner. Team 6 acceptance-test integration remains with the #949 owner. Team 7 Infrastructure owns the real Checkpointer kill-and-resume drill. No other team's implementation is changed here.
 
-## Findings (confirmed by source inspection, not by running tests)
+## Reviewed sources and findings
 
-1. **Acceptance-test interface drift:** #949's `correctness/test_mixloader_contract.py` calls `pytest.importorskip("dataio.mixloader")` and expects `make_loader` with a 2-D `[rows, T+1]` tensor. #991 instead exposes `dataio.mixture:contract_factory`, and documents `next()` as `[rows, 5, L]`. The #949 acceptance tests therefore cannot validate #991 as written. Tharun already owns alignment of these tests; do not duplicate his edits.
-2. **2→1 not yet established by the #991 proof script:** `jobs/mixture_proofs.py` exercises same-world, 4→2, and 2→4, but does not list 2→1 in its `proof_resume()` cases. The #991 PR explicitly assigns real Checkpointer kill-and-resume and 2→1 to Team 7. **Pending, not failed.** A pure-loader 2→1 hash check is also a useful independent confirmation, but is not a substitute for the Checkpointer drill.
-3. **No independent Muon checkpoint result yet:** the main branch's `Muon` optimizer initializes missing `buf` state to zeros. Pending shape-based selection and the `MuonAdamW`/polar state behavior must be assessed against the final optimizer commit. Preserve existing momentum buffers; for parameters that never acquired momentum state, missing buffer ≡ zero (agreed G5/G6 policy). **Do not interpret the missing buffer as a failure without checking that history.**
+1. **Acceptance-test interface mismatch (source review):** Team 6 PR #949's `correctness/test_mixloader_contract.py` imports `dataio.mixloader`, calls `make_loader`, and expects a 2-D `[rows, T+1]` batch. Team 6 PR #991 instead exposes `dataio.mixture:contract_factory` and returns `[rows, 5, L]`. Thus the earlier acceptance tests cannot validate the current production loader without an update. Team 6's acceptance-test owner is already handling that alignment.
+2. **2-to-1 Checkpointer restore not yet demonstrated:** In PR #991, `jobs/mixture_proofs.py` covers same-world, 4-to-2, and 2-to-4 resume but does not include 2-to-1 in `proof_resume()`. Team 7 owns the real Checkpointer 2-to-1 and kill-and-resume checks. Missing evidence is **NOT RUN**, not FAIL.
+3. **Muon checkpoint policy, before PR #919:** On the reviewed Team 6 main commit, `Muon` initializes a missing `buf` to zero. This sentence describes **pre-#919** behavior only and is not validation of later Muon changes. The final shape-based optimizer and MuonAdamW state behavior must be checked against their pinned post-#919 commit. A buffer that never existed for an unstepped parameter may be zero-initialized; an existing momentum buffer must retain its checkpoint value.
 
-## Reproducible acceptance checks to run after integration
+## Runtime commands and results
 
-Use a clean checkout of the **exact commit under review**; preserve the SHA in the report. These commands require the same synthetic shards/configs and optional dependencies documented in #991. They have **not** been executed by this reviewer.
+Run on a clean checkout of the **Team 6 PR #991 commit above**, inside `teams/06-performance`. See the separately provided `run_g6_w5_review_checks.sh`, which checks out the exact commit, executes both commands and writes output logs and SHA-256 digests. Replace the NOT RUN entries only after inspecting the actual exit codes and outputs.
 
 ```bash
-cd teams/06-performance
 export PYTHONPATH="$PWD"
-
-# Production-loader tests and contract checks on the #991 implementation.
 python -m pytest correctness/test_mixture_*.py -q -rs
-
-# The existing synthetic-shard proof tool; replace paths as documented in #991.
-python jobs/mixture_proofs.py \
-  --synthetic /tmp/g6-review-shards \
-  --out /tmp/g6-review-proofs
-
-# Review generated evidence, including exact per-case pass flags and digests.
+python jobs/mixture_proofs.py --synthetic /tmp/g6-review-shards --out /tmp/g6-review-proofs
 python -m json.tool /tmp/g6-review-proofs/proofs.json
 ```
 
-**Independent cases to compare against the run output:**
+| Check | Acceptance criterion | Independent result | Evidence |
+|---|---|---|---|
+| Production loader pytest on #991 | Exit 0 and no failing tests | **NOT RUN** | Add test log SHA-256 and exact pass/skip summary |
+| Team 7 loader contract (world sizes 1, 2, 4) | `pass: true` and no problems | **NOT RUN** | Add `proofs.json` contract section and SHA-256 |
+| Team 7 world size 8 | `pass: true` and no problems | **NOT RUN** | #991 author reports PASS; independently unverified by this script |
+| Same-world resumed batches | Global batch hashes equal to uninterrupted reference | **NOT RUN** | Add `proofs.json` resume section |
+| 4-to-2 resumed batches | Ordered global batch digests equal uninterrupted reference | **NOT RUN** | Add `proofs.json` resume section |
+| 2-to-4 resumed batches | Ordered global batch digests equal uninterrupted reference | **NOT RUN** | Add `proofs.json` resume section |
+| 2-to-1 via real Checkpointer | Same resumed batches and correct checkpoint state | **NOT RUN** | Team 7 result pending |
+| Cross-machine Mac to Linux restore | Same batches with matching config and manifest | **NOT RUN** | #991 author reports PASS; independent run not performed |
+| SIGKILL restore | Last complete checkpoint, correct loader and optimizer state | **NOT RUN** | Team 7 result pending |
+| Muon momentum restore (post-#919) | Existing buffers preserved; never-initialized buffer handled per approved policy | **NOT RUN** | Final optimizer commit / test evidence pending |
 
-| Check | Acceptance criterion | Current reviewer status |
-|---|---|---|
-| Team 7 contract at world 1/2/4/8 | `pass: true`; zero problems | #991 reports pass; independently unverified |
-| Same-world resume | next global batch content hashes match uninterrupted reference | #991 reports pass; independently unverified |
-| 4→2 and 2→4 resume | exact ordered global batch digests after save/load | #991 reports pass; independently unverified |
-| 2→1 resume | same ordered global batches after re-shard; no duplication or omission | pending Team 7 real Checkpointer test |
-| Mac→Linux resume | same batches for identical manifest/config; source SHA and evidence attached | #991 reports pass; independently unverified |
-| Checkpointer SIGKILL/restart | restarts from last complete checkpoint, preserves loader/optimizer state | pending Team 7 |
-| Muon momentum state | existing momentum buffers retained exactly; never-initialized buffers treated as zero | pending final optimizer commit and test |
+## Run identification and evidence rules
 
-## What to request from owners (no implementation handoff)
-
-- **Vaibhav:** pinned commit SHA, proof JSON, manifest/config identity hashes, and cross-world digests after the final #890 packing changes.
-- **Tharun:** updated #949 acceptance results against `dataio.mixture:contract_factory` and `[rows, 5, L]`, including production loader rather than only synthetic fixture.
-- **Team 7:** 2→1 Checkpointer result, crash/restart logs, checkpoint marker/state identifiers and the next-batch hash comparison.
-- **Adinath/Tharun:** finalized Muon optimizer grouping commit plus save/load tests for existing and never-initialized momentum buffers.
+- **Loader commit tested:** NOT RUN (target: `adb14dc784f8de05f7181963b434072807d22b1d`).
+- **Python and dependency versions:** NOT RUN.
+- **Pytest log and SHA-256:** NOT RUN.
+- **Proof JSON and SHA-256:** NOT RUN.
+- **Source-review result:** The interface mismatch and missing 2-to-1 case were confirmed by reading the pinned sources; this is **not** a runtime PASS.
+- If a command fails from missing fixtures or dependencies, record **FAIL (environment/setup)** with its actual stderr instead of claiming a model or loader correctness failure.
 
 ## Review decision
 
-**Not yet a release/merge sign-off.** The implementation and initial proofs are promising, but the cross-repo Checkpointer integration, 2→1 run and updated production acceptance tests still need cited outputs. File a code fix only after reproducing a concrete failure on a pinned commit. Record every result as **PASS / FAIL / NOT RUN**, with command, SHA and output hash; never infer performance or restore correctness from a PR merely being opened.
+**Not yet merge-ready as independent runtime evidence.** The pinned source findings stand, but the two requested commands still need actual execution and recorded results. Team 7's real Checkpointer tests are separate from the synthetic loader proof. Do not claim measured restore timing or performance from this note.
