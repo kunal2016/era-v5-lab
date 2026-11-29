@@ -142,6 +142,14 @@ def test_a_null_licence_is_refused_like_a_null_lane(tmp_path, field):
         pack_table.row("code-go", table)
 
 
+@pytest.mark.parametrize("licence", ["CC-BY-NC-4.0", "CC-BY-ND-4.0", "CC-BY-NC-ND-4.0", "unstated"])
+def test_nc_nd_and_unstated_licences_are_accepted_and_kept(tmp_path, licence):
+    """Lab rule 1 (TSAI, 28 Nov 2026): NC, ND and unstated are allowed, and the licence column is kept. Each is a
+    recorded value that reaches the manifest unchanged; only a null (not looked up) is refused, as above."""
+    r = {**LICENSED, "license": licence, "license_source": "the dataset card, checked 28 Nov 2026"}
+    assert pack_table.row("code-go", table_of(tmp_path, {"code-go": r})) == r
+
+
 @pytest.mark.parametrize("drop", ["license", "license_source"])
 def test_a_licence_without_where_it_is_recorded_is_refused(tmp_path, drop):
     with pytest.raises(pack_table.PackTableError, match="has fields .*with or without license and license_source"):
