@@ -17,18 +17,19 @@ the evidence.
 
 The Docker drills (week 1, [sim_results.md](../support/docs/sim_results.md)) had a hot spare: a drained node's job moved
 to another node. **With 1 node × 8 GPUs there is no spare.** A failed check makes the job save and exit 75 first, in
-every case. What happens next is TSAI's rule (29 Nov, #982):
+every case. What happens next is TSAI's rule (TSAI, lab chat 29 Nov):
 
-1. **Restart on the remaining GPUs, with the same global batch.** Fewer GPUs means more gradient accumulation per
-   step, never a smaller batch. For example 8 → 4 GPUs with twice the accumulation.
-2. **Only after the reshard drill passes on our model**: a restore from N ranks to fewer, in the style of
-   `test_t38_muon_reshard_to_1` (#981) and `test_t2_reshard_to_1`, on the main-run model. Until it passes, rule 3.
-3. **If no smaller GPU count keeps the global batch the same, wait for the repair.** For example 7 GPUs, when the
-   global batch does not divide by 7. The run then stops **cleanly** (saved, held, no crash loop) and resumes
-   **exactly** after the repair.
+**Restart on fewer GPUs only when both conditions hold. Otherwise wait for the node.**
 
-So the failure test passes when the run stops cleanly and resumes exactly (F1, F3). The restart on fewer GPUs is
-proven separately, by the reshard drill in rule 2.
+1. **The reshard drill has already passed on our model**: a restore from N ranks to fewer, in the style of
+   `test_t38_muon_reshard_to_1` (#981) and `test_t2_reshard_to_1`, on the main-run model. **Without a passed drill,
+   wait for the node**, whatever the GPU count.
+2. **A smaller GPU count keeps the same global batch**, with more gradient accumulation per step, never a smaller
+   batch. For example 8 → 4 GPUs with twice the accumulation. If no count does (for example 7 GPUs, when the global
+   batch does not divide by 7), wait for the node.
+
+Waiting means the run stops **cleanly** (saved, held, no crash loop) and resumes **exactly** after the repair. That is
+what the failure test checks (F1, F3). **Today the reshard drill has not passed on our model, so the rule is: wait.**
 
 ---
 
@@ -47,7 +48,7 @@ Rules that hold in every row:
 
 - **A missing tool is never a pass.** If `nvidia-smi` is missing, the verdict is `warn`. **On a GPU node a missing
   `dcgmi` is a `fail`** of `dcgm_diag` (prolog, full) or `dcgm_health` (periodic), so the node is not admitted
-  (TSAI, 29 Nov). On a CPU node it is `skipped`. TSAI confirms that the node image has DCGM before the main run.
+  (TSAI, lab chat 29 Nov). On a CPU node it is `skipped`. TSAI confirms that the node image has DCGM before the main run.
 - **A CPU (gloo) collective says nothing about the GPUs.** H2 and H3 pass only on `backend: nccl`.
 - The busbw floor is **0.9 × the baseline median** for the same op, message size and world size
   (`busbw_floor_ratio`). A 2-GPU or 1-GPU baseline is never used for 8 GPUs.
@@ -116,10 +117,10 @@ About 2 GPU-hours on one 8-GPU node. H2 is sent first as its own job because H3 
 
 ## 5. Questions for TSAI
 
-1. **One node, no spare.** *Answered (TSAI, 29 Nov):* restart on the remaining GPUs with the same global batch (more
-   gradient accumulation), only after the reshard drill passes on our model; if the global batch would change, wait
-   for the repair. See §0.
-2. **`dcgmi` on the lab node.** *Answered (TSAI, 29 Nov):* a missing `dcgmi` is a `fail` in the production node check,
+1. **One node, no spare.** *Answered (TSAI, lab chat 29 Nov):* restart on the remaining GPUs with the same global batch (more
+   gradient accumulation), and only after a reshard drill has passed on our model. Without a passed drill, or if the
+   global batch would change, wait for the node. See §0.
+2. **`dcgmi` on the lab node.** *Answered (TSAI, lab chat 29 Nov):* a missing `dcgmi` is a `fail` in the production node check,
    not `skipped`. Done in `health_check.py` (test `test_missing_dcgmi_fails_on_gpu_node_only`); the Docker test's GPU
    nodes get a fake `dcgmi`. TSAI confirms that the node image has DCGM before the main run.
 3. **Periodic check cost.** Is ≤ 1% of step time the right limit for H4? *Open.*

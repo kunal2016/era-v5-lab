@@ -168,7 +168,7 @@ def nvlink_checks(th, expect, fixture=None) -> list:
 
 
 def no_dcgmi(name, expect) -> list:
-    """TSAI, 29 Nov (#982): on a GPU node a missing dcgmi is a FAIL, never "skipped": a node must not pass without
+    """TSAI, lab chat 29 Nov (#982): on a GPU node a missing dcgmi is a FAIL, never "skipped": a node must not pass without
     DCGM having looked at it. On a CPU node (expect 0: Docker CPU nodes, laptops) there is nothing for it to check."""
     if expect:
         return [check(name, "fail", "dcgmi not found on a GPU node", required=True)]

@@ -40,7 +40,7 @@ output:     one JSON report (schema v5-health/1) + a health.report event
 ```
 
 A tool that is missing gives **skipped**, never pass. One exception: on a GPU node a missing `dcgmi` **fails**
-(TSAI, Lab 5, 29 Nov), because a node must not pass without DCGM having looked at it. Xid 94 (a contained memory error) only warns the first time;
+(TSAI, lab chat 29 Nov), because a node must not pass without DCGM having looked at it. Xid 94 (a contained memory error) only warns the first time;
 the same GPU logging it again within 24 h fails the node. Thresholds live in `health/thresholds.yaml`.
 
 ---
