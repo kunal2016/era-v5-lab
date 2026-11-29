@@ -12,9 +12,10 @@ answers are read only once all its readers have sent theirs (rule 8). Per langua
   - the reader check (rule 2), on the controls with a known answer (read_translation, read_not_translation): a reader
     passes with at most MAX_WRONG wrong answers and a known translation answered yes; unsure is not wrong. A control
     drawn unread (control_source low_both_encoders, h3_e5d_controls.py) that a reader answers "yes" is listed in
-    to_check, for a reader of that language. A known-answer control that every reader contradicts is contested, to
-    be re-read. The check is made in the worst case (contested labels stand, to_check items are wrong) and the best
-    case (contested controls dropped, to_check items right): pass or fail when the two agree, else pending;
+    to_check, for a reader of that language. A known-answer control that every reader contradicts is contested. The
+    check is made in the worst case (contested labels stand, to_check items are wrong) and the best case (contested
+    controls dropped, to_check items right): pass or fail when the two agree, else pending, and only then are the
+    contested and to_check controls read again;
   - agreement and Cohen's kappa (rule 3) on all items over yes, no and unsure, which decides (at least MIN_KAPPA);
     also on the items both readers answered yes or no, and on the candidates only;
   - the candidates by bucket and band (with how many the band held, from e5d_summary.json), and by the encoder they

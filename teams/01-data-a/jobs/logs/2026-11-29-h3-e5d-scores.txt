@@ -30,7 +30,8 @@ Command:
 
 Outcome:
   sa-en  report-only: too few translations to set a cut (0 agreed among 17 candidates). Both readers pass the reader
-         check; control sa-en-024 (expected not a translation) is contested, answered "yes" by both, to be re-read.
+         check; control sa-en-024 (expected not a translation) is contested, answered "yes" by both. Both readers
+         pass with or without it, so it is not read again.
          Kappa 0.6253 (0.9 on yes or no only; -0.0462 on the candidates only)
   sa-hi  report-only: reader 2 fails the reader check (sa-hi-010, the sheet's only known translation, answered "no"),
          kappa 0.3429 is below 0.6, and too few translations to set a cut (1 agreed). Two LaBSE candidates that

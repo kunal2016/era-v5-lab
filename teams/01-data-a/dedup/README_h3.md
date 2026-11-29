@@ -423,8 +423,8 @@ pair it gives:
   out of the sweep;
 - the reader check, on the controls with a known answer: a reader passes with at most 1 wrong answer and a known
   translation answered yes. An unread control (`low_both_encoders`) answered "yes" is listed in `to_check`, for a
-  reader of that language. A known-answer control that every reader contradicts is listed as contested, to be re-read.
-  The check is made in the worst and the best case for both, and is pending when the two differ;
+  reader of that language. A known-answer control that every reader contradicts is listed as contested. The check is
+  made in the worst and the best case for both, and is pending when the two differ; only then are they read again;
 - agreement and Cohen's kappa on all items over yes, no and unsure, which must be at least 0.6 to set a cut; also on the
   items both readers answered yes or no, and on the candidates only;
 - the candidates by bucket and band (with how many the band held) and by the encoder they were drawn for;
@@ -487,7 +487,7 @@ memory 67 MB; 105 items. The rules (`h3_design_v1.md`, "E5d decision rules") wer
 
 | Language pair | Kappa (yes or no only; candidates) | Reader check | Agreed translations | Outcome |
 |---|---|---|---|---|
-| sa-en | 0.6253 (0.9; −0.0462) | both pass; control sa-en-024 contested, to re-read | 0 of 17 | report-only: too few translations to set a cut |
+| sa-en | 0.6253 (0.9; −0.0462) | both pass, with or without the contested control sa-en-024, so it is not read again | 0 of 17 | report-only: too few translations to set a cut |
 | sa-hi | 0.3429 (0.3774; 0.3913) | reader 2 fails: missed the only known translation | 1 of 35 | report-only: reader check, kappa, too few translations |
 | hi-en | 0.2373 (0.6462; 0.2373) | no controls | 1 of 27 | removal stays on, as TSAI ruled; E5d reports |
 

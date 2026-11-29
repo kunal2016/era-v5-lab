@@ -218,11 +218,11 @@ Below, a pair is a language pair and an item is a pair of documents on a sheet (
 2. **Reader check** (Sanskrit sheets; hi–en has no controls). It uses the controls with a known answer: sa–en has 7
    (5 translations, 2 not), sa–hi has 2 (1 and 1) (29 Nov). A reader passes with at most 1 wrong answer on them and
    at least one known translation answered yes (29 Nov: the known-translation condition); "unsure" is not wrong.
-   The unread controls (sa–en 8, sa–hi 9) are low-score pairs assumed not to be translations: a "yes" on one goes to
-   a Sanskrit reader and counts as wrong only if that reader confirms it (29 Nov). A known-answer control that every
-   reader contradicts is re-read, and dropped from the check if its label was wrong; until then the check is made both
-   ways, and a reader who passes one way but not the other is pending (29 Nov). If a reader fails, the backup reads
-   that sheet; with no backup, the pair stays report-only.
+   The unread controls (sa–en 8, sa–hi 9) are low-score pairs assumed not to be translations: a "yes" on one counts
+   as wrong only if a Sanskrit reader confirms it (29 Nov). A known-answer control that every reader contradicts is
+   contested, and is dropped from the check if its label turns out wrong (29 Nov). The check is made both ways, with
+   and without these controls: a reader who passes one way but not the other is pending, and only then are they read
+   again (29 Nov). If a reader fails, the backup reads that sheet; with no backup, the pair stays report-only.
 3. **Agreement.** Per cent agreement and Cohen's kappa per sheet, three ways: all items over yes, no and unsure; all
    items, on those both readers answered yes or no; and the candidates only (29 Nov). The first decides: below 0.6,
    the sheet sets no threshold and its pair stays report-only. With one or two agreed translations on a sheet, kappa
