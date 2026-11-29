@@ -1,0 +1,104 @@
+clean: {"rows": 755884, "by_split": {"train": 741793, "heldout": 14091}}
+overlap: {"documents_all": 755884, "parts": 76, "files_sha256": {"overlap_matches.csv": "989d762cb966c826af6f7369648b7728209d135465ac64941bf73e10c8d9f8b4", "overlap_docs.parquet": "1841d026af2c76c8f1d949fdbc675b887a19781cc45b7d99ce62a462fa67dde7"}}
+dedup: {"remove_list_rows": 1231, "removed": 1231, "heldout_removed": 0, "groups": 1021}
+apply: {"rows": 755884, "removed": 1231, "kept": 754653, "kept_by_split": {"train": 740562, "heldout": 14091}}
+f2: {"rows": 754653, "kept": 753647, "dropped_by_f2": 1006, "errors": 0, "by_split": {"train": {"rows": 740562, "kept": 739572, "dropped_by_f2": 990, "errors": 0}, "heldout": {"rows": 14091, "kept": 14075, "dropped_by_f2": 16, "errors": 0}}}
+survivor_loss: {"total": 1021, "with_survivor": 1021, "without_survivor": 0, "with_several_survivors": 0, "lost": 1, "partly_hit": 0, "untouched": 1020, "survivors_dropped_by_f2": 1}
+ledger: {"rows": 755884, "rows_cleaned": 755884, "kept": 753647, "dropped_by_clean": 0, "removed_by_dedup": 1231, "dropped_by_f2": 1006, "f2_error": 0}
+shards: {"written": 38, "empty": 0, "all_left_out": 0, "failed": 0, "skipped": 0, "not_sharded": 38, "truncated": 0, "shards": 38, "parts": 76}
+pack                 split    cleaned  -dedup    -f2    final
+cadj-commits         train     74,753     899     14   73,840
+cadj-commits         heldout      826       0      0      826
+cadj-notebooks       train     15,563      14     65   15,484
+cadj-notebooks       heldout      169       0      1      168
+cadj-stackexchange   train     41,396     199     61   41,136
+cadj-stackexchange   heldout      409       0      1      408
+code-cpp             train     14,170       0     22   14,148
+code-cpp             heldout      607       0      1      606
+code-go              train     20,253       2     28   20,223
+code-go              heldout      810       0      2      808
+code-java            train     22,236       0      4   22,232
+code-java            heldout      839       0      0      839
+code-js-ts           train     30,468       0     19   30,449
+code-js-ts           heldout    1,145       0      3    1,142
+code-python          train     19,185       0     60   19,125
+code-python          heldout      701       0      1      700
+code-rust            train     15,045      16     13   15,016
+code-rust            heldout      595       0      0      595
+en-dclm              train     14,846       1      4   14,841
+en-dclm              heldout      591       0      0      591
+en-fineweb-edu       train     17,790       1     24   17,765
+en-fineweb-edu       heldout      726       0      0      726
+en-nemotroncc        train     22,195       4     17   22,174
+en-nemotroncc        heldout      915       0      1      914
+en-nemotroncc-synth  train     49,307       0     11   49,296
+en-nemotroncc-synth  heldout    1,970       0      1    1,969
+ind-bn-fw2           train     10,704       0      0   10,704
+ind-bn-fw2           heldout      105       0      0      105
+ind-bn-sangraha-v    train     10,116       1      0   10,115
+ind-bn-sangraha-v    heldout      101       0      0      101
+ind-gu-fw2           train     22,773       0     84   22,689
+ind-gu-fw2           heldout      238       0      1      237
+ind-hi-fw2           train     13,801       0     28   13,773
+ind-hi-fw2           heldout      131       0      0      131
+ind-hi-hplt          train      8,423       0      5    8,418
+ind-hi-hplt          heldout       92       0      0       92
+ind-hi-indiccorp     train    109,675       4      1  109,670
+ind-hi-indiccorp     heldout    1,080       0      0    1,080
+ind-hi-sangraha-s    train      7,467      35      0    7,432
+ind-hi-sangraha-s    heldout       75       0      0       75
+ind-hi-sangraha-v    train     14,493      20      4   14,469
+ind-hi-sangraha-v    heldout      121       0      0      121
+ind-kn-fw2           train      7,759       0     24    7,735
+ind-kn-fw2           heldout       82       0      1       81
+ind-kn-sangraha-s    train      5,185       0      0    5,185
+ind-kn-sangraha-s    heldout       53       0      0       53
+ind-kn-sangraha-v    train      8,357       3      0    8,354
+ind-kn-sangraha-v    heldout       87       0      0       87
+ind-ml-fw2           train     18,976       0    154   18,822
+ind-ml-fw2           heldout      185       0      1      184
+ind-mr-fw2           train     11,259       0      9   11,250
+ind-mr-fw2           heldout       94       0      0       94
+ind-mr-sangraha-v    train     12,172       5      1   12,166
+ind-mr-sangraha-v    heldout      127       0      0      127
+ind-or-fw2           train     33,684       0      1   33,683
+ind-or-fw2           heldout      328       0      0      328
+ind-sa-fw2           train      5,667      12      0    5,655
+ind-sa-fw2           heldout       54       0      0       54
+ind-ta-fw2           train      6,766       0      6    6,760
+ind-ta-fw2           heldout       58       0      0       58
+ind-ta-sangraha-s    train      4,336       1      0    4,335
+ind-ta-sangraha-s    heldout       36       0      0       36
+ind-ta-sangraha-v    train      6,796       0      0    6,796
+ind-ta-sangraha-v    heldout       65       0      0       65
+ind-te-fw2           train      5,706       0     36    5,670
+ind-te-fw2           heldout       57       0      1       56
+ind-te-sangraha-s    train      4,419       0      0    4,419
+ind-te-sangraha-s    heldout       44       0      0       44
+ind-te-sangraha-v    train      8,595       2      1    8,592
+ind-te-sangraha-v    heldout       83       0      0       83
+math-finemath        train     26,513       3    228   26,282
+math-finemath        heldout      280       0      0      280
+math-megamath        train     15,099       9     53   15,037
+math-megamath        heldout      152       0      1      151
+sci-finepdfs         train      5,845       0     13    5,832
+sci-finepdfs         heldout       60       0      0       60
+total                         755,884   1,231  1,006  753,647
+     1903.26 real      4274.27 user        44.81 sys
+          3448307712  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             8996324  page reclaims
+               16420  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+               30963  voluntary context switches
+             2534801  involuntary context switches
+        143704346547  instructions retired
+         48310731374  cycles elapsed
+           621593920  peak memory footprint

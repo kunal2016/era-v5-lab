@@ -1,0 +1,77 @@
+not_sharded heldout/cadj-commits/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/cadj-notebooks/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/cadj-stackexchange/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/code-cpp/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/code-go/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/code-java/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/code-js-ts/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/code-python/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/code-rust/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/en-dclm/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/en-fineweb-edu/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/en-nemotroncc/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/en-nemotroncc-synth/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-bn-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-bn-sangraha-v/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-gu-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-hi-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-hi-hplt/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-hi-indiccorp/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-hi-sangraha-s/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-hi-sangraha-v/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-kn-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-kn-sangraha-s/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-kn-sangraha-v/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-ml-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-mr-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-mr-sangraha-v/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-or-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-sa-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-ta-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-ta-sangraha-s/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-ta-sangraha-v/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-te-fw2/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-te-sangraha-s/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/ind-te-sangraha-v/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/math-finemath/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/math-megamath/part-00000.parquet: heldout parts are not sharded with --split train
+not_sharded heldout/sci-finepdfs/part-00000.parquet: heldout parts are not sharded with --split train
+written  train/en-nemotroncc/part-00001.parquet: 1 shard(s), 21909 docs, 16780640 tokens, 42.0 s, 664.6 MiB peak
+written  train/en-fineweb-edu/part-00001.parquet: 1 shard(s), 17738 docs, 17675975 tokens, 42.1 s, 704.0 MiB peak
+written  train/en-dclm/part-00001.parquet: 1 shard(s), 14737 docs, 17783550 tokens, 42.3 s, 753.6 MiB peak
+written  train/ind-gu-fw2/part-00000.parquet: 1 shard(s), 22689 docs, 16066252 tokens, 45.7 s, 618.7 MiB peak
+written  train/en-nemotroncc-synth/part-00001.parquet: 1 shard(s), 49006 docs, 16961110 tokens, 46.2 s, 585.2 MiB peak
+written  train/ind-ml-fw2/part-00000.parquet: 1 shard(s), 18822 docs, 13560007 tokens, 46.4 s, 612.1 MiB peak
+written  train/ind-or-fw2/part-00000.parquet: 1 shard(s), 33683 docs, 15326730 tokens, 46.6 s, 607.2 MiB peak
+written  train/math-finemath/part-00000.parquet: 1 shard(s), 26160 docs, 32581508 tokens, 65.5 s, 1099.5 MiB peak
+written  train/cadj-notebooks/part-00000.parquet: 1 shard(s), 15482 docs, 37130664 tokens, 71.4 s, 1231.9 MiB peak
+written  train/cadj-commits/part-00000.parquet: 1 shard(s), 73550 docs, 33271497 tokens, 72.2 s, 1055.9 MiB peak
+written  train/ind-hi-fw2/part-00000.parquet: 1 shard(s), 13773 docs, 8988818 tokens, 27.0 s, 539.3 MiB peak
+written  train/cadj-stackexchange/part-00000.parquet: 1 shard(s), 41091 docs, 36295685 tokens, 74.1 s, 1115.2 MiB peak
+written  train/ind-sa-fw2/part-00000.parquet: 1 shard(s), 5655 docs, 13938416 tokens, 30.2 s, 828.9 MiB peak
+written  train/ind-hi-indiccorp/part-00000.parquet: 1 shard(s), 109664 docs, 9342997 tokens, 35.2 s, 564.7 MiB peak
+written  train/sci-finepdfs/part-00000.parquet: 1 shard(s), 5829 docs, 39330328 tokens, 85.9 s, 1574.2 MiB peak
+written  train/code-python/part-00001.parquet: 1 shard(s), 19123 docs, 21521729 tokens, 43.8 s, 824.8 MiB peak
+written  train/math-megamath/part-00000.parquet: 1 shard(s), 14828 docs, 20787841 tokens, 44.2 s, 927.9 MiB peak
+written  train/code-js-ts/part-00001.parquet: 1 shard(s), 30447 docs, 20656633 tokens, 42.1 s, 784.9 MiB peak
+written  train/code-cpp/part-00001.parquet: 1 shard(s), 14147 docs, 23638895 tokens, 42.1 s, 896.5 MiB peak
+written  train/ind-mr-fw2/part-00000.parquet: 1 shard(s), 11250 docs, 7146419 tokens, 22.6 s, 521.8 MiB peak
+written  train/ind-hi-sangraha-v/part-00000.parquet: 1 shard(s), 14463 docs, 9238621 tokens, 26.1 s, 602.9 MiB peak
+written  train/ind-hi-hplt/part-00000.parquet: 1 shard(s), 8386 docs, 8090716 tokens, 22.4 s, 567.6 MiB peak
+written  train/ind-mr-sangraha-v/part-00000.parquet: 1 shard(s), 12159 docs, 7255524 tokens, 22.8 s, 521.8 MiB peak
+written  train/ind-hi-sangraha-s/part-00000.parquet: 1 shard(s), 7432 docs, 5985300 tokens, 16.5 s, 629.9 MiB peak
+written  train/ind-te-sangraha-v/part-00000.parquet: 1 shard(s), 8591 docs, 5312512 tokens, 16.2 s, 642.9 MiB peak
+written  train/ind-kn-fw2/part-00000.parquet: 1 shard(s), 7735 docs, 4737714 tokens, 15.9 s, 600.5 MiB peak
+written  train/code-java/part-00001.parquet: 1 shard(s), 22230 docs, 19878388 tokens, 39.2 s, 824.0 MiB peak
+written  train/ind-bn-fw2/part-00000.parquet: 1 shard(s), 10704 docs, 7127920 tokens, 20.8 s, 678.4 MiB peak
+written  train/ind-bn-sangraha-v/part-00000.parquet: 1 shard(s), 10111 docs, 8014527 tokens, 21.9 s, 698.4 MiB peak
+written  train/code-go/part-00001.parquet: 1 shard(s), 20217 docs, 20266739 tokens, 36.1 s, 828.6 MiB peak
+written  train/code-rust/part-00001.parquet: 1 shard(s), 15014 docs, 21030788 tokens, 38.1 s, 851.1 MiB peak
+written  train/ind-kn-sangraha-v/part-00000.parquet: 1 shard(s), 8351 docs, 4760323 tokens, 14.7 s, 603.3 MiB peak
+written  train/ind-kn-sangraha-s/part-00000.parquet: 1 shard(s), 5185 docs, 5217346 tokens, 14.4 s, 739.8 MiB peak
+written  train/ind-te-fw2/part-00000.parquet: 1 shard(s), 5670 docs, 4758086 tokens, 13.6 s, 603.1 MiB peak
+written  train/ind-ta-fw2/part-00000.parquet: 1 shard(s), 6760 docs, 4369657 tokens, 13.4 s, 602.4 MiB peak
+written  train/ind-ta-sangraha-v/part-00000.parquet: 1 shard(s), 6795 docs, 4497005 tokens, 12.5 s, 613.7 MiB peak
+written  train/ind-te-sangraha-s/part-00000.parquet: 1 shard(s), 4419 docs, 4781160 tokens, 10.9 s, 715.1 MiB peak
+written  train/ind-ta-sangraha-s/part-00000.parquet: 1 shard(s), 4334 docs, 4658285 tokens, 11.6 s, 759.2 MiB peak
+{"written": 38, "empty": 0, "all_left_out": 0, "failed": 0, "skipped": 0, "not_sharded": 38, "truncated": 0, "shards": 38}

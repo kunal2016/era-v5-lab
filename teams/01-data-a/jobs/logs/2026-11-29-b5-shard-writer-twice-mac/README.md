@@ -5,22 +5,34 @@ Narasimha Teja · GitHub: narasimhatejav · Team 1 (Data A)
 Brief task B5 (Admin, 28 Nov): "Run the shard writer twice on the same input. Show byte-identical files (sha256). Report
 tokens per second per core."
 
-Machine: Apple M3 Pro, 12 cores (6 performance + 6 efficiency), 18 GB RAM, macOS. Code: main `d3fb672b`, unchanged.
+Machine: Apple M3 Pro, 12 cores (6 performance + 6 efficiency), 18 GB RAM, macOS. Code: main `d3fb672b`; no shard or pipeline code differed from it (see the caveats).
 Input: one train part of each of the 38 sample-v0 packs, through the pipeline: 738,139 documents, **568,766,305 p1536 tokens**.
 
 ## Old config against new config
+
+**Beyond the B5 ask, an experiment to make the shard step faster, by changing only its configuration: no code was changed.** The shard writer already has `--workers` (#823); the 19 Nov run left it at the default, 1. Only two settings changed:
+
+| Setting | Old (as on 19 Nov) | New |
+|---|---|---|
+| `run_shards.py --workers` (`stages.shards.workers` in the run config) | 1 (default) | **12**, one writer per core |
+| `RAYON_NUM_THREADS` (tokenizer threads per writer) | unset: 12 | **1** |
+
+Why it helps: one writer keeps only about 2.5 of 12 cores busy, because its per-document checks are single-threaded Python. 12 writers, one pack each, keep about 10.5 cores busy. The [sweep](38packs_sweep/) (1, 6, 8, 12 writers) picked 12 × 1 as the fastest.
 
 The shard writer's default (1 writer, as on 19 Nov) against `--workers 12`, on the same input, machine and code. The runs were interleaved (old, new, old, new), and the output is byte-identical between the two configurations:
 
 | | Old: 1 writer | New: 12 writers | Gain |
 |---|---:|---:|---:|
-| Wall time (mean of 2) | 602.7 s | 131.3 s | **4.59× faster (−78%)** |
+| Wall time, A/B run 1 (a1, b1) | 602.7 s | 132.1 s | 4.56× |
+| Wall time, A/B run 2 (a2, b2) | 602.8 s | 130.5 s | 4.62× |
+| **Wall time, A/B mean of 2** | **602.7 s** | **131.3 s** | **4.59× faster (−78%)** |
+| CPU seconds (user + sys, A/B mean) | 1,497 s | 1,406 s | about the same work |
 
-The A/B ran on battery. On mains, the old config took 462.0 s and the new one 116.7 s (3.96×), from runs that weren't interleaved. Details are in [`38packs_ab_old_vs_new/`](38packs_ab_old_vs_new/).
+**4.59× faster with the new config.** From separate runs, the 1-writer sweep run ([`38packs_sweep/w1`](38packs_sweep/w1/)) against the B5 pair below gives 462.0 s against 116.7 s, 3.96×: **about 4× either way.** The CPU seconds are about the same, so the gain comes from running on more cores, not from doing less work. Tokenizer threads: old 12 (`RAYON_NUM_THREADS` unset: the library uses every core), new 1 per writer (`run_shards.py` sets 12 // 12); `rayon_effective` in each run's `settings.txt`. Details are in [`38packs_ab_old_vs_new/`](38packs_ab_old_vs_new/).
 
 ## The B5 runs: new config, run 1 and run 2
 
-`run_shards.py --workers 12` on the same `final/` folder, twice, on mains power ([`38packs_pair/`](38packs_pair/)):
+`run_shards.py --workers 12` on the same `final/` folder, twice ([`38packs_pair/`](38packs_pair/)):
 
 | | **Run 1** | **Run 2** |
 |---|---:|---:|
@@ -31,12 +43,13 @@ The A/B ran on battery. On mains, the old config took 462.0 s and the new one 11
 | **Tokens per second per core** (÷ 12) | **414,239** | **398,262** |
 | Busy cores (CPU s ÷ wall) | 10.53 of 12 | 10.18 of 12 |
 | CPU seconds (user + sys) | 1,205 | 1,211 |
+| **Tokens per CPU-second** (tokens ÷ CPU s) | **471,962** | **469,505** |
 | Text throughput | 18.9 MB/s | 18.2 MB/s |
 | Peak RAM (all 15 processes) | 6.41 GiB | 5.75 GiB |
 | Swap growth during the run | 0 | +12 MB |
 
 **Mean: 406K p1536 tokens per second per core, 4.87M tokens per second.**
-- "Per core" divides by the 12 cores of the machine, averaged over performance and efficiency cores.
+- "Per core" divides by the 12 cores of the machine, averaged over performance and efficiency cores. "Per CPU-second" divides by the CPU time actually used, so it doesn't depend on how many cores were busy.
 - The wall time includes start-up: imports, about 4 s for each part, since each gets a fresh process.
 - `run_shards.py` verifies the folder inside the timed run.
 
@@ -53,8 +66,35 @@ The A/B ran on battery. On mains, the old config took 462.0 s and the new one 11
 | `cleaning_pipeline.json` | identical |
 | `shards_summary.json` | differs only in each part's `seconds` and `peak_rss_mb`, which `run_shards.py` records and says vary from run to run |
 
-- **The sha256 of every file:** `38packs_pair/run1/shards.sha256` and `run2/shards.sha256`.
+- **The sha256 of every file:** [`38packs_pair/run1/shards.sha256`](38packs_pair/run1/shards.sha256) and [`run2/shards.sha256`](38packs_pair/run2/shards.sha256); [`38packs_pair/compare.txt`](38packs_pair/compare.txt) is their `diff`.
+- **Run 2 wrote into a new, empty `--out`** (`<OUT>/run2/shards`, [`b5_lib.sh`](scripts/b5_lib.sh) refuses an existing folder). This matters: run into the same folder, `run_shards.py` keeps a part whose files already match, so run 2 would not have rewritten anything.
 - **Every write matches:** 11 writes of this input give the same 229 files, digest `48f0f34e…` ([`cross_check_38packs.txt`](cross_check_38packs.txt)). They cover the pair, the A/B, the writer sweep, and the pipeline's own shard stage.
+
+### The same pair with `--split all`: train and validation shards, as corpus-v1 will run
+
+corpus-v1 shards with `split: all` and `validation_fraction` 1.0 (`approved_inputs.json` `split_policy`, written by `prepare_run.py` lines 174–177; #973), so a pair was also run with those settings: `--workers 12 --split all --validation-fraction 1.0 --validation-seed 20261101`, from a separate, clean worktree (`git status --porcelain` empty in [`env.txt`](38packs_splitall_pair/env.txt)), each run into a new `--out` ([`38packs_splitall_pair/`](38packs_splitall_pair/)).
+
+| | **Run 1** | **Run 2** |
+|---|---:|---:|
+| Shards | 76 (38 train + 38 validation) | 76 (38 train + 38 validation) |
+| Documents | 752,184 (738,139 train + 14,045 validation) | 752,184 |
+| Tokens | 580,224,499 (568,766,305 + 11,458,194) | 580,224,499 |
+| Wall time | 153.4 s | 149.9 s |
+| `verify_shards.py` | 0 problems | 0 problems |
+
+| Files | Byte-identical, run 1 against run 2 |
+|---|---:|
+| `.bin`, `.idx.npy`, `.docs.parquet` | 228 / 228 |
+| `.json` (shard manifests) | 76 / 76 |
+| `.quality_report.json` | 76 / 76 |
+| `.dump.md` | 76 / 76 |
+| `cleaning_pipeline.json` | identical |
+| `shards_summary.json` | differs only in 147 timing fields (`seconds`, `peak_rss_mb`) |
+
+- **The train shards are the same as the train-only pair's:** every `.bin`, `.idx.npy`, `.docs.parquet`, quality report and dump matches; the 38 manifests differ only in `created_by`, the commit that ran (`d3fb672b` for the pair, `bcb1f39c` = `d3fb672b` + this README for this one) ([`cross_check_38packs.txt`](cross_check_38packs.txt)).
+- **Real shards:** Team 6's loader opens all 76; EOS at every document end; 1,520 of 1,520 sampled documents decode to their source text, validation included ([`shard_check.txt`](38packs_splitall_pair/run1/shard_check.txt)).
+- **The #60 audit:** 4,604 PASS, 38 FAIL ([`check_shard.json`](38packs_splitall_pair/run1/check_shard.json)). All 38 FAILs are the audit's own map check, which takes the split from the input folder name (`heldout`, `audit/check_shard.py` line 331) and so expects `<pack>-heldout-000000`; the shards are named `<pack>-validation-000000`, as `split_policy` says (`heldout_output_split: validation`, #952). Every per-shard check passes. The audit predates validation shards; it is not changed here.
+- **Rate:** 3.78M and 3.87M tokens/s (315,285 and 322,476 per core). Swap grew during these runs (by 1,010 MB and 230 MB), so the rate of record is the train-only pair above; this pair is here for byte-identity.
 
 ### All 38 packs, run 1 and run 2 side by side
 
@@ -131,26 +171,29 @@ Every manifest records:
 | Earlier result | What it reported | B5 here | Matches? |
 |---|---|---|---|
 | **19 Nov rehearsal, two runs** (`2026-11-19-first-training-rehearsal-38packs/inventory-run/logs/compare_shards_two_runs.txt`) | 144 of 144 data files byte-identical. The 48 manifests differed in 7 fields (`license`, `license_source`, `capability_lane`, `dataset_version`, `created_by`, `cleaning_pipeline_sha256`, `quality_report_sha256`), because the two runs used different settings | Same input and arguments: 114 of 114 data files, and **all 7 of those fields now match** (38 of 38 manifests identical), as do the quality reports | ✅ yes, and the manifests now match too |
-| **19 Nov rehearsal, shard rate** (README line 35; `resources.csv`) | 1,132,509,915 tokens; `run_shards.py` about 1,655 s with 1 writer on 32 vCPU, about 684K tokens/s | 4.87M tokens/s on 12 cores with 12 writers; 1 writer on this Mac: 1.23M | not like for like: another machine and 86 parts. The like-for-like gain is the A/B at the top |
+| **19 Nov rehearsal, shard rate** (README line 35; `resources.csv`) | 1,132,509,915 tokens; shard stage 1,725 s with 1 writer on 32 vCPU, about 657K tokens/s (`run_shards.py` alone about 1,655 s in `resources.csv`) | 4.87M tokens/s on 12 cores with 12 writers; 1 writer on this Mac: 1.23M | not like for like: another machine and 86 parts. The like-for-like gain is the A/B at the top |
 | **#898 (B3/D2), 1% slice, Apple M4, 10 cores** | 48 shard `.bin` byte-identical between two runs. "Tokenizing 80,900–83,500 tokens per second per core": 11,987,677 tokens ÷ summed shard-writer seconds, 1 writer, `RAYON_NUM_THREADS=1`, a non-p1536 tokenizer | The same measure (tokens ÷ summed writer seconds, 1 thread per writer): **445,218 and 427,258** | same measure, very different sizes. A 1% part holds about 250K tokens, so each part's about 4 s of process start-up is most of #898's time; here a part holds about 15M. Their tokenizer isn't p1536 either |
-| **#952 (B4, merged), validation shards** | `run_shards.py --split train\|validation\|all`; reruns 229 of 229 files identical; read with G9's `decode_shard.py`; production policy **`split: all`** (train and validation shards in one job) | **Train shards only** (`--split train`, the default): the 38 held-out parts are `not_sharded` | ⚠️ **not covered**: B5 doesn't test validation shards. Under `split: all`, the 38 held-out parts (14,075 docs) would add 38 validation shards |
+| **#952 (B4, merged), validation shards** | `run_shards.py --split train\|validation\|all`; reruns 229 of 229 files identical; read with G9's `decode_shard.py`; production policy **`split: all`** (train and validation shards in one job) | The `--split all` pair: 76 shards, 458 of 458 files identical apart from timing; 38 validation shards, 14,045 docs, 11,458,194 tokens | ✅ yes, with the corpus-v1 settings (`validation_fraction` 1.0, seed 20261101) |
 | **#516 (Nisarg), encode rate** | `encode_batch_fast` alone: 64.96 MB/s on 14 cores; 81.11 MB/s with one process per core | The whole writer: 18.2–18.9 MB/s on 12 cores | the per-document checks, not the encode, set the rate |
 | **#935 (B7), F2 rates** | 0.37–0.65M p1536 tokens/s per core for F2 | – | a different stage, not compared |
 | **Sample shard** (`shards/sample/code-go-train-000000.json`) | `schema_version` `shard-v1`, `format` `brahmic_u32_v2+doc_index`, `token_dtype` uint32, EOS 130822, tokenizer `15468e66…` (C3) | The same fields, format, dtype and EOS, plus `license` and `license_source` (#966). Tokenizer: p1536 `e6b93a93…` | ✅ yes, except the tokenizer: the sample predates the switch to p1536 |
 
 ## Recommended configuration on the 19 Nov infrastructure
 
-The 19 Nov rehearsal ran on a Runpod pod: 32 vCPU, 251 GB RAM, Ubuntu 24.04, Python 3.12. Its shard step was `run_shards.py` with 1 writer: 1,132,509,915 tokens in about 1,655 s (13:44:13 to 14:11:48 in its `resources.csv`). On the same machine, with main as of 26 Nov or later (#823 added `--workers`), change one line in the run config:
+The 19 Nov rehearsal ran on a Runpod pod: 32 vCPU, 251 GB RAM, Ubuntu 24.04, Python 3.12. Its shard stage took **1,725 s** with 1 writer for 1,132,509,915 tokens (its README, line 35; `run_shards.py` itself ran about 1,655 s, 13:44:13 to 14:11:48 in `resources.csv`, the rest is the stage's bookkeeping). On the same machine, with main as of 26 Nov or later (#823 added `--workers`):
+
+**Keep the `shards` block that `prepare_run.py` writes and add one key, `"workers": 32`.** Don't replace the block: `split`, `validation_fraction`, `validation_seed` and `pack_table` come from `approved_inputs.json` (`split_policy`), and without them the job would go back to `split: train`. The block becomes ([`prepare_run.py` lines 174–177](../../2026-11-19-first-training/prepare_run.py)):
 
 ```json
 "shards": {
-  "tokenizer": "<G3's p1536 tokenizer.json>",
-  "dataset_version": "<the release>",
+  "tokenizer": "<G3's p1536 tokenizer.json>", "dataset_version": "corpus-v1",
+  "split": "all", "validation_fraction": 1.0, "validation_seed": 20261101,
+  "pack_table": "<pack_metadata.json>",
   "workers": 32
 }
 ```
 
-Start the job with `RAYON_NUM_THREADS=1`.
+Start the job with `RAYON_NUM_THREADS=1`. The `--split all` pair below ran these same shard settings (`workers` 12 for 12 cores).
 
 | Setting | Value | Why |
 |---|---|---|
@@ -159,7 +202,7 @@ Start the job with `RAYON_NUM_THREADS=1`.
 | Memory | about 32 × 2 GB ≈ 64 GB at most, of 251 GB | 0.5–1.9 GB per writer here |
 | Packs | 38 packs ≥ 32 writers | `run_shards.py` gives one pack per writer, biggest first, and refills as writers finish (lines 430–432). The largest pack (code-cpp, 90.5M tokens in 2 parts) runs on one writer, so it sets the shortest possible run |
 
-**Expected: about 300–450 s instead of about 1,655 s, roughly 4–5× faster.** This is a prediction from this Mac's measurements, not a measurement on the pod. Hyperthreaded vCPUs and the largest pack make it smaller than the 12-core gain here.
+**Expected: about 300–450 s instead of 1,725 s, roughly 4–5× faster.** This is a prediction from this Mac's measurements, not a measurement on the pod. Hyperthreaded vCPUs and the largest pack make it smaller than the 12-core gain here.
 
 **To confirm on that pod** (same `final/`, our scripts):
 
@@ -171,6 +214,48 @@ CORES=32 RUN_DIR=out/pipeline/<run> TOKENIZER=<p1536> WS="16 24 32" bash b5_swee
 If 16 writers is as fast as 32, use 16: it needs half the memory.
 
 **Where it applies:** the corpus-v1 job config (#973) and the pass design (D2).
+
+## The configurations, in full
+
+**1. The pipeline, run once as setup** ([`scripts/b5_pipeline_38.json`](scripts/b5_pipeline_38.json); `python -I teams/01-data-a/pipeline/run_pipeline.py --config b5_pipeline_38.json`). Every setting is shown; only the two part lists are shortened here (in full in the file): one train part per pack, the smaller one where a pack has two, and every pack's one held-out part.
+
+```json
+{
+  "run_id": "b5-38packs",
+  "out": "out/pipeline",
+  "stages": {
+    "clean": {
+      "mode": "run",
+      "settings": "teams/01-data-a/pipeline/clean.json",
+      "input": "inputs/b5_38",
+      "manifest_sha256": "7fd647c8d4662d17e2310efbcc20981d70656fdad2fabb7663c266a2153a1b7e",
+      "expected_parts": {"train": 48, "heldout": 38},
+      "only": ["train/<pack>/part-0000N.parquet for each of the 38 packs", "heldout/<pack>/part-00000.parquet for each of the 38 packs"],
+      "workers": 6
+    },
+    "overlap": {"mode": "run", "settings": "teams/01-data-a/dedup/overlap.json"},
+    "dedup":   {"mode": "run", "settings": "teams/01-data-a/dedup/dedup.json"},
+    "apply":   {"link": true},
+    "f2":      {"script": "teams/01-data-a/spec_v1/run_f2.py", "pool": true, "workers": 4},
+    "shards":  {"tokenizer": "inputs/b5_38/tokenizer.json", "dataset_version": "sample", "packs": ["the 38 packs"]}
+  }
+}
+```
+
+**2. The shard runs** (all on that run's `final/`, each into a new, empty `--out`; [`b5_lib.sh`](scripts/b5_lib.sh)). Common arguments:
+`--input out/pipeline/b5-38packs/final --manifest out/pipeline/b5-38packs/pipeline_manifest.json --tokenizer inputs/b5_38/tokenizer.json --dataset-version sample`
+
+| Run | Environment | `run_shards.py` arguments besides the common ones | Tokenizer threads per writer |
+|---|---|---|---|
+| **Old config** (A/B a1, a2; as on 19 Nov) | `RAYON_NUM_THREADS` unset | `--no-verify` (no `--workers`: 1 writer) | 12 (library default: every core) |
+| **New config** (A/B b1, b2) | `RAYON_NUM_THREADS` unset | `--workers 12 --no-verify` | 1 (`run_shards.py` sets 12 // 12) |
+| **B5 pair** (run 1, run 2) | `RAYON_NUM_THREADS=1` | `--workers 12` (verify inside the run) | 1 |
+| **`--split all` pair** (run 1, run 2) | `RAYON_NUM_THREADS=1` | `--workers 12 --split all --validation-fraction 1.0 --validation-seed 20261101` | 1 |
+| **Sweep** w1, w6, w8, w12 | `RAYON_NUM_THREADS` = 12, 2, 1, 1 | `--workers` 1, 6, 8, 12 | 12, 2, 1, 1 |
+
+In the A/B, verify ran after the timed run, as the 19 Nov pipeline does; everything else in the A/B is the same as the B5 pair.
+
+**3. Recommended on the 19 Nov machine:** the full `shards` block is in [Recommended configuration](#recommended-configuration-on-the-19-nov-infrastructure).
 
 ## How it was run
 
@@ -191,9 +276,10 @@ If 16 writers is as fast as 32, use 16: it needs half the memory.
    ```
    then sha256 of every file, `verify_shards.py`, and the field-level comparison ([`b5_tools.py`](scripts/b5_tools.py)).
 5. **The A/B** ([`b5_compare.sh`](scripts/b5_compare.sh)): old and new twice each, interleaved, `--no-verify`, with verify afterwards.
+6. **The `--split all` pair** (after the PR review): `SPLIT=all WORKERS=12 bash b5_run.sh` from a separate worktree, then `b5_shard_check.py` and `audit/check_shard.py` on run 1.
 
 Each run folder has:
-- `settings.txt`;
+- `settings.txt`: workers, `RAYON_NUM_THREADS` (`rayon_effective` where it was left unset), cores, split, commit;
 - `run.log`;
 - `time.txt`: `/usr/bin/time -l`;
 - `mem.txt`: peak of the sum over all processes;
@@ -209,4 +295,4 @@ Each run folder has:
 - **scipy 1.16.3 instead of the pinned 1.15.3** (the job's other 11 pins as pinned). The 1.15.3 `scipy.sparse` won't load on this macOS. It affects the pipeline's overlap stage only, not the shard step.
 - **Not the full sample:** 38 train parts, not 48. **No H3:** it needs LaBSE on a GPU. **F2 with 4 workers.**
 - **One Mac.** The rate on the job machine, Linux, and full-size packs (the 256 MB code parts) aren't measured here.
-- **The working copy was shared** with an unrelated B6 branch during the pipeline run. Its uncommitted edits were in `dedup/` docs and tests. The dedup stage read the committed `dedup.json` (`4ad067c0…`, recorded in `pipeline_manifest.json`), and none of those files is used by the shard step.
+- **The working copy was shared** with an unrelated branch during the pipeline run and the first pair, and `created_by` (`git rev-parse HEAD`) can't show uncommitted edits. Its edits were docs, tests and the `_comment` of `dedup.json`; no shard or pipeline code. `pipeline_manifest.json` records the `dedup.json` the pipeline read as `4ad067c0…`, main's version. The `--split all` pair was run from a separate, clean worktree, with `git status --porcelain` recorded in its `env.txt`.

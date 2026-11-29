@@ -1,0 +1,55 @@
+cores = 12 (tok/s/core = tok/s / 12, whatever the workers and threads)
+run      workers rayon      docs        tokens   wall_s      tok/s  tok/s/core    MB/s  rss_max  rss_tot   swap+
+run1          12     1   752,184   580,224,499    153.4  3,783,415     315,285    14.4    1.46G    5.26G   1010M
+run2          12     1   752,184   580,224,499    149.9  3,869,711     322,476    14.7    1.51G    5.67G    230M
+
+rss_max: /usr/bin/time's maximum resident set size (the largest single process, children included as a max, not a sum).
+rss_tot: memwatch's peak of the SUM over run_shards.py and all its writer processes: what has to fit in RAM.
+swap+: swap used after minus before. Anything above 0 means the run swapped, and its rate is not clean.
+MB/s: characters of the sharded docs (n_chars) / wall_s / 1e6, to set next to #516's MB/s (approximate: chars, not bytes).
+wall_s includes start-up: imports (about 4 s per part, each part a fresh process), tokenizer load, provenance, verify.
+
+per pack (shards_summary.json): tokens / that part's own seconds, one writer's rate (with workers > 1 parts overlap in time)
+pack                                    run1                  run2
+cadj-commits           388,232 tok/s 1,001MB   392,353 tok/s 995MB
+cadj-notebooks         409,831 tok/s 1,064MB 443,087 tok/s 1,084MB
+cadj-stackexchange       402,391 tok/s 969MB 415,758 tok/s 1,016MB
+code-cpp                 466,250 tok/s 884MB   465,333 tok/s 893MB
+code-go                  465,902 tok/s 820MB   463,770 tok/s 807MB
+code-java                418,492 tok/s 801MB   419,375 tok/s 779MB
+code-js-ts               413,133 tok/s 797MB   418,150 tok/s 792MB
+code-python              421,169 tok/s 819MB   413,085 tok/s 815MB
+code-rust                446,514 tok/s 844MB   440,897 tok/s 890MB
+en-dclm                  327,506 tok/s 717MB   357,099 tok/s 666MB
+en-fineweb-edu           326,728 tok/s 650MB   350,714 tok/s 660MB
+en-nemotroncc            322,085 tok/s 656MB   340,378 tok/s 618MB
+en-nemotroncc-synth      314,095 tok/s 574MB   318,818 tok/s 604MB
+ind-bn-fw2               289,753 tok/s 551MB   286,262 tok/s 531MB
+ind-bn-sangraha-v        303,581 tok/s 602MB   299,050 tok/s 669MB
+ind-gu-fw2               279,413 tok/s 592MB   295,336 tok/s 629MB
+ind-hi-fw2               292,795 tok/s 477MB   289,962 tok/s 501MB
+ind-hi-hplt              303,023 tok/s 565MB   300,770 tok/s 569MB
+ind-hi-indiccorp         231,262 tok/s 552MB   228,995 tok/s 543MB
+ind-hi-sangraha-s        306,938 tok/s 583MB   306,938 tok/s 500MB
+ind-hi-sangraha-v        297,062 tok/s 556MB   291,439 tok/s 595MB
+ind-kn-fw2               258,891 tok/s 587MB   254,716 tok/s 558MB
+ind-kn-sangraha-s        291,472 tok/s 623MB   277,518 tok/s 503MB
+ind-kn-sangraha-v        254,563 tok/s 549MB   251,869 tok/s 446MB
+ind-ml-fw2               233,391 tok/s 571MB   250,185 tok/s 598MB
+ind-mr-fw2               270,698 tok/s 520MB   264,682 tok/s 524MB
+ind-mr-sangraha-v        270,729 tok/s 531MB   270,729 tok/s 537MB
+ind-or-fw2               266,089 tok/s 538MB   273,692 tok/s 578MB
+ind-sa-fw2               388,257 tok/s 755MB   401,683 tok/s 795MB
+ind-ta-fw2               236,198 tok/s 512MB   234,928 tok/s 457MB
+ind-ta-sangraha-s        253,168 tok/s 674MB   246,470 tok/s 556MB
+ind-ta-sangraha-v        243,081 tok/s 549MB   231,804 tok/s 521MB
+ind-te-fw2               270,346 tok/s 594MB   260,005 tok/s 464MB
+ind-te-sangraha-s        279,600 tok/s 714MB   273,209 tok/s 546MB
+ind-te-sangraha-v        284,092 tok/s 631MB   273,841 tok/s 517MB
+math-finemath            404,739 tok/s 977MB   431,543 tok/s 986MB
+math-megamath            409,209 tok/s 979MB   407,605 tok/s 987MB
+sci-finepdfs           366,204 tok/s 1,498MB 405,467 tok/s 1,541MB
+
+reference, 19 Nov rehearsal (jobs/logs/2026-11-19-first-training-rehearsal-38packs/README.md):
+  1,132,509,915 tokens in 1,725 s on 32 vCPU = about 656,527 tok/s, about 20,516 tok/s per vCPU;
+  48 parts of all 38 packs, one writer process for every part in turn (code of 19 Nov), shard stage peak 18.8 GB.

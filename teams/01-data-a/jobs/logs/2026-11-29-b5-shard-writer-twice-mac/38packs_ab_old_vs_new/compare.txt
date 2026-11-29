@@ -1,0 +1,21 @@
+# sha256: a1 vs a2
+230c230
+< b864b536305c4ebdcb44e2dbffed5c867f53b8ac0397cfc1296a7b9c194ed754  ./shards_summary.json
+---
+> 536166798bcc614dd1940142572863c350cce5111f5eadf750765e81336435f0  ./shards_summary.json
+a1 vs a2: differing files listed in <lab5-b5-b6>/b5_compare_38/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+
+# sha256: b1 vs b2
+230c230
+< 5e1404aa0c02a32137cd21b0d564f0b2bc5a7beca11812c55fe56803925e6774  ./shards_summary.json
+---
+> adabc26099ef1c2ccb752099e2bfa032a7632c0b44ef1399a09946fdc84dbad0  ./shards_summary.json
+b1 vs b2: differing files listed in <lab5-b5-b6>/b5_compare_38/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+
+# sha256: a1 vs b1
+230c230
+< b864b536305c4ebdcb44e2dbffed5c867f53b8ac0397cfc1296a7b9c194ed754  ./shards_summary.json
+---
+> 5e1404aa0c02a32137cd21b0d564f0b2bc5a7beca11812c55fe56803925e6774  ./shards_summary.json
+a1 vs b1: differing files listed in <lab5-b5-b6>/b5_compare_38/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+

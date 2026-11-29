@@ -1,0 +1,7 @@
+# sha256: run1 vs run2
+230c230
+< ad68df06d8db06ca7f4762d1876b3b6580f2ae08a0a4831bc46d1793cc10495d  ./shards_summary.json
+---
+> 35ebddedcca221c44209f95c6be57835d47721c80a10db718c05ed6f5bb4f02b  ./shards_summary.json
+run1 vs run2: differing files listed in <lab5-b5-b6>/b5_out_38/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+

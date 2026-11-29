@@ -1,0 +1,61 @@
+cores = 12 (tok/s/core = tok/s / 12, whatever the workers and threads)
+run      workers rayon      docs        tokens   wall_s      tok/s  tok/s/core    MB/s  rss_max  rss_tot   swap+
+a1             1 unset   738,139   568,766,305    602.7    943,744      78,645     3.6    2.31G    2.41G      0M
+a2             1 unset   738,139   568,766,305    602.8    943,603      78,634     3.6    2.53G    2.53G    -16M
+b1            12 unset   738,139   568,766,305    132.1  4,305,574     358,798    16.4    1.42G    4.88G      0M
+b2            12 unset   738,139   568,766,305    130.5  4,359,365     363,280    16.6    1.48G    5.50G      0M
+
+rss_max: /usr/bin/time's maximum resident set size (the largest single process, children included as a max, not a sum).
+rss_tot: memwatch's peak of the SUM over run_shards.py and all its writer processes: what has to fit in RAM.
+swap+: swap used after minus before. Anything above 0 means the run swapped, and its rate is not clean.
+MB/s: characters of the sharded docs (n_chars) / wall_s / 1e6, to set next to #516's MB/s (approximate: chars, not bytes).
+wall_s includes start-up: imports (about 4 s per part, each part a fresh process), tokenizer load, provenance, verify.
+
+per pack (shards_summary.json): tokens / that part's own seconds, one writer's rate (with workers > 1 parts overlap in time)
+pack                                      a1                    a2                    b1                    b2
+cadj-commits          1,083,762 tok/s 1,240MB1,094,457 tok/s 1,289MB 418,509 tok/s 1,041MB   422,764 tok/s 996MB
+cadj-notebooks        1,267,258 tok/s 1,603MB1,284,798 tok/s 1,602MB 476,034 tok/s 1,216MB 470,008 tok/s 1,130MB
+cadj-stackexchange    1,178,431 tok/s 1,385MB1,190,022 tok/s 1,389MB 450,319 tok/s 1,098MB 451,439 tok/s 1,091MB
+code-cpp              1,284,723 tok/s 1,170MB1,306,016 tok/s 1,178MB   479,491 tok/s 896MB   482,426 tok/s 901MB
+code-go               1,243,358 tok/s 1,026MB1,243,358 tok/s 1,020MB   465,902 tok/s 808MB   488,355 tok/s 828MB
+code-java             1,110,524 tok/s 1,024MB1,110,524 tok/s 1,006MB   431,201 tok/s 779MB   428,414 tok/s 789MB
+code-js-ts            1,087,191 tok/s 1,027MB1,116,575 tok/s 1,018MB   429,452 tok/s 776MB   436,715 tok/s 796MB
+code-python           1,157,082 tok/s 1,060MB1,144,773 tok/s 1,071MB   441,925 tok/s 797MB   441,019 tok/s 820MB
+code-rust             1,222,720 tok/s 1,064MB1,188,180 tok/s 1,057MB   456,199 tok/s 848MB   474,736 tok/s 856MB
+en-dclm                950,992 tok/s 1,220MB 940,929 tok/s 1,199MB   381,621 tok/s 756MB   380,804 tok/s 805MB
+en-fineweb-edu         930,314 tok/s 1,060MB 935,237 tok/s 1,057MB   382,597 tok/s 687MB   383,427 tok/s 727MB
+en-nemotroncc          907,062 tok/s 1,118MB 897,360 tok/s 1,121MB   371,253 tok/s 711MB   372,903 tok/s 699MB
+en-nemotroncc-synth      869,801 tok/s 907MB   856,622 tok/s 916MB   347,564 tok/s 634MB   346,853 tok/s 637MB
+ind-bn-fw2               727,339 tok/s 850MB   719,992 tok/s 842MB   287,416 tok/s 573MB   296,997 tok/s 623MB
+ind-bn-sangraha-v        770,628 tok/s 904MB   735,278 tok/s 902MB   301,298 tok/s 661MB   314,295 tok/s 664MB
+ind-gu-fw2             828,157 tok/s 1,107MB 799,316 tok/s 1,100MB   324,571 tok/s 731MB   326,550 tok/s 680MB
+ind-hi-fw2               742,878 tok/s 879MB   742,878 tok/s 885MB   309,959 tok/s 502MB   308,894 tok/s 486MB
+ind-hi-hplt              756,142 tok/s 916MB   749,140 tok/s 917MB   300,770 tok/s 563MB   308,806 tok/s 568MB
+ind-hi-indiccorp         543,198 tok/s 907MB   521,955 tok/s 905MB   242,675 tok/s 550MB   245,223 tok/s 547MB
+ind-hi-sangraha-s        729,915 tok/s 815MB   721,120 tok/s 826MB   310,119 tok/s 534MB   318,367 tok/s 636MB
+ind-hi-sangraha-v      745,050 tok/s 1,035MB 733,224 tok/s 1,033MB   297,062 tok/s 592MB   304,905 tok/s 574MB
+ind-kn-fw2               640,232 tok/s 832MB   615,288 tok/s 841MB   254,716 tok/s 492MB   260,314 tok/s 527MB
+ind-kn-sangraha-s        695,646 tok/s 919MB 695,646 tok/s 1,012MB   299,847 tok/s 567MB   324,059 tok/s 610MB
+ind-kn-sangraha-v        652,099 tok/s 826MB   652,099 tok/s 823MB   265,940 tok/s 458MB   278,381 tok/s 447MB
+ind-ml-fw2             725,134 tok/s 1,193MB 717,461 tok/s 1,188MB   272,289 tok/s 649MB   273,940 tok/s 664MB
+ind-mr-fw2               687,156 tok/s 857MB   693,827 tok/s 852MB   271,727 tok/s 516MB   281,355 tok/s 555MB
+ind-mr-sangraha-v        691,002 tok/s 860MB   691,002 tok/s 848MB   268,723 tok/s 531MB   277,989 tok/s 523MB
+ind-or-fw2             762,524 tok/s 1,094MB 766,336 tok/s 1,092MB   298,767 tok/s 664MB   305,923 tok/s 675MB
+ind-sa-fw2            1,024,884 tok/s 1,717MB1,024,884 tok/s 1,718MB   419,832 tok/s 788MB   419,832 tok/s 765MB
+ind-ta-fw2               582,621 tok/s 850MB   582,621 tok/s 857MB   263,232 tok/s 511MB   278,322 tok/s 560MB
+ind-ta-sangraha-s        582,286 tok/s 890MB 638,121 tok/s 1,007MB   310,552 tok/s 728MB   332,735 tok/s 639MB
+ind-ta-sangraha-v        599,601 tok/s 873MB   616,028 tok/s 879MB   284,621 tok/s 572MB   303,852 tok/s 596MB
+ind-te-fw2               651,793 tok/s 826MB   660,845 tok/s 832MB   284,915 tok/s 478MB   306,973 tok/s 564MB
+ind-te-sangraha-s        683,023 tok/s 940MB   692,922 tok/s 934MB   348,990 tok/s 732MB   376,469 tok/s 688MB
+ind-te-sangraha-v        672,470 tok/s 862MB   689,937 tok/s 869MB   282,580 tok/s 493MB   287,163 tok/s 585MB
+math-finemath         1,167,796 tok/s 1,345MB1,180,489 tok/s 1,348MB 459,542 tok/s 1,025MB 464,124 tok/s 1,085MB
+math-megamath         1,039,392 tok/s 1,276MB1,044,615 tok/s 1,274MB   427,733 tok/s 784MB   432,180 tok/s 869MB
+sci-finepdfs          1,016,288 tok/s 2,364MB1,018,920 tok/s 2,590MB 416,635 tok/s 1,451MB 422,453 tok/s 1,513MB
+
+reference, 19 Nov rehearsal (jobs/logs/2026-11-19-first-training-rehearsal-38packs/README.md):
+  1,132,509,915 tokens in 1,725 s on 32 vCPU = about 656,527 tok/s, about 20,516 tok/s per vCPU;
+  48 parts of all 38 packs, one writer process for every part in turn (code of 19 Nov), shard stage peak 18.8 GB.
+a1: busy cores 2.49 of 12 (user+sys / wall), involuntary switches 712025
+a2: busy cores 2.48 of 12 (user+sys / wall), involuntary switches 737203
+b1: busy cores 10.66 of 12 (user+sys / wall), involuntary switches 712769
+b2: busy cores 10.76 of 12 (user+sys / wall), involuntary switches 625953

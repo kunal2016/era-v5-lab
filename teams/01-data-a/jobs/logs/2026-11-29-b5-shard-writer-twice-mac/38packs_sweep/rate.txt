@@ -1,0 +1,57 @@
+cores = 12 (tok/s/core = tok/s / 12, whatever the workers and threads)
+run      workers rayon      docs        tokens   wall_s      tok/s  tok/s/core    MB/s  rss_max  rss_tot   swap+
+w1             1    12   738,139   568,766,305    462.0  1,231,202     102,600     4.7    2.44G    2.51G     -8M
+w6             6     2   738,139   568,766,305    139.0  4,093,022     341,085    15.6    1.85G    4.12G      0M
+w8             8     1   738,139   568,766,305    136.3  4,172,900     347,742    15.9    1.63G    4.32G      0M
+w12           12     1   738,139   568,766,305    119.2  4,771,129     397,594    18.1    1.54G    5.74G   1043M
+
+rss_max: /usr/bin/time's maximum resident set size (the largest single process, children included as a max, not a sum).
+rss_tot: memwatch's peak of the SUM over run_shards.py and all its writer processes: what has to fit in RAM.
+swap+: swap used after minus before. Anything above 0 means the run swapped, and its rate is not clean.
+MB/s: characters of the sharded docs (n_chars) / wall_s / 1e6, to set next to #516's MB/s (approximate: chars, not bytes).
+wall_s includes start-up: imports (about 4 s per part, each part a fresh process), tokenizer load, provenance, verify.
+
+per pack (shards_summary.json): tokens / that part's own seconds, one writer's rate (with workers > 1 parts overlap in time)
+pack                                      w1                    w6                    w8                   w12
+cadj-commits          1,397,962 tok/s 1,289MB 797,878 tok/s 1,244MB 607,144 tok/s 1,087MB 460,824 tok/s 1,056MB
+cadj-notebooks        1,687,757 tok/s 1,595MB 914,548 tok/s 1,307MB 677,567 tok/s 1,237MB 520,037 tok/s 1,232MB
+cadj-stackexchange    1,571,242 tok/s 1,391MB 848,030 tok/s 1,148MB 636,766 tok/s 1,109MB 489,820 tok/s 1,115MB
+code-cpp              1,700,640 tok/s 1,199MB 930,665 tok/s 1,059MB 705,639 tok/s 1,054MB   561,494 tok/s 896MB
+code-go               1,647,702 tok/s 1,003MB   908,822 tok/s 951MB   691,698 tok/s 938MB   561,406 tok/s 829MB
+code-java             1,472,473 tok/s 1,017MB   821,421 tok/s 939MB   623,147 tok/s 810MB   507,102 tok/s 824MB
+code-js-ts            1,465,009 tok/s 1,019MB   829,584 tok/s 936MB   631,701 tok/s 943MB   490,656 tok/s 785MB
+code-python           1,537,266 tok/s 1,059MB   850,661 tok/s 997MB   634,859 tok/s 846MB   491,364 tok/s 825MB
+code-rust             1,581,262 tok/s 1,062MB   858,400 tok/s 994MB   671,910 tok/s 858MB   551,989 tok/s 851MB
+en-dclm               1,234,969 tok/s 1,205MB   717,079 tok/s 968MB   545,508 tok/s 857MB   420,415 tok/s 754MB
+en-fineweb-edu        1,227,498 tok/s 1,061MB   707,039 tok/s 906MB   542,208 tok/s 767MB   419,857 tok/s 704MB
+en-nemotroncc         1,190,116 tok/s 1,110MB   690,561 tok/s 913MB   522,761 tok/s 786MB   399,539 tok/s 665MB
+en-nemotroncc-synth    1,146,021 tok/s 922MB   628,189 tok/s 778MB   484,603 tok/s 674MB   367,124 tok/s 585MB
+ind-bn-fw2               976,427 tok/s 871MB   531,934 tok/s 664MB   429,393 tok/s 641MB   342,688 tok/s 678MB
+ind-bn-sangraha-v      1,027,503 tok/s 897MB   556,564 tok/s 714MB   452,798 tok/s 692MB   365,960 tok/s 698MB
+ind-gu-fw2            1,100,428 tok/s 1,098MB   610,884 tok/s 783MB   451,299 tok/s 718MB   351,559 tok/s 619MB
+ind-hi-fw2               998,758 tok/s 863MB   568,913 tok/s 717MB   442,799 tok/s 658MB   332,919 tok/s 539MB
+ind-hi-hplt            1,011,340 tok/s 912MB   550,389 tok/s 723MB   447,001 tok/s 720MB   361,193 tok/s 568MB
+ind-hi-indiccorp         686,985 tok/s 907MB   411,586 tok/s 745MB   333,678 tok/s 628MB   265,426 tok/s 565MB
+ind-hi-sangraha-s        981,197 tok/s 842MB   539,216 tok/s 659MB   450,023 tok/s 634MB   362,745 tok/s 630MB
+ind-hi-sangraha-v        972,486 tok/s 810MB   573,827 tok/s 799MB   442,039 tok/s 687MB   353,970 tok/s 603MB
+ind-kn-fw2               816,847 tok/s 818MB   493,512 tok/s 628MB   376,009 tok/s 596MB   297,969 tok/s 600MB
+ind-kn-sangraha-s        899,542 tok/s 943MB   543,474 tok/s 688MB   442,148 tok/s 661MB   362,316 tok/s 740MB
+ind-kn-sangraha-v        835,144 tok/s 820MB   490,755 tok/s 616MB   383,897 tok/s 578MB   323,831 tok/s 603MB
+ind-ml-fw2             904,000 tok/s 1,223MB   523,552 tok/s 738MB   378,771 tok/s 663MB   292,242 tok/s 612MB
+ind-mr-fw2               871,515 tok/s 855MB   525,472 tok/s 675MB   406,047 tok/s 655MB   316,213 tok/s 522MB
+ind-mr-sangraha-v        874,160 tok/s 865MB   507,379 tok/s 678MB   405,337 tok/s 649MB   318,225 tok/s 522MB
+ind-or-fw2             976,225 tok/s 1,092MB   565,562 tok/s 786MB   422,224 tok/s 679MB   328,900 tok/s 607MB
+ind-sa-fw2            1,340,232 tok/s 1,691MB 829,668 tok/s 1,074MB   614,027 tok/s 973MB   461,537 tok/s 829MB
+ind-ta-fw2               766,606 tok/s 852MB   474,963 tok/s 615MB   379,970 tok/s 589MB   326,094 tok/s 602MB
+ind-ta-sangraha-s      846,961 tok/s 1,022MB   548,034 tok/s 688MB   431,323 tok/s 638MB   401,576 tok/s 759MB
+ind-ta-sangraha-v        803,037 tok/s 872MB   494,176 tok/s 635MB   397,965 tok/s 601MB   359,760 tok/s 614MB
+ind-te-fw2               881,127 tok/s 832MB   517,183 tok/s 628MB   421,070 tok/s 599MB   349,859 tok/s 603MB
+ind-te-sangraha-s        937,482 tok/s 949MB   629,100 tok/s 693MB   473,382 tok/s 647MB   438,639 tok/s 715MB
+ind-te-sangraha-v        900,426 tok/s 862MB   520,835 tok/s 657MB   405,535 tok/s 648MB   327,933 tok/s 643MB
+math-finemath         1,536,864 tok/s 1,348MB 871,163 tok/s 1,126MB 649,034 tok/s 1,089MB 497,428 tok/s 1,100MB
+math-megamath         1,299,240 tok/s 1,136MB 821,654 tok/s 1,234MB 615,025 tok/s 1,050MB   470,313 tok/s 928MB
+sci-finepdfs          1,333,231 tok/s 2,502MB 817,678 tok/s 1,896MB 625,283 tok/s 1,669MB 457,862 tok/s 1,574MB
+
+reference, 19 Nov rehearsal (jobs/logs/2026-11-19-first-training-rehearsal-38packs/README.md):
+  1,132,509,915 tokens in 1,725 s on 32 vCPU = about 656,527 tok/s, about 20,516 tok/s per vCPU;
+  48 parts of all 38 packs, one writer process for every part in turn (code of 19 Nov), shard stage peak 18.8 GB.

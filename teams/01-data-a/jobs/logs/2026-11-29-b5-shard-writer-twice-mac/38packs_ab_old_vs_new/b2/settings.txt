@@ -1,0 +1,7 @@
+workers=12
+rayon=unset (run_shards.py sets cores/12)
+cores=12
+verify=after the timed run
+commit=d3fb672b
+started=2026-11-29T09:48:50Z
+rayon_effective=1 (RAYON_NUM_THREADS unset: run_shards.py line 429 sets cores // workers = 12 // 12 = 1; added 29 Nov for the PR review)

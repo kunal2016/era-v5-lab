@@ -1,0 +1,7 @@
+workers=1 (no flag)
+rayon=unset (library default)
+cores=12
+verify=after the timed run
+commit=d3fb672b
+started=2026-11-29T09:25:11Z
+rayon_effective=12 (RAYON_NUM_THREADS unset, 1 writer: the tokenizers library uses every core; added 29 Nov for the PR review)

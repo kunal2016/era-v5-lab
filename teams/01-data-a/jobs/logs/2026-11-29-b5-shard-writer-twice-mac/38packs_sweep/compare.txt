@@ -1,0 +1,21 @@
+# sha256: w1 vs w6
+230c230
+< 36715e525af3c87d40cbe318cd20baf30d6b09799d8bf561d8c1751d9066e3cc  ./shards_summary.json
+---
+> 780393ca9b0d97e1c2d15c55e069c1d6a77d640cbc3b9c0abbd0016a7dd274cf  ./shards_summary.json
+w1 vs w6: differing files listed in <lab5-b5-b6>/b5_sweep_38/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+
+# sha256: w1 vs w8
+230c230
+< 36715e525af3c87d40cbe318cd20baf30d6b09799d8bf561d8c1751d9066e3cc  ./shards_summary.json
+---
+> f317ecd4f9ccc6fec2ba64c9eb23a45bade677ba53b22526036fd14542198bfc  ./shards_summary.json
+w1 vs w8: differing files listed in <lab5-b5-b6>/b5_sweep_38/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+
+# sha256: w1 vs w12
+230c230
+< 36715e525af3c87d40cbe318cd20baf30d6b09799d8bf561d8c1751d9066e3cc  ./shards_summary.json
+---
+> fe14a2816fda442d6fe9b89f55e1cb325d4cecc702251ccb84c762d407816b9e  ./shards_summary.json
+w1 vs w12: differing files listed in <lab5-b5-b6>/b5_sweep_38/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+

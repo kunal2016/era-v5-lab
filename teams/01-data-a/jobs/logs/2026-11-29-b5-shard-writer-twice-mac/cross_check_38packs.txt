@@ -1,0 +1,24 @@
+# 38-pack input: every shard write compared without shards_summary.json (same rule as cross_check.txt)
+
+pipeline shard stage         229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+sweep w1                     229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+sweep w6                     229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+sweep w8                     229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+sweep w12                    229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+pair run1                    229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+pair run2                    229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+A/B a1                       229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+A/B b1                       229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+A/B a2                       229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+A/B b2                       229 files  48f0f34ea85ab619ad6ac2323617e49d74017f216f017f10eaf1f92f4ba479e9
+
+distinct digests: 1 (all identical)
+
+# --split all pair: its files other than validation shards (cleaning_pipeline.json and the 38 train shards)
+split-all run1 (train files) 229 files  ee3ec0333d5dae6b570c84794cd0e84ca2329cf163fc2f1cfcefd910611a0c4a
+  without the 38 manifests   191 files  7fc0aeeddc6d7793caf8bb63e077651bf204069e5f3c80508e736a393a09f29e  = pair run1 without its manifests
+split-all run2 (train files) 229 files  ee3ec0333d5dae6b570c84794cd0e84ca2329cf163fc2f1cfcefd910611a0c4a
+  without the 38 manifests   191 files  7fc0aeeddc6d7793caf8bb63e077651bf204069e5f3c80508e736a393a09f29e  = pair run1 without its manifests
+train manifests, split-all run1 against pair run1: fields that differ: ['created_by'] (created_by is the commit that ran: d3fb672b for the pair, bcb1f39c = d3fb672b + this README for the split-all pair)
+split-all run1 (validation)  228 files  2e9085509f7d2929d7d8e470952b114dec14472750096870c9e6639fc9fe7562
+split-all run2 (validation)  228 files  2e9085509f7d2929d7d8e470952b114dec14472750096870c9e6639fc9fe7562

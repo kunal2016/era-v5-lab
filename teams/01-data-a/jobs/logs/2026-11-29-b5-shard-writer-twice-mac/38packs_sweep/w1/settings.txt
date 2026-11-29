@@ -1,0 +1,5 @@
+workers=1
+rayon=12
+cores=12
+commit=d3fb672b
+started=2026-11-29T07:35:44Z

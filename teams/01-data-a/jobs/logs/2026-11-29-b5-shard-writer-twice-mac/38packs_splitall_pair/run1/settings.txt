@@ -1,0 +1,6 @@
+workers=12
+rayon=1
+cores=12
+split=--split all --validation-fraction 1.0 --validation-seed 20261101
+commit=bcb1f39c
+started=2026-11-29T13:50:55Z
