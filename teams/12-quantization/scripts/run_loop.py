@@ -21,6 +21,10 @@ the same key, so a changed setting or a bumped STAGES version reruns that stage 
 
 KAS V2 checkpoints need --drop-head-bias --drop-router-bias (quantize_eval.py's flags); the table carries them as a label.
 Other arguments of quantize_eval.py go after --qe-args; arguments this script does not know go to run_lab_ckpt.py.
+
+Device limit with --minibench-profile: --score-device and --mini-ngl must match (--score-device cpu with --mini-ngl 0, or
+--score-device cuda with --mini-ngl above 0). Team 9's minibench_compare.py compares scores from one device only, so with
+different devices the report stops at the native-to-bf16 GGUF gap, after every scoring stage has run.
 """
 from __future__ import annotations
 
@@ -338,7 +342,8 @@ def main(argv=None) -> int:
     src.add_argument('--weights', type=Path, help='a model.safetensors of a G5 model (needs --manifest)')
     ap.add_argument('--step', type=int); ap.add_argument('--manifest', type=Path, help="the run's manifest.json (config.model): quantize_eval.py's --spec")
     ap.add_argument('--scorer', default='smoke', help='run_lab_ckpt.py --scorer (its other arguments go through as they are)')
-    ap.add_argument('--score-device', choices=('cpu', 'cuda'), default='cpu')
+    ap.add_argument('--score-device', choices=('cpu', 'cuda'), default='cpu',
+                    help='device of the score_full stage; with --minibench-profile it must match --mini-ngl (see the device limit below)')
     ap.add_argument('--config', type=Path, default=TEAMS / '05-architecture/configs/config_v0.yaml'); ap.add_argument('--tiny', type=Path, default=TEAMS / '05-architecture/configs/small/tiny_moe.yaml')
     ap.add_argument('--steps', type=int, default=200)
     ap.add_argument('--tokenizer', required=True); ap.add_argument('--tokenizer-sha256')
@@ -347,8 +352,9 @@ def main(argv=None) -> int:
     ap.add_argument('--stages', help='default: strip,score_full,quantize,report, and mini when --mini-python is given'); ap.add_argument('--verify', type=int, default=16)
     ap.add_argument('--mini-python', help="a venv's python with llama-cpp-python==0.3.36, lm_eval==0.4.13, datasets (the mini stage runs in it)")
     ap.add_argument('--mini-tasks', default=MINI_TASKS, help='comma list from G9\'s mini profile; default: the English tasks of the bit-width proposal v2 evidence')
-    ap.add_argument('--mini-limit', type=int, help='override every task\'s item limit (smoke tests only)'); ap.add_argument('--mini-ngl', type=int, default=0, help='layers on the GPU (0: CPU)')
-    ap.add_argument('--minibench-profile', choices=('quick', 'full', 'smoke'), help='use Team 9 minibench_v1 on every GGUF')
+    ap.add_argument('--mini-limit', type=int, help='override every task\'s item limit (smoke tests only)'); ap.add_argument('--mini-ngl', type=int, default=0, help='layers on the GPU (0: CPU); with --minibench-profile it must match --score-device')
+    ap.add_argument('--minibench-profile', choices=('quick', 'full', 'smoke'),
+                    help='use Team 9 minibench_v1 on every GGUF; --score-device and --mini-ngl must then use the same device')
     ap.add_argument('--minibench-cache', action='append', type=Path, default=[])
     ap.add_argument('--minibench-byte-table', type=Path)
     ap.add_argument('--g9-harness', default=str(G9_HARNESS)); ap.add_argument('--keep-gguf', action='store_true', help='keep every quantized GGUF after its stages')
