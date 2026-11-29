@@ -734,7 +734,7 @@ def test_t32_peak_lr_survives_a_restore_in_warmup(env, monkeypatch, name, phase)
 
 
 @parametrize("world", [1, pytest.param(2, marks=needs(2))])
-def test_t35_muon_bit_equal_resume(env, world):
+def test_t37_muon_bit_equal_resume(env, world):
     """Muon + AdamW (TSAI's shape rule, Lab 5): resume is bit-equal, so the Muon momentum is saved and restored.
     An AdamW trainer refuses that checkpoint (strict keys, exit 78); every step event carries the optimizer share."""
     straight = env.tmp / "straight.jsonl"
@@ -750,7 +750,7 @@ def test_t35_muon_bit_equal_resume(env, world):
 
 
 @needs(2)
-def test_t36_muon_reshard_to_1(env):
+def test_t38_muon_reshard_to_1(env):
     """Muon checkpoint saved on 2 ranks restores on 1 (another world size): digest and probe loss pass."""
     env.run("--run-id", "mw", "--steps", 12, "--interval-s", 999, "--optim", "muon", world=2, check=0)
     env.run("--run-id", "mw", "--steps", 16, "--interval-s", 999, "--optim", "muon", world=1, check=0)
