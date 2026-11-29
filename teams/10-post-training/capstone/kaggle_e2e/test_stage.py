@@ -222,17 +222,20 @@ if argv[0] == "prep":
     (w / "src" / "model").mkdir(parents=True, exist_ok=True)
     (w / "src" / "model" / "model.safetensors").write_text("x")
 (w / ("keep_" + argv[0])).mkdir(exist_ok=True)
+if argv[0] == "grpo":
+    (w.parent / "links.json").write_text(json.dumps(sorted(p.name for p in w.iterdir() if p.is_symlink())))
 fail = os.environ.get("FAIL", "")
 name = argv[argv.index("--name") + 1] if "--name" in argv else argv[0]
 sys.exit(1 if name in fail.split(",") else 0)
 """
 
 
-def run_kernel(tmp_path, fail="", offset=0.0):
-    """The generated full kernel with /kaggle paths moved to tmp_path, no shell setup, and a fake stage.py."""
+def run_kernel(tmp_path, fail="", offset=0.0, kernel="full", inputs=()):
+    """A generated kernel with /kaggle paths moved to tmp_path, no shell setup, and a fake stage.py; `inputs` are W
+    folder names an earlier kernel left under /kaggle/input."""
     import subprocess  # noqa: PLC0415
 
-    script, _ = push.kernel_files("full", SHA, {**push.plans(100, 16200, "m")["full"], "grpo_seconds": 16200})
+    script, _ = push.kernel_files(kernel, SHA, {**push.plans(100, 16200, "m")[kernel], "grpo_seconds": 16200})
     root = tmp_path / "k"
     repo = root / "repo"
     (repo / push.STAGE).parent.mkdir(parents=True)
@@ -241,6 +244,13 @@ def run_kernel(tmp_path, fail="", offset=0.0):
               .replace("/kaggle/input", str(root / "input")).replace("subprocess.run(cmd, shell=True, check=True)", "pass")
               .replace("t0 = time.time()", f"t0 = time.time() - {offset}"))
     (root / "input").mkdir()
+    for name in inputs:
+        d = root / "input" / "g10-e2e-full" / "w" / name
+        d.mkdir(parents=True)
+        (d / "manifest.json").write_text("{}")
+    if inputs:  # an earlier kernel's src/model, so the kernel does not call fetch
+        (root / "working" / "w" / "src" / "model").mkdir(parents=True)
+        (root / "working" / "w" / "src" / "model" / "model.safetensors").write_text("x")
     (root / "kernel.py").write_text(script)
     calls = root / "calls.jsonl"
     proc = subprocess.run([sys.executable, str(root / "kernel.py")], env={"CALLS": str(calls), "FAIL": fail,
@@ -274,6 +284,21 @@ def test_kernel_failed_smoke_stops(tmp_path):
 def test_kernel_skips_grpo_late_in_the_session(tmp_path):
     code, status, called = run_kernel(tmp_path, offset=push.SESSION_S - push.AFTER_GRPO_S - 600)
     assert "grpo" not in [c[0] for c in called] and "skipped" in status["groups"][4] and code == 1
+
+
+def test_k5_links_only_prep_and_sft_and_runs_grpo_then_evals(tmp_path):
+    code, status, called = run_kernel(tmp_path, kernel="k5",
+                                      inputs=("prep", "sft_adamw", "grpo_adamw", "eval_grpo_adamw", "sft_hybrid_muon"))
+    assert code == 0 and [c[0] for c in called] == ["grpo", "grpo", "eval", "eval"]
+    work = tmp_path / "k" / "working"
+    assert json.loads((work / "links.json").read_text()) == ["prep", "sft_adamw"]  # never v5's read-only grpo_*
+    assert list((work / "w").iterdir()) == [] and len(status["groups"]) == 2  # links and stray folders cleaned
+
+
+def test_grpo_config_stops_on_im_end_and_checks_the_cap(tmp_path):
+    cfg = stage.grpo_config(tmp_path, tmp_path / "m", tmp_path / "out", "adamw", 5, None)
+    assert cfg["model"]["stop_token"] == "<|im_end|>" and cfg["model"]["stop_at_eos"] is True
+    assert cfg["train"]["screen"]["max_truncated"] == 0.5
 
 
 def test_manifest_hashes_files(tmp_path):

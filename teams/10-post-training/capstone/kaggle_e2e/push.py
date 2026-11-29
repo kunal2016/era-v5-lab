@@ -83,6 +83,16 @@ def plans(grpo_steps: int, grpo_seconds: int, sft_model: str) -> dict:
                            ["grpo", "--sft-model", sft_model, "--optim", "hybrid_muon", "--steps", str(grpo_steps),
                             "--max-seconds", GRPO_SECONDS, "--gpu", "1"]]],
                "keep": ["grpo_adamw", "grpo_hybrid_muon"]},
+        "k5": {"title": "g10-e2e-k5-grpo", "sources": ["g10-e2e-full"], "link": ["prep", "sft_adamw"],
+               "groups": [[["grpo", "--sft-model", sft_model, "--optim", "adamw", "--steps", str(grpo_steps),
+                            "--max-seconds", GRPO_SECONDS, "--gpu", "0"],
+                           ["grpo", "--sft-model", sft_model, "--optim", "hybrid_muon", "--steps", str(grpo_steps),
+                            "--max-seconds", GRPO_SECONDS, "--gpu", "1"]],
+                          [["eval", "--model", "/kaggle/working/w/grpo_adamw/final_model", "--name", "grpo_adamw",
+                            "--gpu", "0"],
+                           ["eval", "--model", "/kaggle/working/w/grpo_hybrid_muon/final_model",
+                            "--name", "grpo_hybrid_muon", "--gpu", "1"]]],
+               "keep": ["grpo_adamw", "grpo_hybrid_muon", "eval_grpo_adamw", "eval_grpo_hybrid_muon"]},
         "k4": {"title": "g10-e2e-k4-eval", "sources": ["g10-e2e-k1-sft", "g10-e2e-k3-grpo"],
                "groups": [[["eval", "--model", "/kaggle/working/w/grpo_adamw/final_model", "--name", "grpo_adamw",
                             "--gpu", "0"],
@@ -97,6 +107,7 @@ import json, os, pathlib, shutil, subprocess, sys, time
 SHA = {sha!r}
 GROUPS = {groups!r}
 KEEP = {keep!r}
+LINK = {link!r}
 GRPO_CAP = {grpo_seconds}
 SESSION_S, AFTER_GRPO_S, MIN_GRPO_S = {session}, {after_grpo}, {min_grpo}
 GRPO_SECONDS, BLOCKING = {placeholder!r}, {blocking!r}
@@ -114,7 +125,7 @@ sh(f"git init -q {{R}} && cd {{R}} && git remote add origin {fork} && git fetch 
 W.mkdir(parents=True, exist_ok=True)
 for m in pathlib.Path("/kaggle/input").rglob("manifest.json"):  # earlier kernels' W folders
     d = m.parent
-    if d.parent.name == "w" and not (W / d.name).exists():
+    if d.parent.name == "w" and not (W / d.name).exists() and (LINK is None or d.name in LINK):
         (W / d.name).symlink_to(d)
         print("linked", d, flush=True)
 status = {{"sha": SHA, "groups": []}}
@@ -148,7 +159,8 @@ def kernel_files(kernel: str, sha: str, plan: dict) -> tuple[str, dict]:
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise SystemExit("--sha must be a full 40-hex commit id")
     grpo_seconds = plan.get("grpo_seconds", 16200)
-    script = KERNEL.format(kernel=kernel, sha=sha, groups=plan["groups"], keep=plan["keep"], pip=" ".join(PIP),
+    script = KERNEL.format(kernel=kernel, sha=sha, groups=plan["groups"], keep=plan["keep"], link=plan.get("link"),
+                           pip=" ".join(PIP),
                            fork=FORK, stage=STAGE, session=SESSION_S, after_grpo=AFTER_GRPO_S, min_grpo=MIN_GRPO_S,
                            grpo_seconds=int(grpo_seconds), placeholder=GRPO_SECONDS, blocking=BLOCKING,
                            helpers="\n".join(inspect.getsource(f) for f in (resolve_group, stops_run)))
@@ -161,7 +173,7 @@ def kernel_files(kernel: str, sha: str, plan: dict) -> tuple[str, dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--kernel", required=True, choices=("full", "k0", "k1", "k3", "k4"))
+    ap.add_argument("--kernel", required=True, choices=("full", "k0", "k1", "k3", "k4", "k5"))
     ap.add_argument("--sha", required=True)
     ap.add_argument("--dir", type=Path, required=True, help="scratch folder for the generated kernel (not the repo)")
     ap.add_argument("--grpo-steps", type=int, default=100)

@@ -14,7 +14,9 @@ Writes to `out_dir` (default ./out, the TSAI job rule): metrics.jsonl (one line 
 
 Model kinds (config `model.kind`):
     tiny_olmoe   a random tiny OLMoE from a config (no download); for smoke tests on a laptop
-    hf           AutoModelForCausalLM.from_pretrained(model.path), e.g. a local copy of allenai/OLMoE-1B-7B-0125-Instruct
+    hf           AutoModelForCausalLM.from_pretrained(model.path), e.g. a local copy of allenai/OLMoE-1B-7B-0125-Instruct.
+                 Rollouts end on the tokenizer's eos, or on model.stop_token (one token, e.g. "<|im_end|>" for a chat
+                 template whose turn end is not the eos, as with SmolLM2 base + G10 ChatML).
     team5        Team 5's harness LanguageModel (teams/05-architecture/harness/week2/model.py), built with their own
                  config loader from model.arm + model.resolution, plus model.overrides; the KE2 code table is a
                  seeded stand-in until Team 5 ships the real model on 18 Nov (smoke only)
@@ -99,6 +101,24 @@ TEAM5_HARNESS = HERE.parents[1] / "05-architecture" / "harness"
 
 # --- building the model and the task --------------------------------------------------------------
 
+def stop_id(tok, mcfg: dict) -> int | None:
+    """The token that ends a rollout: model.stop_token when set (e.g. "<|im_end|>", the end of a G10 ChatML turn, which
+    SmolLM2's tokenizer does not use as its eos), else the tokenizer's eos; None with stop_at_eos: false."""
+    if tok is None or not mcfg.get("stop_at_eos", True):
+        if mcfg.get("stop_token"):
+            raise ValueError("model.stop_token needs a tokenizer and stop_at_eos: true")
+        return None
+    name = mcfg.get("stop_token")
+    if name is None:
+        return tok.eos_token_id
+    if not isinstance(name, str):
+        raise TypeError("model.stop_token must be a token string")
+    ids = tok.encode(name, add_special_tokens=False)
+    if len(ids) != 1 or ids[0] == getattr(tok, "unk_token_id", None):
+        raise ValueError(f"model.stop_token {name!r} is not a single token of this tokenizer (got {ids})")
+    return ids[0]
+
+
 def build_model(mcfg: dict, device: str):
     kind = mcfg["kind"]
     if kind == "tiny_olmoe":
@@ -115,8 +135,7 @@ def build_model(mcfg: dict, device: str):
             tok = None  # the toy task needs no tokenizer
         if mcfg.get("gradient_checkpointing"):
             model.gradient_checkpointing_enable()
-        eos = tok.eos_token_id if tok is not None and mcfg.get("stop_at_eos", True) else None
-        return hf_policy(model, eos, device), tok
+        return hf_policy(model, stop_id(tok, mcfg), device), tok
     if kind == "team5":
         import numpy as np  # noqa: PLC0415
         sys.path.insert(0, str(TEAM5_HARNESS))
@@ -1268,9 +1287,11 @@ def train(cfg: dict) -> dict:
         (out / "screen.json").write_text(json.dumps(rec_s, indent=1))
         print(json.dumps({"screen": {k_: v for k_, v in rec_s.items() if k_ not in ("per_task", "mixed_ids")}}),
               flush=True)
-        if len(mixed) < max(need, 1):  # min_mixed 0 with no mixed prompt would train on an empty list
+        max_cut = screen.get("max_truncated")  # most samples at the cap: a stop-token or budget fault, not the model
+        cut_fault = max_cut is not None and rec_s["truncated"] > float(max_cut)
+        if cut_fault or len(mixed) < max(need, 1):  # min_mixed 0 with no mixed prompt would train on an empty list
             metrics_f.close()
-            summary = {"status": "NO_GO_MIXED_BAND", "algo": algo, "screen": {k_: v for k_, v in rec_s.items()
+            summary = {"status": "NO_GO_TRUNCATED" if cut_fault else "NO_GO_MIXED_BAND", "algo": algo, "screen": {k_: v for k_, v in rec_s.items()
                                                                               if k_ != "per_task"},
                        "seconds": round(time.time() - start, 1), "versions": versions()}
             (out / "summary.json").write_text(json.dumps(summary, indent=1))

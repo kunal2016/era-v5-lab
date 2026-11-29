@@ -48,7 +48,10 @@ SFT_ARGS = ["--method", "full", "--steps", "150", "--batch-target-tokens", "8000
 MUON_LR = "0.002"
 # GRPO sizes; probe() measures the worst case of these on the GPU before any long stage starts
 GRPO_K, GRPO_MAX_NEW, GRPO_MICRO_ROWS, GRPO_SAMPLER_ROWS = 8, 384, 4, 64
-GRPO_SCREEN = {"n": 128, "k": GRPO_K, "min_mixed": 8}  # 128 prompts: a weak SFT model still yields >= 8 mixed
+# 128 prompts: a weak SFT model still yields >= 8 mixed. max_truncated: a screen where most samples hit the cap has a
+# stop-token or budget fault (run v5: 99% at the cap, stopping on <|endoftext|>), so GRPO stops before training
+GRPO_SCREEN = {"n": 128, "k": GRPO_K, "min_mixed": 8, "max_truncated": 0.5}
+STOP_TOKEN = "<|im_end|>"  # end of a G10 ChatML turn; SmolLM2's eos is <|endoftext|>
 PROBE_MAX_SHARE = 0.90  # of the GPU's memory; above it a long run is too close to an out-of-memory error
 
 
@@ -248,7 +251,7 @@ def stage_sft(args, steps: int | None = None, tag: str | None = None) -> dict:
     template = (TEAM / "chat-format" / "chat_template.jinja").read_text(encoding="utf-8")
     info = {"stage": name, "arm": args.arm, "seconds": round(secs, 1), "cmd": cmd[1:],
             "prompt_parity_saved_model": prompt_parity(sd / "model", rows, template)}
-    report = sd / "report.json"
+    report = sd / "train_report.json"
     if report.exists():
         rep = json.loads(report.read_text())
         info.update({k: rep.get(k) for k in ("optimizer", "packing", "first_loss", "last_loss", "train_seconds",
@@ -273,7 +276,8 @@ def grpo_config(work: Path, sft_model: Path, out: Path, optim: str, steps: int, 
     if max_seconds:  # stops, evaluates and saves where training got to (a deadline would only pause)
         train["max_train_seconds"] = float(max_seconds)
     return {"seed": 1234, "device": "cuda", "out_dir": str(out),
-            "model": {"kind": "hf", "path": str(sft_model), "dtype": "float32", "stop_at_eos": True, "dense": True},
+            "model": {"kind": "hf", "path": str(sft_model), "dtype": "float32", "stop_at_eos": True,
+                      "stop_token": STOP_TOKEN, "dense": True},
             "task": {"kind": "math", "tasks": str(prep / "gsm_tasks.jsonl"), "train_ids": str(prep / "gsm_train_ids.txt"),
                      "heldout_ids": str(prep / "gsm_heldout_ids.txt"), "instruction_file": None,
                      "chat_template_kwargs": {"effort": EFFORT}},
