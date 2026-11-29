@@ -198,7 +198,7 @@ so that its own unit does not depend on the tokenizer. Rows come from the mini-b
 
 | Numbers | Where | Final? |
 |---|---|---|
-| `heldout_v1` counts: tokens, bytes, normalizer changes, bytes per token, token-window resets (sections 2–4) | Apple M1 laptop (macOS, arm64, CPU), Python 3.14.5, tokenizers 0.23.3, `tokenizer_units.py` at this PR's head | Final for `heldout_v1` (sha256 `21c6e4b2…`) and the two tokenizer files. Token counts do not depend on the machine |
+| `heldout_v1` counts: tokens, bytes, normalizer changes, bytes per token, token-window resets (sections 2–4) | Apple M1 laptop (macOS, arm64, CPU), Python 3.14.5, tokenizers 0.23.3, `tokenizer_units.py` at this PR's head | Final for `heldout_v1` (sha256 `21c6e4b2…`) and the two tokenizer files. Token counts depend on the tokenizer files and the `tokenizers` version, not the machine |
 | Segmentation file and its pieces and resets (section 2) | same | Final for p1536 + C3, window 2,048, margin 0.8 (`cuts_sha256` `6ab99203…`) |
 | Check results for c1, c2, BrahmicTokenizer-131K (section 2) | same | Final for those tokenizer files |
 | Digit and indentation tokens (section 5) | same | Final for p1536 and C3 |
@@ -222,7 +222,8 @@ so that its own unit does not depend on the tokenizer. Rows come from the mini-b
   for all compared tokenizers and reruns the scores.
 - **Packs and lanes.** `heldout_v1` has slices, not packs. Task 2 maps the validation shards' packs to the 6 lanes
   (`pack_table.json`) and reports both the pooled and the mean lane scores.
-- **Validation shards.** Team 1's byte-count field (section 3).
+- **Validation shards.** A Bengali or Punjabi test pack, where `n_raw_bytes` and `n_bytes` differ, and the full
+  validation set (Team 1).
 
 ## Reproduce
 
