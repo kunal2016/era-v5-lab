@@ -1,3 +1,67 @@
+# --split all pair: run_shards.py --workers 12 --split all --validation-fraction 1.0 --validation-seed 20261101, run 1 and run 2, from a clean worktree
+
+=== environment (env.txt, with git status --porcelain) ===
+commit: bcb1f39c3026437faab00a7df88360628d615e88
+git_status_porcelain (code files changed against that commit; empty = none):
+split_args: --split all --validation-fraction 1.0 --validation-seed 20261101
+date: 2026-11-29T13:50:54Z
+machine: Darwin <host>.local 27.0.0 Darwin Kernel Version 27.0.0: Tue Aug 11 21:06:24 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6030 arm64
+cpu: Apple M3 Pro
+cores: 12 (6 performance + 6 efficiency)
+ram_bytes: 19327352832
+power: Now drawing from 'Battery Power'
+python 3.12.16 tokenizers 0.23.3 pyarrow 23.0.1 numpy 2.4.3 scipy 1.16.3 torch 2.13.0
+run_dir: out/pipeline/b5-38packs
+final_sha_of_manifest: db12e8ecae8af8166da3a0637d844d3ea50e2e0414d56bf603e9f1d21ab9ceb4
+
+=== each run: settings, time, verify (runs.txt) ===
+# Each run: settings.txt, /usr/bin/time's line (wall, user and sys seconds), and verify_shards.py's result
+
+## run1
+workers=12
+rayon=1
+cores=12
+split=--split all --validation-fraction 1.0 --validation-seed 20261101
+commit=bcb1f39c
+started=2026-11-29T13:50:55Z
+time: 153.36 real 1507.46 user 46.38 sys
+peak memory (all processes): peak_total_rss_gib 5.26
+verify: verify_shards: 0 problem(s)
+
+## run2
+workers=12
+rayon=1
+cores=12
+split=--split all --validation-fraction 1.0 --validation-seed 20261101
+commit=bcb1f39c
+started=2026-11-29T13:53:41Z
+time: 149.94 real 1507.16 user 44.90 sys
+peak memory (all processes): peak_total_rss_gib 5.67
+verify: verify_shards: 0 problem(s)
+
+=== the two sha256 lists (458 files each) ===
+run1: 458 files; sha256 of its sha256 list without shards_summary.json: 921b80049107c8bc9a4ba13125f9d9fe970a9fd99fbd3fddd669c97d0d6c14dd
+run2: 458 files; sha256 of its sha256 list without shards_summary.json: 921b80049107c8bc9a4ba13125f9d9fe970a9fd99fbd3fddd669c97d0d6c14dd
+
+=== sha256 diff (compare.txt) ===
+# sha256: run1 vs run2
+458c458
+< 49821e0bf21d0cc887271f31f56158714010b9eea89e5bddcc40d101e402790b  ./shards_summary.json
+---
+> 898d540a244ba8f08864c1cb158fbb0b6e67eecb9afcc0e1d9a89168b00e7639  ./shards_summary.json
+run1 vs run2: differing files listed in <lab5-b5-b6>/b5_out_38_splitall/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+
+=== file-by-file and field-by-field comparison (compare_fields.txt) ===
+# run1 vs run2
+files: 458 and 458; only in one: none
+data files (.bin, .idx.npy, .docs.parquet): byte-identical 228 of 228
+manifests: byte-identical 76 of 76
+quality reports: byte-identical 76 of 76
+dumps (.dump.md): byte-identical 76 of 76
+cleaning_pipeline.json: byte-identical
+shards_summary.json: differs in 147 fields: 147 timing fields (per-part seconds / peak_rss_mb, which run_shards.py records and says vary between runs); other fields: none
+
+=== rate (rate.txt; swap grew during these runs, so the rate of record is the B5 pair) ===
 cores = 12 (tok/s/core = tok/s / 12, whatever the workers and threads)
 run      workers rayon      docs        tokens   wall_s      tok/s  tok/s/core    MB/s  rss_max  rss_tot   swap+
 run1          12     1   752,184   580,224,499    153.4  3,783,415     315,285    14.4    1.46G    5.26G   1010M

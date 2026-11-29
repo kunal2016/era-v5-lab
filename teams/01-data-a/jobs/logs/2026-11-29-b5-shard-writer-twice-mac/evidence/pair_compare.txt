@@ -1,3 +1,54 @@
+# B5 pair: run_shards.py --workers 12, RAYON_NUM_THREADS=1, run 1 and run 2 on the same final/, each into a new --out
+
+=== environment (env.txt) ===
+commit: d3fb672bc4c5ffdea4678571683f53397ab6f6f3
+date: 2026-11-29T07:52:36Z
+machine: Darwin <host>.local 27.0.0 Darwin Kernel Version 27.0.0: Tue Aug 11 21:06:24 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6030 arm64
+cpu: Apple M3 Pro
+cores: 12 (6 performance + 6 efficiency)
+ram_bytes: 19327352832
+power: Now drawing from 'AC Power'
+python 3.12.16 tokenizers 0.23.3 pyarrow 23.0.1 numpy 2.4.3 scipy 1.16.3 torch 2.13.0
+run_dir: out/pipeline/b5-38packs
+final_sha_of_manifest: db12e8ecae8af8166da3a0637d844d3ea50e2e0414d56bf603e9f1d21ab9ceb4
+
+=== run1: settings, time (/usr/bin/time: wall, user, sys), verify_shards.py ===
+workers=12
+rayon=1
+cores=12
+commit=d3fb672b
+started=2026-11-29T07:52:37Z
+time: 114.42 real 1183.97 user 21.14 sys
+verify: verify_shards: 0 problem(s)
+
+=== run2: settings, time (/usr/bin/time: wall, user, sys), verify_shards.py ===
+workers=12
+rayon=1
+cores=12
+commit=d3fb672b
+started=2026-11-29T07:54:40Z
+time: 119.01 real 1186.85 user 24.58 sys
+verify: verify_shards: 0 problem(s)
+
+=== sha256 diff, run1_shards.sha256 against run2_shards.sha256 (compare.txt) ===
+# sha256: run1 vs run2
+230c230
+< ad68df06d8db06ca7f4762d1876b3b6580f2ae08a0a4831bc46d1793cc10495d  ./shards_summary.json
+---
+> 35ebddedcca221c44209f95c6be57835d47721c80a10db718c05ed6f5bb4f02b  ./shards_summary.json
+run1 vs run2: differing files listed in <lab5-b5-b6>/b5_out_38/compare.txt (shards_summary.json is expected: it records per-part seconds and peak_rss_mb)
+
+=== file-by-file and field-by-field comparison (compare_fields.txt) ===
+# run1 vs run2
+files: 230 and 230; only in one: none
+data files (.bin, .idx.npy, .docs.parquet): byte-identical 114 of 114
+manifests: byte-identical 38 of 38
+quality reports: byte-identical 38 of 38
+dumps (.dump.md): byte-identical 38 of 38
+cleaning_pipeline.json: byte-identical
+shards_summary.json: differs in 75 fields: 75 timing fields (per-part seconds / peak_rss_mb, which run_shards.py records and says vary between runs); other fields: none
+
+=== rate (rate.txt) ===
 cores = 12 (tok/s/core = tok/s / 12, whatever the workers and threads)
 run      workers rayon      docs        tokens   wall_s      tok/s  tok/s/core    MB/s  rss_max  rss_tot   swap+
 run1          12     1   738,139   568,766,305    114.4  4,970,864     414,239    18.9    1.89G    6.41G      0M

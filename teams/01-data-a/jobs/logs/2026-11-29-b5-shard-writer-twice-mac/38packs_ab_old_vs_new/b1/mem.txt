@@ -1,4 +1,0 @@
-peak_total_rss_kb 5117568
-peak_total_rss_gib 4.88
-processes_at_peak 15
-samples 235

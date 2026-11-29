@@ -1,9 +1,0 @@
-# run1 vs run2
-files: 458 and 458; only in one: none
-data files (.bin, .idx.npy, .docs.parquet): byte-identical 228 of 228
-manifests: byte-identical 76 of 76
-quality reports: byte-identical 76 of 76
-dumps (.dump.md): byte-identical 76 of 76
-cleaning_pipeline.json: byte-identical
-shards_summary.json: differs in 147 fields: 147 timing fields (per-part seconds / peak_rss_mb, which run_shards.py records and says vary between runs); other fields: none
-

@@ -17,7 +17,7 @@ Input: one train part of each of the 38 sample-v0 packs, through the pipeline: 7
 | `run_shards.py --workers` (`stages.shards.workers` in the run config) | 1 (default) | **12**, one writer per core |
 | `RAYON_NUM_THREADS` (tokenizer threads per writer) | unset: 12 | **1** |
 
-Why it helps: one writer keeps only about 2.5 of 12 cores busy, because its per-document checks are single-threaded Python. 12 writers, one pack each, keep about 10.5 cores busy. The [sweep](38packs_sweep/) (1, 6, 8, 12 writers) picked 12 × 1 as the fastest.
+Why it helps: one writer keeps only about 2.5 of 12 cores busy, because its per-document checks are single-threaded Python. 12 writers, one pack each, keep about 10.5 cores busy. The [sweep](evidence/old_vs_new_and_sweep.txt) (1, 6, 8, 12 writers) picked 12 × 1 as the fastest.
 
 The shard writer's default (1 writer, as on 19 Nov) against `--workers 12`, on the same input, machine and code. The runs were interleaved (old, new, old, new), and the output is byte-identical between the two configurations:
 
@@ -28,11 +28,11 @@ The shard writer's default (1 writer, as on 19 Nov) against `--workers 12`, on t
 | **Wall time, A/B mean of 2** | **602.7 s** | **131.3 s** | **4.59× faster (−78%)** |
 | CPU seconds (user + sys, A/B mean) | 1,497 s | 1,406 s | about the same work |
 
-**4.59× faster with the new config.** From separate runs, the 1-writer sweep run ([`38packs_sweep/w1`](38packs_sweep/w1/)) against the B5 pair below gives 462.0 s against 116.7 s, 3.96×: **about 4× either way.** The CPU seconds are about the same, so the gain comes from running on more cores, not from doing less work. Tokenizer threads: old 12 (`RAYON_NUM_THREADS` unset: the library uses every core), new 1 per writer (`run_shards.py` sets 12 // 12); `rayon_effective` in each run's `settings.txt`. Details are in [`38packs_ab_old_vs_new/`](38packs_ab_old_vs_new/).
+**4.59× faster with the new config.** From separate runs, the 1-writer sweep run (w1 in [`evidence/old_vs_new_and_sweep.txt`](evidence/old_vs_new_and_sweep.txt)) against the B5 pair below gives 462.0 s against 116.7 s, 3.96×: **about 4× either way.** The CPU seconds are about the same, so the gain comes from running on more cores, not from doing less work. Tokenizer threads: old 12 (`RAYON_NUM_THREADS` unset: the library uses every core), new 1 per writer (`run_shards.py` sets 12 // 12); `rayon_effective` for each run in [`evidence/old_vs_new_and_sweep.txt`](evidence/old_vs_new_and_sweep.txt). Details are in [`evidence/old_vs_new_and_sweep.txt`](evidence/old_vs_new_and_sweep.txt).
 
 ## The B5 runs: new config, run 1 and run 2
 
-`run_shards.py --workers 12` on the same `final/` folder, twice ([`38packs_pair/`](38packs_pair/)):
+`run_shards.py --workers 12` on the same `final/` folder, twice ([`evidence/pair_compare.txt`](evidence/pair_compare.txt)):
 
 | | **Run 1** | **Run 2** |
 |---|---:|---:|
@@ -53,7 +53,7 @@ The shard writer's default (1 writer, as on 19 Nov) against `--workers 12`, on t
 - The wall time includes start-up: imports, about 4 s for each part, since each gets a fresh process.
 - `run_shards.py` verifies the folder inside the timed run.
 
-**Byte-identical (sha256).** Run 1 against run 2 ([`38packs_pair/compare_fields.txt`](38packs_pair/compare_fields.txt)):
+**Byte-identical (sha256).** Run 1 against run 2 ([`evidence/pair_compare.txt`](evidence/pair_compare.txt)):
 
 | Files | Byte-identical |
 |---|---:|
@@ -66,13 +66,13 @@ The shard writer's default (1 writer, as on 19 Nov) against `--workers 12`, on t
 | `cleaning_pipeline.json` | identical |
 | `shards_summary.json` | differs only in each part's `seconds` and `peak_rss_mb`, which `run_shards.py` records and says vary from run to run |
 
-- **The sha256 of every file:** [`38packs_pair/run1/shards.sha256`](38packs_pair/run1/shards.sha256) and [`run2/shards.sha256`](38packs_pair/run2/shards.sha256); [`38packs_pair/compare.txt`](38packs_pair/compare.txt) is their `diff`.
-- **Run 2 wrote into a new, empty `--out`** (`<OUT>/run2/shards`, [`b5_lib.sh`](scripts/b5_lib.sh) refuses an existing folder). This matters: run into the same folder, `run_shards.py` keeps a part whose files already match, so run 2 would not have rewritten anything.
-- **Every write matches:** 11 writes of this input give the same 229 files, digest `48f0f34e…` ([`cross_check_38packs.txt`](cross_check_38packs.txt)). They cover the pair, the A/B, the writer sweep, and the pipeline's own shard stage.
+- **The sha256 of every file:** [`evidence/run1_shards.sha256`](evidence/run1_shards.sha256) and [`evidence/run2_shards.sha256`](evidence/run2_shards.sha256); [`evidence/pair_compare.txt`](evidence/pair_compare.txt) is their `diff`.
+- **Run 2 wrote into a new, empty `--out`** (`<OUT>/run2/shards`, [`evidence/b5_lib.sh`](evidence/b5_lib.sh) refuses an existing folder). This matters: run into the same folder, `run_shards.py` keeps a part whose files already match, so run 2 would not have rewritten anything.
+- **Every write matches:** 11 writes of this input give the same 229 files, digest `48f0f34e…` ([`evidence/old_vs_new_and_sweep.txt`](evidence/old_vs_new_and_sweep.txt)). They cover the pair, the A/B, the writer sweep, and the pipeline's own shard stage.
 
 ### The same pair with `--split all`: train and validation shards, as corpus-v1 will run
 
-corpus-v1 shards with `split: all` and `validation_fraction` 1.0 (`approved_inputs.json` `split_policy`, written by `prepare_run.py` lines 174–177; #973), so a pair was also run with those settings: `--workers 12 --split all --validation-fraction 1.0 --validation-seed 20261101`, from a separate, clean worktree (`git status --porcelain` empty in [`env.txt`](38packs_splitall_pair/env.txt)), each run into a new `--out` ([`38packs_splitall_pair/`](38packs_splitall_pair/)).
+corpus-v1 shards with `split: all` and `validation_fraction` 1.0 (`approved_inputs.json` `split_policy`, written by `prepare_run.py` lines 174–177; #973), so a pair was also run with those settings: `--workers 12 --split all --validation-fraction 1.0 --validation-seed 20261101`, from a separate, clean worktree (`git status --porcelain` empty in [`evidence/splitall_pair_compare.txt`](evidence/splitall_pair_compare.txt)), each run into a new `--out` ([`evidence/splitall_pair_compare.txt`](evidence/splitall_pair_compare.txt)).
 
 | | **Run 1** | **Run 2** |
 |---|---:|---:|
@@ -91,9 +91,9 @@ corpus-v1 shards with `split: all` and `validation_fraction` 1.0 (`approved_inpu
 | `cleaning_pipeline.json` | identical |
 | `shards_summary.json` | differs only in 147 timing fields (`seconds`, `peak_rss_mb`) |
 
-- **The train shards are the same as the train-only pair's:** every `.bin`, `.idx.npy`, `.docs.parquet`, quality report and dump matches; the 38 manifests differ only in `created_by`, the commit that ran (`d3fb672b` for the pair, `bcb1f39c` = `d3fb672b` + this README for this one) ([`cross_check_38packs.txt`](cross_check_38packs.txt)).
-- **Real shards:** Team 6's loader opens all 76; EOS at every document end; 1,520 of 1,520 sampled documents decode to their source text, validation included ([`shard_check.txt`](38packs_splitall_pair/run1/shard_check.txt)).
-- **The #60 audit:** 4,604 PASS, 38 FAIL ([`check_shard.json`](38packs_splitall_pair/run1/check_shard.json)). All 38 FAILs are the audit's own map check, which takes the split from the input folder name (`heldout`, `audit/check_shard.py` line 331) and so expects `<pack>-heldout-000000`; the shards are named `<pack>-validation-000000`, as `split_policy` says (`heldout_output_split: validation`, #952). Every per-shard check passes. The audit predates validation shards; it is not changed here.
+- **The train shards are the same as the train-only pair's:** every `.bin`, `.idx.npy`, `.docs.parquet`, quality report and dump matches; the 38 manifests differ only in `created_by`, the commit that ran (`d3fb672b` for the pair, `bcb1f39c` = `d3fb672b` + this README for this one) ([`evidence/old_vs_new_and_sweep.txt`](evidence/old_vs_new_and_sweep.txt)).
+- **Real shards:** Team 6's loader opens all 76; EOS at every document end; 1,520 of 1,520 sampled documents decode to their source text, validation included ([`evidence/shard_checks.txt`](evidence/shard_checks.txt)).
+- **The #60 audit:** 4,604 PASS, 38 FAIL ([`evidence/shard_checks.txt`](evidence/shard_checks.txt)). All 38 FAILs are the audit's own map check, which takes the split from the input folder name (`heldout`, `audit/check_shard.py` line 331) and so expects `<pack>-heldout-000000`; the shards are named `<pack>-validation-000000`, as `split_policy` says (`heldout_output_split: validation`, #952). Every per-shard check passes. The audit predates validation shards; it is not changed here.
 - **Rate:** 3.78M and 3.87M tokens/s (315,285 and 322,476 per core). Swap grew during these runs (by 1,010 MB and 230 MB), so the rate of record is the train-only pair above; this pair is here for byte-identity.
 
 ### All 38 packs, run 1 and run 2 side by side
@@ -102,7 +102,7 @@ Each pack's own seconds and tokens/s come from `shards_summary.json`: one writer
 - **`.bin` sha256:** the first 12 hex digits.
 - **"All 6 files identical":** the `.bin`, `.idx.npy`, `.docs.parquet`, manifest, quality report and dump of the pack have the same sha256 in both runs.
 
-The full hashes are in `38packs_pair/run1/shards.sha256` and `run2/shards.sha256`.
+The full hashes are in [`evidence/run1_shards.sha256`](evidence/run1_shards.sha256) and [`evidence/run2_shards.sha256`](evidence/run2_shards.sha256).
 
 | Pack | Lane | Docs | Tokens | Run 1 s | Run 2 s | Run 1 tok/s | Run 2 tok/s | `.bin` sha256 | All 6 files identical |
 |---|---|---:|---:|---:|---:|---:|---:|---|---|
@@ -153,9 +153,9 @@ Yes. Four independent checks on run 1 (run 2 is byte-identical):
 
 | Check | Tool | Result |
 |---|---|---|
-| Files against manifests (sha256 values, sizes, token counts, format, tokenizer, F2 set, first and last doc against the final part) | `shards/verify_shards.py` | **0 problems** in run 1 and run 2 ([`38packs_pair/run1/verify.txt`](38packs_pair/run1/verify.txt)) |
-| Independent shard audit, with the p1536 tokenizer, `dataset_version` `sample`, specials from `tokenizer.json`, and the shard map | `audit/check_shard.py` (#60) | **2,324 PASS, 0 FAIL, 0 NOT CHECKED** across 38 shards and the map ([`check_shard.json`](38packs_pair/run1/check_shard.json)) |
-| Open each `.bin` with the **training loader**, and check token count, vocab range, and EOS 130822 exactly at every document end | Team 6's `dataio/loader.py` `open_shard` ([`b5_shard_check.py`](scripts/b5_shard_check.py)) | **38 of 38 open**, 568,766,305 tokens, EOS at every document end ([`shard_check.txt`](38packs_pair/run1/shard_check.txt)) |
+| Files against manifests (sha256 values, sizes, token counts, format, tokenizer, F2 set, first and last doc against the final part) | `shards/verify_shards.py` | **0 problems** in run 1 and run 2 ([`evidence/pair_compare.txt`](evidence/pair_compare.txt)) |
+| Independent shard audit, with the p1536 tokenizer, `dataset_version` `sample`, specials from `tokenizer.json`, and the shard map | `audit/check_shard.py` (#60) | **2,324 PASS, 0 FAIL, 0 NOT CHECKED** across 38 shards and the map ([`evidence/shard_checks.txt`](evidence/shard_checks.txt)) |
+| Open each `.bin` with the **training loader**, and check token count, vocab range, and EOS 130822 exactly at every document end | Team 6's `dataio/loader.py` `open_shard` (`b5_shard_check.py`) | **38 of 38 open**, 568,766,305 tokens, EOS at every document end ([`evidence/shard_checks.txt`](evidence/shard_checks.txt)) |
 | Decode 20 random documents of every shard with the frozen tokenizer, and compare with their source text in the pipeline's `final/` part | the same script | **760 of 760 decode to their exact source text** (after the tokenizer's normalizer) |
 
 Every manifest records:
@@ -197,18 +197,19 @@ Start the job with `RAYON_NUM_THREADS=1`. The `--split all` pair below ran these
 
 | Setting | Value | Why |
 |---|---|---|
-| `workers` | **32** (one per vCPU) | Here, one writer per core was fastest (12 × 1 beat 6 × 2 and 8 × 1: [`38packs_sweep/`](38packs_sweep/)). One writer keeps only about 2.5 cores busy, because the per-document checks in `shard_writer.py` are single-threaded Python, so 1 writer leaves most of a 32-vCPU pod idle |
+| `workers` | **32** (one per vCPU) | Here, one writer per core was fastest (12 × 1 beat 6 × 2 and 8 × 1: [`evidence/old_vs_new_and_sweep.txt`](evidence/old_vs_new_and_sweep.txt)). One writer keeps only about 2.5 cores busy, because the per-document checks in `shard_writer.py` are single-threaded Python, so 1 writer leaves most of a 32-vCPU pod idle |
 | `RAYON_NUM_THREADS` | **1**, set explicitly | `run_shards.py` sets CPUs ÷ workers itself (line 429), but it counts CPUs with `sched_getaffinity`, which in a container can return the host's CPUs. Check with `python3 -c "import os; print(len(os.sched_getaffinity(0)), os.cpu_count())"` |
 | Memory | about 32 × 2 GB ≈ 64 GB at most, of 251 GB | 0.5–1.9 GB per writer here |
 | Packs | 38 packs ≥ 32 writers | `run_shards.py` gives one pack per writer, biggest first, and refills as writers finish (lines 430–432). The largest pack (code-cpp, 90.5M tokens in 2 parts) runs on one writer, so it sets the shortest possible run |
 
 **Expected: about 300–450 s instead of 1,725 s, roughly 4–5× faster.** This is a prediction from this Mac's measurements, not a measurement on the pod. Hyperthreaded vCPUs and the largest pack make it smaller than the 12-core gain here.
 
-**To confirm on that pod** (same `final/`, our scripts):
+**To confirm on that pod** (same `final/`, [`evidence/b5_run.sh`](evidence/b5_run.sh) with [`evidence/b5_lib.sh`](evidence/b5_lib.sh)):
 
 ```bash
-CORES=32 RUN_DIR=out/pipeline/<run> TOKENIZER=<p1536> B_WORKERS=32 bash b5_compare.sh       # 1 writer vs 32, twice each
-CORES=32 RUN_DIR=out/pipeline/<run> TOKENIZER=<p1536> WS="16 24 32" bash b5_sweep.sh
+CORES=32 RUN_DIR=out/pipeline/<run> TOKENIZER=<p1536> WORKERS=1  OUT=b5_w1  bash b5_run.sh   # old: 1 writer, twice
+CORES=32 RUN_DIR=out/pipeline/<run> TOKENIZER=<p1536> WORKERS=32 OUT=b5_w32 bash b5_run.sh   # new: 32 writers, twice
+CORES=32 RUN_DIR=out/pipeline/<run> TOKENIZER=<p1536> WORKERS=16 OUT=b5_w16 bash b5_run.sh
 ```
 
 If 16 writers is as fast as 32, use 16: it needs half the memory.
@@ -217,7 +218,7 @@ If 16 writers is as fast as 32, use 16: it needs half the memory.
 
 ## The configurations, in full
 
-**1. The pipeline, run once as setup** ([`scripts/b5_pipeline_38.json`](scripts/b5_pipeline_38.json); `python -I teams/01-data-a/pipeline/run_pipeline.py --config b5_pipeline_38.json`). Every setting is shown; only the two part lists are shortened here (in full in the file): one train part per pack, the smaller one where a pack has two, and every pack's one held-out part.
+**1. The pipeline, run once as setup** (`python -I teams/01-data-a/pipeline/run_pipeline.py --config b5_pipeline_38.json`). Every setting is shown; only the two part lists are shortened: one train part per pack, the smaller one where a pack has two, and every pack's one held-out part.
 
 ```json
 {
@@ -242,7 +243,7 @@ If 16 writers is as fast as 32, use 16: it needs half the memory.
 }
 ```
 
-**2. The shard runs** (all on that run's `final/`, each into a new, empty `--out`; [`b5_lib.sh`](scripts/b5_lib.sh)). Common arguments:
+**2. The shard runs** (all on that run's `final/`, each into a new, empty `--out`; [`evidence/b5_lib.sh`](evidence/b5_lib.sh)). Common arguments:
 `--input out/pipeline/b5-38packs/final --manifest out/pipeline/b5-38packs/pipeline_manifest.json --tokenizer inputs/b5_38/tokenizer.json --dataset-version sample`
 
 | Run | Environment | `run_shards.py` arguments besides the common ones | Tokenizer threads per writer |
@@ -259,36 +260,36 @@ In the A/B, verify ran after the timed run, as the 19 Nov pipeline does; everyth
 
 ## How it was run
 
-1. **Input:** 76 raw parts of tokenizer sample v0 from Cap1-packs.zip (the copy the 19 Nov rehearsal used). Each matched by sha256 against `jobs/2026-11-02-tokenizer-sample-v0-clean/tokenizer_sample_v0_manifest.json` (`7fd647c8…`), 76 of 76 ([`b5_inputs.sh`](scripts/b5_inputs.sh), [`b5_pipeline_38.json`](scripts/b5_pipeline_38.json)).
+1. **Input:** 76 raw parts of tokenizer sample v0 from Cap1-packs.zip (the copy the 19 Nov rehearsal used). Each matched by sha256 against `jobs/2026-11-02-tokenizer-sample-v0-clean/tokenizer_sample_v0_manifest.json` (`7fd647c8…`), 76 of 76 (`b5_inputs.sh`, `b5_pipeline_38.json`).
    - **Train:** one part per pack, the smaller one where a pack has two.
    - **Held-out:** all 38, which aren't sharded.
-2. **The pipeline once, as setup** ([`38packs_pipeline/`](38packs_pipeline/), 31.7 min, `failed checks: none`). The shard writer only writes a part whose chain `provenance.py` can follow back to its raw part.
+2. **The pipeline once, as setup** ([`evidence/pipeline_manifest.json`](evidence/pipeline_manifest.json), 31.7 min, `failed checks: none`). The shard writer only writes a part whose chain `provenance.py` can follow back to its raw part.
    - **clean:** 755,884 rows.
    - **dedup:** 1,021 groups, 1,231 removed, 0 held-out.
    - **F2:** 1,006 dropped, 0 errors.
    - **final:** 753,647 docs (739,572 train). The writer left out 1,433 train docs: 1,430 `secret`, 1 empty, 2 with a special id.
-3. **The sweep** ([`b5_sweep.sh`](scripts/b5_sweep.sh)): writers 1, 6, 8, 12, to pick the setting.
-4. **The B5 pair** ([`b5_run.sh`](scripts/b5_run.sh)), `WORKERS=12`:
+3. **The sweep** (`b5_sweep.sh`): writers 1, 6, 8, 12, to pick the setting.
+4. **The B5 pair** ([`evidence/b5_run.sh`](evidence/b5_run.sh)), `WORKERS=12`:
    ```
    RAYON_NUM_THREADS=1 /usr/bin/time -l python -I teams/01-data-a/shards/run_shards.py \
      --input out/pipeline/b5-38packs/final --manifest out/pipeline/b5-38packs/pipeline_manifest.json \
      --tokenizer inputs/b5_38/tokenizer.json --dataset-version sample --workers 12 --out <run>/shards
    ```
-   then sha256 of every file, `verify_shards.py`, and the field-level comparison ([`b5_tools.py`](scripts/b5_tools.py)).
-5. **The A/B** ([`b5_compare.sh`](scripts/b5_compare.sh)): old and new twice each, interleaved, `--no-verify`, with verify afterwards.
+   then sha256 of every file, `verify_shards.py`, and the field-level comparison (`b5_tools.py`).
+5. **The A/B** (`b5_compare.sh`): old and new twice each, interleaved, `--no-verify`, with verify afterwards.
 6. **The `--split all` pair** (after the PR review): `SPLIT=all WORKERS=12 bash b5_run.sh` from a separate worktree, then `b5_shard_check.py` and `audit/check_shard.py` on run 1.
 
-Each run folder has:
-- `settings.txt`: workers, `RAYON_NUM_THREADS` (`rayon_effective` where it was left unset), cores, split, commit;
-- `run.log`;
-- `time.txt`: `/usr/bin/time -l`;
-- `mem.txt`: peak of the sum over all processes;
-- `swap_before.txt` and `swap_after.txt`;
-- `shards.sha256`;
-- `verify.txt`;
-- `shards_summary.json`.
+**What is in this folder:** this README and 9 files in [`evidence/`](evidence/), text only (no shard data, parquet or tokenizer; local paths and the host name replaced):
 
-[`b5_collect.py`](scripts/b5_collect.py) copied text files only: no shard data, parquet or tokenizer. Local paths and the host name are replaced.
+| File | What it holds |
+|---|---|
+| [`evidence/run1_shards.sha256`](evidence/run1_shards.sha256), [`evidence/run2_shards.sha256`](evidence/run2_shards.sha256) | **B5:** the sha256 of every file written by run 1 and by run 2 |
+| [`evidence/pair_compare.txt`](evidence/pair_compare.txt) | the B5 pair: environment, each run's settings, time and verify result, the sha256 diff, the file-by-file and field-by-field comparison, the rate |
+| [`evidence/splitall_pair_compare.txt`](evidence/splitall_pair_compare.txt) | the `--split all` pair: the same, with `git status --porcelain` and the digest of each run's 458-file sha256 list |
+| [`evidence/old_vs_new_and_sweep.txt`](evidence/old_vs_new_and_sweep.txt) | the A/B (each run's settings with `rayon_effective`, time, memory, verify; the rate), the 1/6/8/12-writer sweep, and every write of this input compared |
+| [`evidence/shard_checks.txt`](evidence/shard_checks.txt) | the loader and decode check and the #60 audit, run 1 of each pair |
+| [`evidence/pipeline_manifest.json`](evidence/pipeline_manifest.json) | the pipeline run the shards come from (the `dedup.json` hash, the commit) |
+| [`evidence/b5_run.sh`](evidence/b5_run.sh), [`evidence/b5_lib.sh`](evidence/b5_lib.sh) | the scripts that ran the pairs: each run into a new `--out`, then sha256, verify and the comparison |
 
 ## Caveats
 
