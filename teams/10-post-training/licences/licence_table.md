@@ -2179,7 +2179,7 @@ rows are in `teams/09-evaluation/decontam/benchmarks.toml` (fingerprints v3).
 | MATH-500 | derived from [`hendrycks/competition_math`](https://huggingface.co/datasets/hendrycks/competition_math) @ `71b758ec` | Hendrycks et al. | **MIT** (the derived `HuggingFaceH4/MATH-500` carries no Hub tag) | allowed (evaluation only; cite the original) |
 | HellaSwag | `github.com/rowanz/hellaswag` (blocked, HTTP 451) / `Rowan/hellaswag` | Zellers et al. (wikiHow contexts) | Card says MIT; wikiHow DMCA takedown `2026-09-14` (`HTTP 451`); **TSAI ruling: 28 Nov 2026** | excluded |
 
-**Excluded — HellaSwag, `status = excluded` (TSAI ruling: 28 Nov 2026).** Do not fingerprint it, score it as a diagnostic only, and ask TSAI
+**Excluded — HellaSwag, `status = excluded` (TSAI ruling: 28 Nov 2026).** *Table scope:* this licence table marks HellaSwag `excluded` for training/data admission, whereas Team 9's `#909` (`teams/09-evaluation/decontam/benchmarks.toml`, fingerprints v3) is a separate fingerprints table that marks it `skip` (do not fingerprint). Do not fingerprint it, score it as a diagnostic only, and ask TSAI
 before quoting it in a release. **wikiHow, Inc. filed a DMCA takedown on 2026-09-14** naming
 `github.com/rowanz/hellaswag`; the repository is blocked and returns **HTTP 451**. The dataset card says MIT, but
 that grant covers the authors' release, not the wikiHow article text that about 45k of the 70k contexts are taken
