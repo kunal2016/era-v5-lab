@@ -110,7 +110,7 @@ Granite's check 3 does not follow bit width: 0.0434 (bf16), 0.0097 (Q8_0), 0.042
 ## Serving defaults that follow
 
 - **Weights:** Q8_0, with bf16 as the reference. The Ollama release built in [`ollama/`](../ollama/README.md) ships BF16 and Q8_0 and no Q4_K_M, which matches this proposal.
-- **KV cache:** fp8 first. On sarvam-1 in vLLM 0.33.0, an fp8 KV cache gives 1.94 times bf16's tokens with next-token NLL within noise (+0.0006) and 19% more tokens per second; vLLM's TurboQuant presets hold fewer tokens than fp8 on the dry-run-2 shape (T2, 8 layers; computed from vLLM's slot sizes, not run), so they are not a better option there. One model, a proxy, no task scores: [`serving/kv_cache/`](../serving/kv_cache/README.md).
+- **KV cache:** fp8 first. On sarvam-1 in vLLM 0.33.0, an fp8 KV cache gives 1.94 times bf16's tokens with next-token NLL within noise (+0.0006) and 18–19% more tokens per second (two runs, `serving/kv_cache/README.md`); vLLM's TurboQuant presets hold fewer tokens than fp8 on the dry-run-2 shape (T2, 8 layers; computed from vLLM's slot sizes, not run), so they are not a better option there. One model, a proxy, no task scores: [`serving/kv_cache/`](../serving/kv_cache/README.md).
 
 ## Before the main run ships
 
