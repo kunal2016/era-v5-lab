@@ -1,4 +1,4 @@
-# Leak check: train shards against validation shards (B4, part 3) — design draft
+# Leak check: train shards against validation shards (B4, part 3) — design
 
 B4 asks: "Held-out parts become validation shards. Use a fixed-seed slice per pack. Check train against validation for
 leaks." #952 did the first two. This is the third: a check, run on the shards themselves, that no validation document
@@ -129,7 +129,7 @@ leaks at every level (38 train against 38 validation shards); one validation sha
 leaks, all of its docs. Dedup's one rule-0 removal on that corpus was a near duplicate (H2, Jaccard 0.91, different H1
 keys), which the exact levels would not have matched.
 
-## Decided in this draft (open to change)
+## Decided (open to change)
 
 1. An `h1`-only match is a leak (exit 1), as dedup removes at that level.
 2. Held-out docs that are not in a validation shard (left out as `secret`, or outside a slice) are not checked: they
