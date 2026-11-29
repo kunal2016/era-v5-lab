@@ -61,6 +61,7 @@ bench = _load("g10_bench_train_for_g5", TEAM10 / "sft" / "bench" / "train.py")
 dtmask = bench.dtmask
 probe = bench.probe
 render = _load("g10_render_for_g5_sft", TEAM10 / "chat-format" / "render.py")
+gen_diag = _load("g10_bench_gen_diagnostics", TEAM10 / "sft" / "bench" / "gen_diagnostics.py")
 launch = _load("g10_capstone_launch", HERE / "g5_launch.py")
 MARKER_NAMES = ("im_start", "tool_call", "tool_result", "im_end", "endoftext", "think", "think_end",
                 "tool_call_end", "tool_result_end")
@@ -231,6 +232,7 @@ def judge(bundle, prompt_ids: list[int], gen_ids: list[int]) -> dict:
                 rec.update(valid=True, reason="ok", has_think="think" in last)
             rec["content"] = last.get("content")
     rec["text"] = gen_text
+    rec["rep_loop"] = gen_diag.tail_repetition_loop(rec["content"] if rec["content"] is not None else gen_text)["is_loop"]
     return rec
 
 
@@ -267,7 +269,7 @@ def generate_and_judge(bundle, rows: list[dict], max_new: int, limit: int,
             markers[m] = markers.get(m, 0) + 1
     return {"prompts": len(recs), "format_validity": sum(x["valid"] for x in recs) / n,
             "closed_im_end": sum(x["closed_im_end"] for x in recs) / n, "hit_budget": sum(x["hit_budget"] for x in recs) / n,
-            "rows_emitting_marker": markers, "mean_gen_tokens": gen_tokens / n, "reasons": dict(sorted(reasons.items())),
+            **gen_diag.loop_summary(recs), "rows_emitting_marker": markers, "mean_gen_tokens": gen_tokens / n, "reasons": dict(sorted(reasons.items())),
             "decoding": "greedy, KV cache (g5_decode)", "max_new": max_new, "seconds": round(secs, 1),
             "gen_tokens_per_s": round(gen_tokens / max(secs, 1e-9), 1), "budget_seconds": seconds,
             "stopped_at_budget": stopped, "per_row": [[x["row_id"], int(bool(x["valid"])), int(bool(x["closed_im_end"])),
