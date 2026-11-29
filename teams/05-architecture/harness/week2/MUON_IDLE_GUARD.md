@@ -53,3 +53,18 @@ python -m pytest teams/05-architecture/tests/test_week2_team7_checkpoints.py tea
 
 Environment: Windows CPU, Torch 2.14.1+cpu, one thread. Both previously failing
 G5 resume cases pass. This is focused verification, not the full repository suite.
+
+## Full Team 5 verification after current-main integration
+
+Current main `d3fb672bc4c5ffdea4678571683f53397ab6f6f3` includes #945. Applied
+this guard and corrected the stale `test_week2_kas_terms` ownership expectation:
+2D head matrices use Muon, 1D bias/unigram use AdamW (#913). No optimizer behavior
+was changed for that correction. The old expectation failed identically on
+unmodified main and main plus this guard.
+
+Windows CPU, Torch 2.14.1+cpu, one OMP/MKL thread, bytecode disabled:
+
+```
+python -m pytest teams/05-architecture/tests -q --tb=short
+# 324 passed, 12 skipped, 88 subtests passed in 101.86s
+```
