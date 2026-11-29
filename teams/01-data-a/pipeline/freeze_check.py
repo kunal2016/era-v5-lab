@@ -36,8 +36,10 @@ means tokenizing again (the tokens, or the manifests that describe them, would b
 
 Proof on a sample (--manifests DIR, a shard folder): DIR's shards_summary.json (run_shards.py) is the inventory. Its
 settings must be the frozen run's (dataset_version, tokenizer_sha256, split, validation_fraction, validation_seed), and
-the manifests in DIR must be exactly the shards it lists as written: a listed shard without a manifest, a manifest it
-does not list, and a manifest file that does not parse, is not shard-v1 or names another shard_id all fail. Every
+every part must have finished (status written, empty or all_left_out: a failed, skipped or truncated part fails),
+every pack of the frozen pack table must have a written or empty part, and the manifests in DIR must be exactly the
+shards it lists as written: a listed shard without a manifest, a manifest it does not list, and a manifest file that
+does not parse, is not shard-v1 or names another shard_id all fail. Every
 manifest is checked against the frozen values: tokenizer_sha256, eos_token_id, the pack's language, script, domain and
 capability_lane, license and license_source, split (train or validation), and dataset_version equal to the run's. Run
 it on the manifests of a sample shard run made with the same inputs: if they pass, the full run's manifests will carry
@@ -75,6 +77,7 @@ LICENCE = ("license", "license_source")
 EOS = "<|endoftext|>"
 PRODUCTION_SPLIT = "all"   # TSAI's production policy (#952, #973): train and validation shards from one job
 NOT_MANIFESTS = ("shards_summary.json", "cleaning_pipeline.json")   # other JSON files of a shard folder
+FINISHED = ("written", "empty", "all_left_out")   # part statuses of a finished shard run; any other is a failure
 
 
 def text_sha256(path):
@@ -271,6 +274,15 @@ def manifest_items(r, folder, frozen):
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
         expected = {sh["shard_id"] for part in summary["parts"].values() if part.get("status") == "written"
                     for sh in part.get("shards", [])}
+        parts = summary["parts"]
+        unfinished = sorted((k, v.get("status")) for k, v in parts.items() if v.get("status") not in FINISHED)
+        r.check(item, f"every part of the summary is {', '.join(FINISHED)}", not unfinished,
+                {"parts": [{"part": k, "status": st} for k, st in unfinished[:20]], "count": len(unfinished)}
+                if unfinished else None)
+        covered = {v.get("pack_id") for v in parts.values() if v.get("status") in ("written", "empty")}
+        absent = sorted(set(rows) - covered)
+        r.check(item, "every pack of the frozen pack table has a written or empty part", not absent,
+                {"packs": absent[:20], "count": len(absent)} if absent else None)
         settings = summary.get("settings", {})
         want = {"dataset_version": run.get("dataset_version"), "tokenizer_sha256": tok, "split": run.get("split"),
                 "validation_fraction": run.get("validation_fraction"), "validation_seed": run.get("validation_seed")}

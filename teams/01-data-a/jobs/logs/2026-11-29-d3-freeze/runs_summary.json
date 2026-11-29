@@ -1,5 +1,5 @@
 {
- "note": "Every run of the hardened gate (freeze_check.py at this PR's head), on main f7a893b1, 29 Nov 2026 IST. Two full reports are kept (job_freeze_report.json, proof/freeze_manifests.json); for the others, the pass/fail per item, the first failed checks and the report's sha256.",
+ "note": "Every run of the hardened gate (freeze_check.py at this PR's head, after TSAI's second pass), on main f7a893b1, 29 Nov 2026 IST. Two full reports are kept (job_freeze_report.json, proof/freeze_manifests.json); for the others, the pass/fail per item, the first failed checks and the report's sha256.",
  "runs": [
   {
    "run": "the corpus-v1-shaped job config (full report: job_freeze_report.json)",
@@ -343,7 +343,7 @@
    "command": "--run-config proof/run.json --manifests out/pipeline/d3-freeze-proof/shards",
    "passed": true,
    "freeze_sha256": "1b8128fff2c9e4a2d60ec80790cd429a7d59c0901925cbb0dd382f93869fefab",
-   "report_sha256": "1941c6f9b600af0453ba773e9d82218903db3c456b2e09694f9a5826424cb40b",
+   "report_sha256": "6aa2f1c60dbefd69af112dc58d36c98071f8f1e4e2525c984ef5f19285ca8ae6",
    "items": {
     "1_tokenizer_hash": {
      "passed": true,
@@ -372,7 +372,7 @@
     },
     "proof_manifests": {
      "passed": true,
-     "checks": 91,
+     "checks": 93,
      "failed": []
     }
    }
@@ -382,7 +382,7 @@
    "command": "--run-config proof/run.json --manifests <the second shard run's folder>",
    "passed": true,
    "freeze_sha256": "1b8128fff2c9e4a2d60ec80790cd429a7d59c0901925cbb0dd382f93869fefab",
-   "report_sha256": "cebda9dbe11936dc21d33d1985bcd0193ba7f1ec4d58913b4bb15c96d53dc819",
+   "report_sha256": "d20a63ea3d64a9a88f1daac84130f5d40710ad1c2c40d5dd8043f4369820db41",
    "items": {
     "1_tokenizer_hash": {
      "passed": true,
@@ -411,7 +411,7 @@
     },
     "proof_manifests": {
      "passed": true,
-     "checks": 91,
+     "checks": 93,
      "failed": []
     }
    }

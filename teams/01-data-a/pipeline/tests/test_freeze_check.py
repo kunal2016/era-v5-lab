@@ -194,12 +194,14 @@ def manifest(folder, **change):
     (folder / f"{m['shard_id']}.quality_report.json").write_text(json.dumps({"also": "skipped"}))
 
 
-def summary(folder, tok, shard_ids=("code-go-train-000000",), **settings):
+def summary(folder, tok, shard_ids=("code-go-train-000000",), extra_parts=None, **settings):
     folder.mkdir(parents=True, exist_ok=True)
     s = {"tokenizer_sha256": hashlib.sha256(tok.read_bytes()).hexdigest(), **RUN, **settings}
     parts = {f"train/code-go/part-{i:05d}.parquet": {"pack_id": "code-go", "status": "written",
                                                      "shards": [{"shard_id": sid}]} for i, sid in enumerate(shard_ids)}
     parts["train/code-go/part-99999.parquet"] = {"pack_id": "code-go", "status": "empty", "shards": []}
+    parts["heldout/code-go/part-00000.parquet"] = {"pack_id": "code-go", "status": "all_left_out", "shards": []}
+    parts.update(extra_parts or {})
     (folder / "shards_summary.json").write_text(json.dumps({"settings": s, "parts": parts}))
 
 
@@ -291,3 +293,27 @@ def test_out_must_be_inside_out(tmp_path):
     root, tok = repo(tmp_path)
     with pytest.raises(SystemExit, match="inside the repository's out/"):
         fc.main(["--run-config", str(root / "out" / "run.json"), "--root", str(root), "--out", str(tmp_path / "x.json")])
+
+
+@pytest.mark.parametrize("status", ["failed", "skipped", "truncated", None])
+def test_a_part_that_did_not_finish_fails(tmp_path, status):          # TSAI's second pass
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    manifest(shards, tokenizer_sha256=sha(tok))
+    summary(shards, tok, extra_parts={"train/code-go/part-00007.parquet": {"pack_id": "code-go", "status": status,
+                                                                          "shards": []}})
+    code, r = run(root, tok, "--manifests", str(shards))
+    bad = [c for c in r["items"]["proof_manifests"]["checks"] if not c["ok"]]
+    assert code == 1 and bad[0]["detail"]["parts"] == [{"part": "train/code-go/part-00007.parquet", "status": status}]
+
+
+def test_a_pack_without_a_written_or_empty_part_fails(tmp_path):
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    shards.mkdir(parents=True)
+    s = {"tokenizer_sha256": sha(tok), **RUN}
+    parts = {"heldout/code-go/part-00000.parquet": {"pack_id": "code-go", "status": "all_left_out", "shards": []}}
+    (shards / "shards_summary.json").write_text(json.dumps({"settings": s, "parts": parts}))
+    code, r = run(root, tok, "--manifests", str(shards))
+    bad = [c for c in r["items"]["proof_manifests"]["checks"] if not c["ok"]]
+    assert code == 1 and bad[0]["detail"]["packs"] == ["code-go"]

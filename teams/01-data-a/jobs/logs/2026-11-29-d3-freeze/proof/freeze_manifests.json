@@ -907,6 +907,14 @@
       "passed": true,
       "checks": [
         {
+          "check": "every part of the summary is written, empty, all_left_out",
+          "ok": true
+        },
+        {
+          "check": "every pack of the frozen pack table has a written or empty part",
+          "ok": true
+        },
+        {
           "check": "shards_summary.json settings = the frozen run",
           "ok": true
         },
