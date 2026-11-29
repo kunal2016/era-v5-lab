@@ -255,3 +255,15 @@ def test_hi_f2_wrong_answers_differ_from_the_answer_for_every_hundreds_digit():
             assert len(it["wrong"]) == 2 and it["accepted"][0] not in it["wrong"]
             if h == 0:
                 assert " सौ" not in it["prompt"]
+
+
+def test_hi_f4_answer_names_the_larger_devanagari_number():
+    """hi_f4_compare_choice: the accepted letter points at the larger of the two numbers shown in Devanagari digits."""
+    shipped = {t["id"]: t for t in g.load_templates(HERE / "templates" / "indic_templates.yaml")}
+    back = str.maketrans("०१२३४५६७८९", "0123456789")
+    for it in g.Template(shipped["hi_f4_compare_choice"]).generate(100, seed=4):
+        lines = it["prompt"].splitlines()
+        a = int(next(x for x in lines if x.startswith("क)"))[3:].translate(back))
+        b = int(next(x for x in lines if x.startswith("ख)"))[3:].translate(back))
+        assert a != b and a // 100 == b // 100
+        assert it["accepted"] == ["क" if a > b else "ख"] and it["wrong"] == ["ख" if a > b else "क"]

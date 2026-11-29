@@ -176,3 +176,27 @@
     words: w[L] + ' लाख' + ((' ' + w[T] + ' हज़ार') if T > 0 else '') + ((' ' + w[H] + ' सौ') if H > 0 else '') + ((' ' + w[U]) if U > 0 else '')
   answer: n
   wrong: [L * 10000 + T * 1000 + H * 100 + U, n - 100 if H > 0 else n - 1]   # lakh place shifted; hundreds dropped (last digit off by one when H = 0)
+
+- id: hi_f4_compare_choice           # F4: compare two numbers written in Devanagari digits
+  author: riyaagrahari
+  team2_reviewer: ""
+  eligibility: eval
+  language: hi
+  script: Deva
+  answer_type: choice
+  difficulty: easy
+  prompt: |
+    इनमें से कौन-सी संख्या बड़ी है?
+    क) {da}
+    ख) {db}
+    अपना उत्तर केवल सही विकल्प के अक्षर में दें और उसे इस प्रारूप में लिखें: <answer>अक्षर</answer>
+  params:
+    a: {int: [100, 999]}
+    b: {int: [100, 999]}
+  derive:
+    da: digits(a, 'Deva')
+    db: digits(b, 'Deva')
+  require: [a != b, a // 100 == b // 100]   # same hundreds digit, so the reader must compare the last two digits
+  choices: [क, ख]
+  answer: "'क' if a > b else 'ख'"
+  wrong: ["'ख' if a > b else 'क'"]
