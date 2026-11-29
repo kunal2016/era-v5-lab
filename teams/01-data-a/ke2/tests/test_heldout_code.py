@@ -62,3 +62,35 @@ def test_out_must_be_empty(tmp_path):
     finally:
         (out / "x").unlink()
         out.rmdir()
+
+
+def near_folder(tmp_path, parts, docs, matches):
+    import json
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    folder = tmp_path / "overlap"
+    folder.mkdir()
+    (folder / "overlap_summary.json").write_text(json.dumps({"inputs": {"parts": [{"sha256": s} for s in parts]}}))
+    pq.write_table(pa.table({"row": [d[0] for d in docs], "doc_id": [d[1] for d in docs], "split": [d[2] for d in docs]}),
+                   folder / "overlap_docs.parquet")
+    lines = ["row_a,row_b,rule,stage,pack_a,pack_b,word_jaccard,code_jaccard"] + matches
+    (folder / "overlap_matches.csv").write_text("\n".join(lines) + "\n")
+    return folder
+
+
+def test_near_train_keeps_only_heldout_train_pairs(tmp_path):
+    held, train = [{"path": "heldout/p", "sha256": "h"}], [{"path": "train/p", "sha256": "t"}]
+    docs = [(0, "T1", "train"), (1, "H1", "heldout"), (2, "T2", "train"), (3, "H2", "heldout")]
+    matches = ["0,1,H2,cross_split,code-python,code-python,0.91,0.88",   # held-out x train: kept
+               "0,2,H1,within_pack,code-python,code-python,1.0,",          # train x train: ignored
+               "3,1,H2,within_pack,code-python,code-python,0.9,"]          # held-out x held-out: ignored
+    pairs, sha = hc.near_train(near_folder(tmp_path, ["h", "t"], docs, matches), held, train)
+    assert pairs == {"H1": [{"train_doc_id": "T1", "rule": "H2", "word_jaccard": 0.91, "code_jaccard": 0.88}]}
+    assert len(sha) == 64
+
+
+def test_near_train_refuses_a_run_that_missed_a_part(tmp_path):
+    held, train = [{"path": "heldout/p", "sha256": "h"}], [{"path": "train/p", "sha256": "t"}]
+    folder = near_folder(tmp_path, ["h"], [(0, "H1", "heldout")], [])
+    with pytest.raises(SystemExit, match="did not read"):
+        hc.near_train(folder, held, train)

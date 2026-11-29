@@ -3,18 +3,24 @@
   "split": "heldout",
   "steps": [
     "exact match with the pack's train text",
+    "near copy of train (minhash_overlap.py, v1 rules)",
     "pinned cleaner",
     "F2 (fingerprints v2)"
   ],
+  "near_copy_check": {
+    "run": true,
+    "config": "teams/01-data-a/ke2/r3_near_dup.json",
+    "overlap_summary_sha256": "e8c0a7bab07b7838c9cdeaef81adaf67607254196b2e94fad7b41b887f6bfe03"
+  },
   "cleaner": {
     "path": "teams/01-data-a/spec_v1_1/clean.py",
-    "sha256": "d275556ee87a259b05ac5e474ed40b569c2e821aaaffa99d5d07035e40948989",
+    "sha256": "b9e78f73ec5b4a892d978e7bfc1759fa05e9386054a626e5645e6dce49b58d10",
     "crlf_to_lf": true
   },
   "run_f2_py_sha256": "1651b3725357b2a2b684fda6a047cc5697c1331d1b43bb242712f422403af040",
   "set_sha256": "2826a3b883210c653979103c09ce1c79e40fc4f7034b54027f2836482370d22a",
-  "approved_inputs_sha256": "c5e94179113ceb0bd68d131e59c994e27a1426549b379b6acbce87263f340cf6",
-  "manifest_sha256": "e3aa0fff675903187a59233b7b7b742a79e104ec2ebef3be71df45ac9873bf1c",
+  "approved_inputs_sha256": "1e23375b6b84ac84ffff05bf017e735ea7877b4761d301ad131c75e46385adfb",
+  "manifest_sha256": "7fd647c8d4662d17e2310efbcc20981d70656fdad2fabb7663c266a2153a1b7e",
   "languages": {
     "code__python": {
       "pack_id": "code-python",
@@ -22,17 +28,19 @@
       "lane": "code",
       "rows": 718,
       "in_train_exact": 0,
+      "near_train": 0,
       "clean_dropped": 17,
       "clean_fixed": 413,
       "f2_dropped": 1,
       "f2_dropped_docs": [
         {
           "doc_id": "b88664fbf8320e11",
-          "items": [
+          "item_ids": [
             "swe_bench_live:test:streamlink__streamlink-6111"
           ]
         }
       ],
+      "near_train_docs": [],
       "docs": 700,
       "text_bytes": 3275667,
       "identifiers": {
@@ -51,29 +59,31 @@
       "lane": "code",
       "rows": 1234,
       "in_train_exact": 0,
+      "near_train": 0,
       "clean_dropped": 89,
       "clean_fixed": 638,
       "f2_dropped": 3,
       "f2_dropped_docs": [
         {
           "doc_id": "8fb81cb4e3f1854f",
-          "items": [
+          "item_ids": [
             "heldout_g5_v1:heldout:vault-js-test-000008"
           ]
         },
         {
           "doc_id": "5254812944b353c5",
-          "items": [
+          "item_ids": [
             "heldout_g5_v1:heldout:vault-js-test-000025"
           ]
         },
         {
           "doc_id": "9d9ac3802fe2e4a3",
-          "items": [
+          "item_ids": [
             "swe_bench_live:test:streamlink__streamlink-6111"
           ]
         }
       ],
+      "near_train_docs": [],
       "docs": 1142,
       "text_bytes": 3253724,
       "identifiers": {
@@ -92,17 +102,19 @@
       "lane": "code",
       "rows": 613,
       "in_train_exact": 0,
+      "near_train": 0,
       "clean_dropped": 6,
       "clean_fixed": 430,
       "f2_dropped": 1,
       "f2_dropped_docs": [
         {
           "doc_id": "6848101215128323",
-          "items": [
+          "item_ids": [
             "swe_bench_live:test:kozea__weasyprint-2326"
           ]
         }
       ],
+      "near_train_docs": [],
       "docs": 606,
       "text_bytes": 3627998,
       "identifiers": {
@@ -201,7 +213,7 @@
       "sha256": "0a4ff1232dcf7f4af2f79476294063714a029054b553690bb8e84da3d88608f2"
     }
   ],
-  "seconds": 38.7,
+  "seconds": 27.6,
   "versions": {
     "python": "3.10.12",
     "pyarrow": "25.0.1",
