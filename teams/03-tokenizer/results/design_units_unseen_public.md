@@ -10,6 +10,8 @@ Made by `harness/design_units_unseen.py`; numbers in `design_units_unseen_public
 
 ## Headline
 
+*Table: public stand-in, not sample v0.*
+
 | Unit list | Ids | Trained on | Ids never produced on training text | Held-out tokens that are unseen units | Held-out words unseen | Tokens/word seen → unseen | Byte pieces seen → unseen | Mean bytes/token (check) |
 |---|---:|---|---:|---:|---:|---|---|---:|
 | p1536 (frozen) | 131,072 | 1GB | 10.3% | 0.003% | 14.8% | 1.86 → 4.49 | 0.4% → 0.7% | 7.847 |
@@ -22,6 +24,8 @@ Check column: mean bytes/token on the held-out text.
 
 ## Held-out tokens that are unseen units, by domain
 
+*Table: public stand-in, not sample v0.*
+
 | Unit list | en-web | hi-mr | bn-or-gu | ta-ml | te-kn | sanskrit |
 |---|---:|---:|---:|---:|---:|---:|
 | p1536 (frozen) | 0.009% | 0.001% | 0.000% | 0.000% | 0.001% | 0.001% |
@@ -31,6 +35,8 @@ Check column: mean bytes/token on the held-out text.
 | SuperBPE 100MB t180k→200k | 0.023% | 0.009% | 0.014% | 0.012% | 0.021% | 0.014% |
 
 ## Held-out words never seen in training, by domain (share of word occurrences)
+
+*Table: public stand-in, not sample v0.*
 
 | Unit list | en-web | hi-mr | bn-or-gu | ta-ml | te-kn | sanskrit |
 |---|---:|---:|---:|---:|---:|---:|
@@ -42,6 +48,8 @@ Check column: mean bytes/token on the held-out text.
 
 ## What happens to unseen words: tokens per word, seen / unseen
 
+*Table: public stand-in, not sample v0.*
+
 | Unit list | en-web | hi-mr | bn-or-gu | ta-ml | te-kn | sanskrit |
 |---|---:|---:|---:|---:|---:|---:|
 | p1536 (frozen) | 1.23 / 3.73 | 1.55 / 3.83 | 1.75 / 4.08 | 2.07 / 4.22 | 2.03 / 4.21 | 2.54 / 6.88 |
@@ -51,6 +59,8 @@ Check column: mean bytes/token on the held-out text.
 | SuperBPE 100MB t180k→200k | 1.15 / 3.24 | 1.17 / 2.79 | 1.24 / 3.00 | 1.48 / 3.18 | 1.43 / 3.24 | 1.43 / 4.11 |
 
 ## What happens to unseen words: byte-piece share of their tokens, seen / unseen
+
+*Table: public stand-in, not sample v0.*
 
 | Unit list | en-web | hi-mr | bn-or-gu | ta-ml | te-kn | sanskrit |
 |---|---:|---:|---:|---:|---:|---:|
@@ -69,6 +79,8 @@ Check column: mean bytes/token on the held-out text.
 - **SuperBPE 100MB t180k→200k:** ` stim` (9), ` ഇറക്കുമ` (5), `dard` (4), `ినియోగ` (4), ` perenn` (3), ` ହାଇକ` (3), ` ಇದ್ದಕ್ಕಿದ್ದ` (2), `igler` (2), `asg` (2), ` Duch` (2)
 
 ## Files
+
+*Table: public stand-in, not sample v0.*
 
 | Unit list | tokenizer.json sha256 |
 |---|---|
