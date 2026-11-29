@@ -2,8 +2,9 @@
 
 **Brief item (Team 5, Tasks):** "Confirm the packed-row format with document mask (your packing plan) and how a trainer reads it. Match Team 6's loader." Evidence: a PR with the packed format and the config.
 **Owner:** Deepjyoti Saha (Team 5). **PR:** #890. **Hand-off:** Team 6 builds its mixture-aware loader to this format.
+**Status (29 Nov):** ready for review. Team 6's loader matches the format (PASS, 0 differences); merged with main (345ac21a).
 
-**In one paragraph.** Today about two thirds of every training row is padding. This PR fills rows with several whole documents, keeps each document blind to the others with a document mask, and restarts positions per document. On all 41 sample-v0 shards, rows go from 35.2% to 99.5% real tokens at 2,048. On a T4, packed rows with SDPA train on 2.24 times the real tokens per second of today's rows, and SDPA keeps its speed-up over eager with the mask. Each document starts with BOS and ends with EOS as its last target, as agreed with Team 6, and the contract with Team 6's loader is per piece: `piece_check.py` builds the pieces from a shard alone and checks any loader against them (Team 5's reader matches on 300 random documents of a real shard). It is behind `run.pack` (off by default), with 24 tests. Left: Team 6 runs `piece_check.py` on their pieces.
+**In one paragraph.** Today about two thirds of every training row is padding. This PR fills rows with several whole documents, keeps each document blind to the others with a document mask, and restarts positions per document. On all 41 sample-v0 shards, rows go from 35.2% to 99.5% real tokens at 2,048. On a T4, packed rows with SDPA train on 2.24 times the real tokens per second of today's rows, and SDPA keeps its speed-up over eager with the mask. Each document starts with BOS and ends with EOS as its last target, as agreed with Team 6, and the contract with Team 6's loader is per piece: `piece_check.py` builds the pieces from a shard alone and checks any loader against them (Team 5's reader matches on 300 random documents of a real shard). It is behind `run.pack` (off by default), with 24 tests. Team 6 ran `piece_check.py` on their loader on 29 Nov: every piece matches. Left: using Team 6's loader as the trainer's batch source, in a separate PR.
 
 Contents: 1. The problem · 2. The solution · 3. Approach and experiments · 4. TSAI's review and what changed · 5. Results · 6. Tests · 7. What is left · 8. Limits
 
@@ -39,7 +40,7 @@ One packed row of length `L` carries five arrays, one value per position:
 | `pos_ids` | int32 | Position inside its window, starting at 0 for each window. |
 
 - **Windows are cut as today, with one token more per document.** Windows of at most `L` targets; the first input of a window is BOS (first window of a document) or the token before it (later windows). Packing never cuts a window.
-- **Start and end of a document (agreed with Team 6, 28 Nov).** The shards store every document ending with EOS (130822) and no BOS. In packed training rows, BOS (130725) is the first input of each document, as today, and **EOS is its last target**, with byte length 0 (it stands for no text), as Team 6's loader does. So the model learns where a document ends, and bits per byte is unchanged (EOS adds no bytes). A document of exactly `L` tokens has its EOS as a one-token second window. Only packed training rows change: unpacked training and held-out data are as today.
+- **Start and end of a document (agreed with Team 6, 28 Nov; accepted by TSAI, 29 Nov).** The shards store every document ending with EOS (130822) and no BOS. In packed training rows, BOS (130725) is the first input of each document, as today, and **EOS is its last target**, with byte length 0 (it stands for no text), as Team 6's loader does. So the model learns where a document ends, and bits per byte is unchanged (EOS adds no bytes). A document of exactly `L` tokens has its EOS as a one-token second window. Only packed training rows change: unpacked training and held-out data are as today.
 - **Document mask.** A token may attend to an earlier token only if both have the same `doc_ids` (causal and same window). Padding (id 0) attends only to earlier padding and itself, so no row of scores is all masked (that would give NaN in the softmax); its targets are `-100`, so it adds nothing to the loss.
 - **Positions restart at 0 for every window**, including later windows of a long document, as today. Settled with TSAI (section 4).
 - **Filling a row: best fit from a pool.** The loader keeps the next 16 windows of the shuffled order in a pool. Each row repeatedly takes the largest pooled window that still fits (the earliest on a tie) and refills the pool, until nothing fits; the rest is padding. The pool size is a setting, `run.pack_pool` (default 16); a pool of 1 is strict order.
@@ -115,6 +116,8 @@ TSAI (Rohan) reviewed the first version on 28 Nov: "I approve the format as prop
 
 Also added after the review: `run.pack_pool` with a sweep (question 3), and the fill on all 41 shards.
 
+**Second review (TSAI, 29 Nov).** TSAI accepted the rule for the start and end of a document in packed rows (BOS as the first input, EOS as the last target with byte length 0) and asked to keep it in the format note and the tests: section 2 and tests m to o.
+
 ## 5. Results
 
 **Fill on all 41 sample-v0 shards** (the `.idx.npy` files only; 1,200,725 documents, 1,008,187,260 content tokens, 1,009,387,985 in packed rows with each document's EOS; window order shuffled with seed 1234; "today" without EOS, as today's trainer):
@@ -163,6 +166,16 @@ python teams/05-architecture/lab5/packed_rows/measure_attention.py --index en-fi
 - **Gradient coverage:** no parameter has a missing or all-zero gradient on any arm; eager and SDPA match.
 
 A laptop CPU run (fp32, one row per step, 3 timed steps; `--batch 1 --steps 4 --warmup 1 --dtype fp32`) shows the same direction for packing (eager packed 224 real tokens/s against 126 for one window per row) but not for SDPA (200, slower than eager); a CPU says nothing about GPU kernels.
+
+**Team 6's loader against the format** (Vaibhav Lohar, 29 Nov, [comment on #890](https://github.com/theschoolofai/era-v5-lab/pull/890#issuecomment-7252258639)). `piece_check.py --check` on pieces from Team 6's `dataio.mixture` (at b3bfeb4d, #991):
+
+| Shard | Window | Result |
+|---|---:|---|
+| `en-fineweb-edu-train-000000` | 2,048 | PASS: 114 documents, 6 of them split into several pieces |
+| `en-fineweb-edu-train-000000` | 4,096 | PASS: 192 documents |
+| Hindi, Tamil, code, science and maths shards | | PASS: all match |
+
+All four fields and the BOS and EOS rules are the same in both loaders. Team 6's rows are in a different order (8% native Indic in every batch, and a piece that has waited too long starts a new row), as the per-piece contract allows.
 
 ## 6. Tests
 
