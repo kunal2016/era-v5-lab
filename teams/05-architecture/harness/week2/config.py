@@ -487,6 +487,11 @@ def validate(c):
             errors.append("run.pack_pool must be a whole number of at least 1")
         if r.get("tst"):
             errors.append("run.pack with run.tst is not tested; turn one off")
+    if o.get("name") == "muon":
+        if o.get("router_on_muon", True) is not True:
+            errors.append("Muon requires router_on_muon=true: every 2D matrix uses Muon")
+        if o.get("head_sgd", False):
+            errors.append("Muon does not support head_sgd: every 2D matrix uses Muon")
     tst = r.get("tst")
     if tst is not None and type(tst) is not bool:
         errors.append("run.tst must be true or false")
