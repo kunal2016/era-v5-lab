@@ -94,12 +94,21 @@ regular expressions are C built-ins called from it once per run or word.
 | Setup | Rate | 100 B tokens | 1 T tokens |
 |---|---:|---:|---:|
 | one Linux box like the pod, 30 workers, every worker busy to the end (30 × 105k; best case, not measured) | about 3.1 M tokens/s | about 9 h | about 3.7 days |
+| the same box, parts split so that none holds more than a quarter of one worker's share (expected case; below) | about 2.5 M tokens/s or more | about 11 h at most | about 4.6 days at most |
 | the same box with parts as in the rehearsal (train pool, measured) | about 1.65 M tokens/s | about 17 h | about 7.0 days |
 | Sourav's Mac, 8 workers | 1.38 M tokens/s (measured) | about 20 h | about 8.4 days |
 | N boxes like the pod, parts spread over them | N × 3.1 M tokens/s | 9 h ÷ N | 3.7 days ÷ N |
 
 The first and last rows are best cases: they assume each worker keeps the pod's measured 105k tokens/s while every
-worker is busy, which was not the case in the measured run (the Mac's workers slowed 3 to 4.5 times under load). The corpus-v1 token count (Team 1's task once TSAI's production run returns) gives the real size.
+worker is busy, which was not the case in the measured run (the Mac's workers slowed 3 to 4.5 times under load).
+The expected case keeps the plan's split by part (below): each worker takes the next part as soon as it is free
+(f2_pool.py, largest file first), so the stage's wall is at most the work per worker plus the largest part (list
+scheduling, in any order); with no part over a quarter of a worker's share, that is at most 1.25 times the
+busy-to-the-end time, so about 11 h per 100 B tokens. At 100 B tokens and 30 workers a quarter of a worker's share is
+about 0.83 B tokens; the sample's largest pack has 103 M train tokens in all its parts together (`code-go`, D8's
+lengths in `jobs/logs/2026-11-28-d8-doc-lengths/`), so parts of the sample's size are far under it. It keeps the pod's
+105k tokens/s per worker, which was measured with 30 workers running together; on the Mac, with 86 parts for 8
+workers, the wall was 1.01 times the work per worker (917 s against 907 s). The corpus-v1 token count (Team 1's task once TSAI's production run returns) gives the real size.
 Teams have not seen corpus-v1, so this note does not guess it.
 
 **Compute.** 100 B tokens at about 105k tokens/s per worker is about 265 worker-hours (vCPU-hours on a box like the
@@ -113,7 +122,7 @@ much the 30 workers really shared is not measured (reference counting in CPython
 fit: fewer workers, since each worker is independent.
 
 **Parts.** The stage ends when its largest part ends, so with N workers there should be many more parts than N and
-no part should hold more than about 1/N of the work. In the rehearsal the train pool had 48 parts for 30 workers and
+no part should hold more than a quarter of one worker's share (1/(4N) of the work), the expected case above. In the rehearsal the train pool had 48 parts for 30 workers and
 four parts of over 600 s each, in a 688 s pool. f2_pool.py already sends the largest parts first, which helps only
 when there are enough parts and none is much larger than the work per worker.
 
@@ -132,6 +141,8 @@ python -I teams/01-data-a/pipeline/f2_pool.py --inputs <deduped>/<split> --out <
   both).
 
 ## 4. F2 in the same pass as tokenizing (C4 in D2)
+
+C4 is proposed for after corpus-v1; corpus-v1's F2 runs as its own stage, as planned above.
 
 D2 (`passes_design_v1.md`, #898) lists **C4: the shard writer checks each batch against G9's fingerprint set before
 it tokenizes, so no final parts are written** ("Proposal; for F2's owners"). From §2:
@@ -162,7 +173,23 @@ it tokenizes, so no final parts are written** ("Proposal; for F2's owners"). Fro
 - C4's saving, measured: under 1% of F2's time plus one copy of the text (§4).
 - The largest-part effect (§1), which applies to every per-part stage of the pipeline.
 
-## 7. Not measured
+## 7. Which log backs which number, and what is not measured
+
+Logs in `jobs/logs/2026-11-28-b7-f2-rates-mac/`:
+- `time_8workers.txt` (the 8-worker run's full `/usr/bin/time -l`): §1's 917 s wall, 4,441 CPU-seconds (user + sys),
+  1.07 GB largest process and 9.5 M involuntary context switches.
+- `resources_8workers.csv` (all F2 processes' RSS every 15 s): §1's and §3's 6,591 MiB peak.
+- `f2_part_seconds_8workers.csv`: §1's per-part seconds in the 8-worker run (en-dclm 473 s, code-java 426 s,
+  math-finemath 353 s) and the 7,259 worker-seconds.
+- `f2_rates_8workers.txt`: §1's tokens per second per lane and per worker.
+- `f2_summary_8workers.json` and `f2_pool_8workers_stdout_tail.txt`: the run's set and run_f2.py sha256, rows and
+  drops.
+- `single_*.f2.json`: §1's one-worker seconds of the check (149.9, 94.5 and 88.4 s) and drops (34, 14 and 260).
+- `single_worker_time_rss.txt` and `single_worker_time_l.txt` (full `/usr/bin/time -l`): the same runs' wall with
+  start-up (153, 97 and 91 s), peak RSS (1.37 to 1.40 GB) and 68k to 92k involuntary context switches.
+- `breakdown_3parts.txt`: §2's read, check and write times.
+
+Not measured:
 
 - Linux rates at more than 30 workers, and on boxes other than the rehearsal pod.
 - The corpus-v1 size (Team 1's token count, once TSAI's production run returns).
