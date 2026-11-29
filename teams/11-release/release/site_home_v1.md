@@ -19,8 +19,6 @@ teams, and each team owns one part of the work. The work is in a public reposito
 
 Details of the model will be published with the release.
 
-The exact size of the model is still open. Architecture proposes it, and TSAI decides it.
-
 ## How the lab built it
 
 The lab cleans public text and builds a tokenizer that splits the text into pieces. Then it trains the model on that
@@ -60,17 +58,13 @@ This record is public, like the rest of the pull request. Put only public facts 
 | Name of the model | [text: waiting for TSAI] |
 | Release date | [text: waiting for TSAI] |
 | The lab, its teams and its public repository (first paragraph) | `model_card/model_card_v0.md` (Overview); `launch/launch_announcement_v0.md` |
-| A mixture-of-experts model; what a token is; experts, few used for each token | `model_card/model_card_v0.md` (Overview) |
-| The exact size is open; Architecture proposes it, TSAI decides it | `model_card/model_card_v0.md` (Overview) |
+| Details of the model will be published with the release | [TSAI review on #993](https://github.com/theschoolofai/era-v5-lab/pull/993#pullrequestreview-6102828367) |
 | How the lab built it | `launch/launch_announcement_v0.md` (What the lab does) |
 | The pages of the site, what each shows, and when each is ready | `release/publish_plan.md` (The site) |
 | Downloads on Hugging Face, and the Ollama entry | `release/publish_plan.md` (The site; Hugging Face uploads; The laptop run) |
 | The public lab repository | `launch/launch_announcement_v0.md` (Follow the work) |
 | The team names | `launch/launch_announcement_v0.md` (The teams) |
 | TSAI decides the licence and what is released | `release/publish_plan.md` (Hugging Face uploads; first paragraph) |
-
-The page leaves out the number of experts in the Overview. TSAI approves the page with the Overview, so the page waits
-for that approval before it adds any number.
 
 ### Checklist
 
