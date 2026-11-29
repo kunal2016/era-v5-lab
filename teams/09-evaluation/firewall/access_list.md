@@ -1,6 +1,6 @@
 # Eval access list
 
-Who may read the eval folder, as defined in [eval_firewall.md](eval_firewall.md), section 2. Last updated Thu 26 Nov 2026.
+Who may read the eval folder, as defined in [eval_firewall.md](eval_firewall.md), section 2. Last updated Mon 30 Nov 2026.
 
 This list is a record, not a lock. It sets no permission. On the lab compute, TSAI places eval files only for an
 approved Team 9 job (`eval_firewall.md`, section 3, rule 4). Everyone listed follows the handling rules in section 4 of
@@ -73,6 +73,7 @@ TSAI accepted the first three on 4 Nov and the Codeforces read on 21 Nov. They a
 | Team 12 rotator: `sourav-dhar`, also Team 1 (Data A) | Wide-pass items (MMLU, ARC-C, Belebele, MILU), for the Q6_K and Q5_K_M runs the Team 12 lead assigned on 26 Nov | `teams/12-quantization/eval_wide/`, #830; runs in #840, #843, #844 | Same as the row above. Accepted by the Team 9 lead on 26 Nov. Kaggle only, never on the machine that holds corpus data; no item text in any Data A work (section 4, rule 5) |
 | Whoever runs Team 3's scripts | FLORES-200, HumanEval, MBPP; also GSM8K's train split, which the fingerprints do not cover | `teams/03-tokenizer/harness/run_harness.py`, `teams/03-tokenizer/train/fetch_heldout.py` | Allowed as measuring reads (`eval_firewall.md`, section 7, point 3) |
 | Team 10's OCR-2 pack job, run by TSAI | `open-r1/codeforces` @ `fbe3f6e9`, test split only, to build the protected-family index; matching training problems are removed. No scoring | `teams/10-post-training/jobs/2026-11-17-ocr2-pack-v1-p1536.md` (#565); the older C3 record `2026-11-16-ocr2-pack-v1-c3.md` (#524) | Decontamination read, accepted by TSAI on 21 Nov (G9) |
+| Team 1 (Data A), H3 owner: `aneeshads` | FLORES-200 (FLORES+ devtest, revision `e707e62e`, the files and sha256 of `fingerprints/v1/flores200/MANIFEST.json`), in en, hi, sa and or, as known translations to test H3: the harm check's planted cases and E5d's FLORES+ test sheets. On own machine, from 23 Nov | `teams/01-data-a/dedup/README_h3.md` ("E5d reader sheets", "Harm check with planted cases"), `run_h3_harm.sh` and `h3_e5d_flores.py` (#816); #1027 | Added on 30 Nov, after the use (section 6, rule 1); for the Team 9 lead to review. The machine also holds the Data A corpus samples. FLORES+ text went only into test packs and sheets under the gitignored `out/`, never into a training corpus, a shard, the repo or a PR; committed outputs hold IDs and counts only. No person read the test sheets; one viewer test showed two of them to an AI coding assistant. The files and caches are deleted, and the end date added here, when E5d's work is done |
 
 ## 5. Everyone else
 
