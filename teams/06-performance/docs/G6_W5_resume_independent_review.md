@@ -44,7 +44,7 @@ python -m json.tool /tmp/g6-review-proofs/proofs.json
 ## Run identification and evidence rules
 
 - **Loader commit tested:** PASS (target: `adb14dc784f8de05f7181963b434072807d22b1d`).
-- **Python and dependency versions:** NOT RUN.
+- **Python and dependency versions:** Recorded in `~/Downloads/g6-w5-review-results/environment.txt`.
 - **Pytest log and SHA-256:** PASS, 36 passed in 11.51s; SHA-256 `919d150b28d36e1cf638cece4ef91e5946496e4d410ac0d4a201d8fd60c5d6c2`.
 - **Proof JSON and SHA-256:** PASS, SHA-256 `e889fe6f931ddef7d5d043d85ac6169b1b282b20a6167d213cc9391897fe37de`.
 - **Source-review result:** The interface mismatch and missing 2-to-1 case were confirmed by reading the pinned sources; this is **not** a runtime PASS.
@@ -52,4 +52,6 @@ python -m json.tool /tmp/g6-review-proofs/proofs.json
 
 ## Review decision
 
-**Not yet merge-ready as independent runtime evidence.** The pinned source findings stand, but the two requested commands still need actual execution and recorded results. Team 7's real Checkpointer tests are separate from the synthetic loader proof. Do not claim measured restore timing or performance from this note.
+**Independent loader verification completed:** Pytest passed (36 tests), and the loader contract, same-world resume, 4-to-2 resume, and 2-to-4 resume proofs passed at the pinned commit.
+
+The real Team 7 Checkpointer recovery and post-#919 Muon restore verification remain **NOT RUN**. These results do not establish real SIGKILL recovery or cross-machine restore correctness.
