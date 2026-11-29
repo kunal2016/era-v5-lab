@@ -559,6 +559,8 @@ It also fails when a document in a shard is not a kept ledger document at that p
 
 With `stages.leak`, the run ends with `shards/leak_check.py` on its own shards (`split: "all"`): no validation document may be in a train shard, compared by `doc_id`, by its tokens (without EOS), and by dedup's H1 key of its decoded text. Dedup's rule 0 already removes every train copy of a held-out document; this checks the result on the shards alone, independently of the stages that produced them (near duplicates, H2 and H3, stay dedup's). A leak stops the run after `leak/leaks.csv` (the leaking pairs, IDs only) and `leak/leak_summary.json` are written; the stage also checks that it read every shard `shards_summary.json` lists as written. The same script runs by hand on any two shard sets, e.g. shards of two runs (`shards/leak_check_design.md`).
 
+Run time: with `"workers": 16` (the value for the job host; under 0.5 GB per worker), about 1 minute per billion tokens, and at least about 40 s (`shards/leak_check_design.md`, "How it runs").
+
 ### Expected inventory
 
 <p align="center"><img src="assets/inventory.svg" width="100%" alt="The inventory gate: expected_inventory.json, written before the run from the approved input manifest, feeds check point 1 on entry to the shard stage (6 checks: the input manifest the clean job read, ledger mode B, exactly the listed parts, the listed packs and no other with kept documents, each part's raw sha256 and raw rows) and check point 2 after reconcile (those six plus the shard summary: exactly the listed parts, each in a listed status and of its listed pack). A difference stops the run and is written to inventory_check.json"></p>

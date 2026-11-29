@@ -76,9 +76,30 @@ removed.
 
 Shards are read in sorted order and results gathered in that order, so the outputs do not depend on `--workers`.
 
-Cost on the smoke shards (one core, RAYON_NUM_THREADS=1): decode 0.17 s and H1 key 0.43 s per million tokens, reading
-the `.bin` almost nothing: about 10 core-minutes per billion tokens, so a few minutes with 16 workers. Memory: one shard
-(2^26 tokens, 256 MiB) and one batch of decoded text per worker, plus the validation map.
+**Run time.** One core keys about 1.7 million tokens a second (decode 0.17 s and H1 key 0.43 s per million tokens,
+reading the `.bin` almost nothing; RAYON_NUM_THREADS=1). On full-size shards (17 sample-v0 train shards, 362 M tokens,
+the largest 66.9 M, against 38 validation shards; evidence README), on a laptop with 8 cores and 16 threads (AMD Ryzen
+7 6800H):
+
+| Workers | 1 | 2 | 4 | 16 |
+|---|---:|---:|---:|---:|
+| Wall time | 218 s | 121 s | 77 s | 49 to 51 s |
+| CPU time | 218 s | 232 s | 269 s | 438 s |
+
+So the wall time is about the work divided by the workers, and never less than the largest shard (about 40 s for a full
+2^26-token shard), since a shard is one worker's job. Workers slow each other: at 16 on this laptop every token took
+twice the CPU time it took alone, so 16 workers keyed about 13 M tokens a second, not 16 × 1.7 M.
+
+**Expected for corpus-v1, with `"workers": 16`** (the value for the job host, 32 vCPU, 64 GiB; nothing else runs after
+reconcile, and 16 × 0.5 GB is well within its memory): **about 1 minute per billion tokens**, between 40 s (workers that
+do not slow each other) and 75 s (the slowdown measured here), and at least about 40 s. The 38-pack rehearsal of the
+full sample v0 wrote 1.13 billion train tokens, and its held-out parts are about 1% of its bytes: about 1 minute for a
+corpus of that size. Corpus-v1's full raw Parquets are larger by a factor not known before `build_inventory.py` counts
+them; the time scales with tokens (for example 1 to 2 hours for 100 billion). A job host core, and how its workers share
+the cores, may differ from the laptop's; the stage's time in the run's record gives the real figure.
+
+Memory: under 0.5 GB per worker (one shard, at most 2^26 tokens, 256 MiB, and one batch of decoded text), plus the
+validation map in the parent (about 100 bytes a validation doc).
 
 ## Output (IDs, counts and hashes only, never text)
 
