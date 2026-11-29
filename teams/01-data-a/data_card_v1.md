@@ -2,11 +2,15 @@
 
 **Status:** draft; production measurements and contributor review pending.
 
-**Owner:** Vijay Patil (`patilvijay23`), Team 1 / Data A.
+**Owner:** Team 01 / Data A — @patilvijay23.
 
-**Evidence cutoff:** 28 November 2026, Eastern.
+**Evidence cutoff:** 29 November 2026, 09:49 IST (UTC+05:30).
 
 **Repository baseline:** `46ef97fb74b4b82cc9841e0a5e204958d078ff97` (#948 merged).
+
+The merged-policy updates below also incorporate #952 (`3a11aa4b`) and #973
+(`00172bb9`), both merged on 29 November 2026 at 08:42 IST. These merges do not
+establish which revision TSAI has staged or executed.
 
 This card describes Data A's corpus-v1 preparation for foundation-model pretraining.
 It records the supported methods and remaining evidence needed for the data go/no-go.
@@ -67,13 +71,14 @@ asserted here.
 selected-pack licence/source table, and confirmation that the executed selection
 and source restrictions match the policy revision recorded in its manifest.
 The [pack-licence follow-up #966](https://github.com/theschoolofai/era-v5-lab/pull/966)
-is open at this cutoff; its proposed changes must not be treated as executed
+merged on 29 November 2026 at 08:45 IST; its changes must not be treated as executed
 production metadata.
 
 ## Processing and split policy
 
 The [job request](jobs/2026-11-19-first-training.md) and
-[pipeline runner](pipeline/README.md) define:
+[pipeline runner](pipeline/README.md), as amended by the
+[merged job policy](https://github.com/theschoolofai/era-v5-lab/blob/00172bb92912af107ba1200ab7d8b1c780d7b2ed/teams/01-data-a/jobs/2026-11-19-first-training.md#current-validation-policy-tsai-ruling-on-952-28-nov-2026), define:
 
 `clean → overlap → H3 → dedup → apply → F2 → survivor loss → raw ledger → shards → reconcile`.
 
@@ -82,18 +87,19 @@ held-out documents and removes their qualifying train copies; F2 may drop
 held-out hits, which must be accounted for separately. Retaining a held-out copy
 during dedup does not imply that every raw held-out document reaches validation.
 
-| Policy | Merged baseline | Amendment awaiting merge/execution |
+| Policy | Merged contract at cutoff | Execution evidence still needed |
 |---|---|---|
-| Cleaner | `pipeline/clean.json` pins the approved cleaner; existing job bundles must be checked | [#973](https://github.com/theschoolofai/era-v5-lab/pull/973) updates job pin/handoff checks and regeneration instructions |
-| Sharding | Train shards; heldout status `not_sharded` in the committed job contract | [#952](https://github.com/theschoolofai/era-v5-lab/pull/952) supplies validation sharding; #973 requests `split: all`, `validation_fraction: 1.0`, recorded seed |
-| Inventory | Frozen raw file set and explicit train outcomes | #973 requires explicit `written`, `empty` or `all_left_out` outcomes for both splits |
+| Cleaner | `pipeline/clean.json` pins the approved cleaner; [#973](https://github.com/theschoolofai/era-v5-lab/pull/973) adds job pin/handoff checks and regeneration instructions | Verify checkout, config pins and adopted clean-output hash |
+| Sharding | [#952](https://github.com/theschoolofai/era-v5-lab/pull/952) supplies validation sharding; #973 requests `split: all`, `validation_fraction: 1.0`, `validation_seed: 20261101` | Actual generated configs and train/validation manifests |
+| Inventory | Frozen raw file set; #973 requires explicit `written`, `empty` or `all_left_out` outcomes for both splits and rejects heldout `not_sharded` | Regenerated manifest/inventory hashes and reconciled outcomes |
 
-The amendment's intended contract is train and validation shards from the same
-final data state, with G9 selecting its evaluation slice later. Merge #952,
-then rebase/revalidate #973 and obtain final review before executing that amended
-request. Record TSAI's actual staged/running revision; regenerate bundles rather
-than relabel old inventories or provenance. B4's independent leakage verification
-and D4's mixture work remain separate deliverables.
+The merged contract requires train and validation shards from the same final
+data state, with all eligible held-out documents included and G9 selecting its
+evaluation slice later. Before execution, revalidate the combined merged checkout
+and record TSAI's actual staged/running revision. Regenerate bundles in fresh
+output folders; do not relabel old inventories or provenance. Include both splits
+in the job's runtime/storage budget. B4's independent leakage verification and
+D4's mixture work remain separate deliverables.
 
 **Pending — VP/SS:** identify which approved job revision actually produced the
 release, its effective split policy and validation manifests; provide the
@@ -132,7 +138,8 @@ rows.
 The [dedup design](dedup/dedup_design_v1.md),
 [MinHash configuration](dedup/minhash_overlap.json) and
 [survivor policy](dedup/source_priority_v1.md) describe H1 exact matching and H2
-near-copy filtering within and across packs. Corpus preparation selects MinHash;
+near-copy filtering within and across packs. Corpus preparation selects MinHash
+following [TSAI's decision of 23 November 2026](dedup/README_minhash_overlap.md);
 the optional exact-hash stage in [#898](https://github.com/theschoolofai/era-v5-lab/pull/898)
 does not replace near-copy detection in the production path.
 
@@ -179,10 +186,11 @@ token IDs and one appended EOS per document. The frozen p1536 tokenizer SHA256 i
 `e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b`.
 
 Manifest token counts include EOS. Final reporting must distinguish payload
-tokens including EOS from any content-token total. Under #952's proposed byte
+tokens including EOS from any content-token total. Under #952's merged byte
 columns, G9's bits-per-byte denominator is `n_raw_bytes` (stored cleaned text
 before tokenizer normalization), not normalized `n_bytes`; scoring excludes
-the appended EOS. These columns are pending merge at this cutoff.
+the appended EOS. Production artifacts must still demonstrate these columns
+and their counts.
 
 **Pending — SD; SS verifies; VP publishes:** production F2 set hash/results and
 survivor loss; per-pack/split document and token counts; per-language/lane
