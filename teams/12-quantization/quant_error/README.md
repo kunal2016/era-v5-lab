@@ -172,8 +172,8 @@ total wall time; `export_gap`; `steps_completed`, `failed`.
 ## 6 · Tests
 
 Six test files, 58 tests: `test_slices.py` 4, `test_tensors.py` 12, `test_weights.py` 8, `test_forward.py` 9,
-`test_kl_slices.py` 7 and `test_cli.py` 18 (end to end; two of them check the 5 MB cap exits 1 and that no output
-cell holds text or token ids), each run as `python teams/12-quantization/quant_error/<file>`.
+`test_kl_slices.py` 7 and `test_cli.py` 18 (7 of them end to end, two of which check that the 5 MB cap exits 1 and that no
+output cell holds text or a list of token ids), each run as `python teams/12-quantization/quant_error/<file>`.
 `test_weights.py`’s five GGUF round trips and `test_cli.py` need `LLAMA_CPP_DIR` (a built llama.cpp b12359 checkout),
 and `test_cli.py` also the p1536 tokenizer; without them those tests skip with a message. The tests run the twin
 forward on CPU.

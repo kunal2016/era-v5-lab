@@ -28,12 +28,15 @@ already in the context. The memory part of lead item 8 (8k, 32k and 128k context
 - **N-gram drafting needs no second model and helps where the answer copies the prompt.** `ngram-simple` gives 1.67×
   on code edits on the 3B and changes nothing on chat or reasoning (0.99 to 1.00×); `ngram-mod` gives 1.34 to 1.37× on
   code edits.
-- **That speculative decoding keeps the output is not shown on this setup.** It should return the target's own greedy
-  text, but the target alone does not repeat itself: a second base run (29 Nov) gives the same text as the first on 25
-  (3B), 27 (8B Q8_0) and 27 (8B Q4_K_M) of 30 prompts (section 3). Against either base run, every mode matches 29 or 30
-  of 30 on the 3B and 30 of 30 on the 8B Q8_0, but only 25 of 30 on the 8B Q4_K_M with either draft. So the "same
-  text as alone" column cannot tell a change made by speculative decoding from run-to-run variation here. Why the
-  target varies is not checked (only hashes of the outputs are kept).
+- **Speculative decoding changed the greedy output on some prompts, and the target alone varies between days.** It
+  should return the target's own greedy text. A second base run on 29 Nov gives the same text as the 28 Nov one on
+  25 (3B), 27 (8B Q8_0) and 27 (8B Q4_K_M) of 30 prompts, and on the 3B and the 8B Q8_0 the 28 Nov modes match the 28
+  Nov base better (section 3). But some mismatches are systematic: on the 8B Q4_K_M both drafts give the same other text on 5 prompts, 4 of them
+  prompts where the two base runs agree, and on the 3B three modes (the Q8_0 draft at 4 and 16, and the draft-free
+  `ngram-mod`) give the same other text on one code edit where both base runs agree. So speculative decoding does
+  change the greedy output there: on 4 of 30 prompts on the 8B Q4_K_M (5 counting `chat-08`, where the target alone
+  also varies) and 1 of 30 on the 3B. I think the multi-token verification step flips
+  near-tied tokens; the cause is not checked (only hashes of the outputs are kept).
 
 ## Setup
 
@@ -51,7 +54,7 @@ already in the context. The memory part of lead item 8 (8k, 32k and 128k context
 - Speed: the server reports `predicted_per_second` per prompt (generation only; it times the tokens after the first);
   per mode and category, total tokens / the sum of tokens / `predicted_per_second`. `wall_s` (with prompt time) is
   also recorded.
-  Acceptance is `draft_n_accepted / draft_n`. Greedy speculative decoding must return the target's own text, so every
+  Acceptance is `draft_n_accepted / draft_n`. Greedy speculative decoding should return the target's own text, so every
   mode's output is compared with the baseline's, prompt by prompt.
 
 ## 1 · Speed per target and mode
@@ -132,10 +135,21 @@ From the review of #934: each target's base run repeated once on the same machin
 | Llama-3.1-8B-Instruct Q8_0 | 54.2 ms | 66.3 ms (1.22) |
 | Llama-3.1-8B-Instruct Q4_K_M | 33.2 ms | 60.0 ms (1.81) |
 
-- **The target alone is not repeatable token for token:** 3 to 5 of 30 greedy outputs change between two runs of the
-  same server, model and prompts, so the "same text as alone" column of section 1 is not a test of speculative
-  decoding. The 8B Q4_K_M with either draft still differs from both base runs on 5 prompts, the 3B on 1 (in three modes,
-  one of them the draft-free `ngram-mod`), the 8B Q8_0 on none.
+`llama-bench` runs at an empty context with its own flash-attention default, the drafts as a 64-token average and the
+targets as one token; the server ran with `-fa on` at 50 to 757 tokens of context (prompts of 42 to 565 tokens
+plus up to 192 generated). So read these as step
+costs at short context, not as the exact costs inside section 1's runs. The counts in this section were computed from
+the results files by hand (no committed script).
+
+- **The target alone varies between days:** 3 to 5 of 30 greedy outputs differ between the 28 and 29 Nov base runs
+  (same build, model, prompts and settings; separate server launches). The 28 Nov modes match the 28 Nov base better
+  than the 29 Nov one (3B: 29 or 30 against 24 or 25; 8B Q8_0: 30 against 27; 8B Q4_K_M: 24 against 24), so on the
+  first two this looks like a session effect rather than noise within a session.
+- **The mismatches that remain are systematic:** on the 8B Q4_K_M, 5 prompts differ from both base runs, with the
+  same text under both drafts, and on 4 of them the two base runs agree; on the 3B, `code-edit-02` differs from both
+  (the same text in the Q8_0 draft at 4 and 16 and in `ngram-mod`; the same text in both base runs); on the 8B Q8_0,
+  none. So speculative decoding changes the greedy output on 4 of 30 prompts on the 8B Q4_K_M (5 counting `chat-08`, where
+  the base runs differ) and 1 of 30 on the 3B.
 - **Speed moves by up to 5% between the two days** (27.7 against 29.0 tok/s on the 8B Q4_K_M), so read differences of
   that size in section 1 as noise.
 - **A draft step costs 11 to 40% of a target token:** the Q4_0 draft 6.0 ms against 54.2, 33.2 and 23.4 ms (0.11, 0.18,
@@ -165,7 +179,7 @@ Team 6's lead item 7 asks for speculative decoding with a multi-token-prediction
 - Our own model: there is no draft model with our tokenizer, and no MTP head (above).
 - Sampling at temperature above 0, batches above 1, and long prompts (the code edits are 760 to 2,097 characters of
   code).
-- Why some outputs differ from the target alone, and why the target alone varies between runs (only hashes of the
+- Why speculative decoding changes some outputs, and why the target alone varies between days (only hashes of the
   outputs are kept).
 - The 16 GB and 64 GB Macs: these are one 32 GB machine's numbers.
 
@@ -175,7 +189,7 @@ Team 6's lead item 7 asks for speculative decoding with a multi-token-prediction
 |:--|:--|
 | [`spec_bench.py`](spec_bench.py) | `make-prompts`, `run` (one llama-server per target and mode), `memory` (llama.cpp's buffer report per target and mode) and `report` |
 | [`test_spec_bench.py`](test_spec_bench.py) | server arguments per mode, the summary arithmetic, the report table, the buffer parser (CPU) |
-| `results/spec_*.json` | numbers only. `runs` holds one object per prompt and mode: `{target, mode, id, category, predicted_n, predicted_per_second, prompt_n, prompt_per_second, draft_n, draft_n_accepted, wall_s, text_sha256, finish}` (tokens generated, generation tok/s, prompt tokens and tok/s, drafted and accepted tokens, wall time, the sha256 of the output text, why it stopped; a few rows also carry `predicted_ms`); `summary` the per-mode totals, `files` each GGUF's sha256, `argv` the command. `spec_*_base_repeat.json`: the second base runs (section 3) |
+| `results/spec_*.json` | numbers only. `runs` holds one object per prompt and mode: `{target, mode, id, category, predicted_n, predicted_per_second, prompt_n, prompt_per_second, draft_n, draft_n_accepted, wall_s, text_sha256, finish}` (tokens generated, generation tok/s, prompt tokens and tok/s, drafted and accepted tokens, wall time, the sha256 of the output text, why it stopped; the Q4_0-draft rows of `spec_8b_q4km.json` and all repeat rows also carry `predicted_ms`); `summary` the per-mode totals, `files` each GGUF's sha256, `argv` the command, and `machine`, `llama_cpp`, `n_predict`, `prompts`, `n_prompts` the setup. `spec_*_base_repeat.json`: the second base runs (section 3) |
 | `results/spec_memory.json` | llama.cpp's buffers per target and mode (section 2) |
 | `results/llama_bench_*.json` | `llama-bench -o json` output of the drafts and targets (section 3) |
 

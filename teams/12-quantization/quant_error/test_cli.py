@@ -144,6 +144,7 @@ class PureTests(unittest.TestCase):
             self.assertEqual(qe.folder_bytes(Path(t)), 100)
             self.assertTrue(qe.within_limit(Path(t), limit=100))
             self.assertFalse(qe.within_limit(Path(t), limit=99))
+        self.assertEqual(qe.MAX_OUT_BYTES, 5 * 1024 * 1024)   # the cap the lab relies on
 
     def test_parse_quant(self):
         self.assertEqual(qe.parse_quant('Q8_0=/a/b=c.gguf'), ('Q8_0', Path('/a/b=c.gguf')))
