@@ -41,7 +41,9 @@ The table that builds the training files records both for each set ([#966](https
 | Hindi | [IndicCorp v2](https://huggingface.co/datasets/ai4bharat/IndicCorpV2) | CC-BY-4.0 |
 | Telugu | [chandassu](https://huggingface.co/datasets/BodduSriPavan111/chandassu) | MIT |
 
-HPLT is not in the packs staged for training today (`teams/01-data-a/jobs/2026-11-19-first-training/staged_packs_33.json`). If corpus v1 leaves it out, its row goes, as the Data B lead noted ([comment on #866](https://github.com/theschoolofai/era-v5-lab/pull/866#issuecomment-7241405764)). TSAI decides.
+HPLT and chandassu are not in the packs staged for training today (`teams/01-data-a/jobs/2026-11-19-first-training/staged_packs_33.json`).
+chandassu is a Stage 0 candidate in the licence table, not a pre-training pack. If corpus v1 leaves either one out, its
+row goes, as the Data B lead noted ([comment on #866](https://github.com/theschoolofai/era-v5-lab/pull/866#issuecomment-7241405764), [comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). TSAI decides.
 
 Two sources carry share-alike terms: the question-and-answer posts, and the rewrites of Wikipedia in Nemotron-CC. A
 release that includes them keeps those terms.
@@ -65,14 +67,18 @@ release that includes them keeps those terms.
 ## Personal data
 
 The model card, section Personal data, says what the cleaner masks, what it drops and what it could not check.
-Data A gave its OK on that section ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)). [text: waiting for the Data B OK on that section]
+Data A and Data B gave their OK on that section ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)).
 
 ## Known limits
 
 - Cleaning removes some problems, not all. Passing a test of the cleaner does not mean that every document is correct.
 - The synthetic part of Sangraha is machine-translated text.
 - Part of Nemotron-CC is text rewritten by a model.
-- [text: waiting for Data A and Data B, other known limits]
+- The Malayalam and Odia text and part of the Tamil text have no gold set. No Data B cleaning rule was tested on them,
+  and the personal-data rule does not run on them.
+- Romanised Indian-language text, written in Latin letters, is capped at 1% of the tokens of each language.
+- The language check cannot find a language that its model has no class for.
+- [text: waiting for Data A, other known limits]
 
 ## Credit and citation
 
@@ -102,12 +108,12 @@ gives an OK on its section in a pull request comment (`OK @handle`).
 
 | Section | Owner team | Source | Lead OK |
 |---|---|---|---|
-| What the data is | Data A, Data B | Data A's data card ([#975](https://github.com/theschoolofai/era-v5-lab/pull/975)) | Data A: no. Data B: no |
-| Sources and licences | Data A, Data B, Post-training | The Stage 0 table of `licence_table.md`; [#966](https://github.com/theschoolofai/era-v5-lab/pull/966); HPLT: [comment on #866](https://github.com/theschoolofai/era-v5-lab/pull/866#issuecomment-7241405764) | Data A: no. Data B: no. Post-training: no |
-| Languages | Data A, Data B, Tokenizer | The sources above | no |
-| How the data was made | Data A, Data B, Evaluation | The model card ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)); `updates/gate3.md`; [#641](https://github.com/theschoolofai/era-v5-lab/pull/641) | no |
-| Personal data | Data A, Data B | The model card, section Personal data ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)) | Data A: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7247129176)). Data B: no |
-| Known limits | Data A, Data B | The sources above | no |
+| What the data is | Data A, Data B | Data A's data card ([#975](https://github.com/theschoolofai/era-v5-lab/pull/975)) | Data A: no. Data B: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)) |
+| Sources and licences | Data A, Data B, Post-training | The Stage 0 table of `licence_table.md`; [#966](https://github.com/theschoolofai/era-v5-lab/pull/966); HPLT: [comment on #866](https://github.com/theschoolofai/era-v5-lab/pull/866#issuecomment-7241405764) | Data A: no. Data B: yes for the Indian-language rows, with the chandassu note ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Post-training: no |
+| Languages | Data A, Data B, Tokenizer | The sources above | Data B: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Data A: no. Tokenizer: no |
+| How the data was made | Data A, Data B, Evaluation | The model card ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)); `updates/gate3.md`; [#641](https://github.com/theschoolofai/era-v5-lab/pull/641) | Data B: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Its addition on the 8% waits for a public source. Data A: no. Evaluation: no |
+| Personal data | Data A, Data B | The model card, section Personal data ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)) | Data A: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7247129176)). Data B: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7259075850)) |
+| Known limits | Data A, Data B | The sources above | Data B: yes, its three items, which the model card already states ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Data A: no |
 | Credit and citation | TSAI | The model card, section Licence and attribution | TSAI: no |
 | The header for Hugging Face | Release, TSAI | The languages above | Release: yes. TSAI names the dataset |
 
