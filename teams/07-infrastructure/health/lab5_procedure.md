@@ -16,13 +16,19 @@ the evidence.
 ## 0. What changes with one node
 
 The Docker drills (week 1, [sim_results.md](../support/docs/sim_results.md)) had a hot spare: a drained node's job moved
-to another node. **With 1 node × 8 GPUs there is no spare.** A node that fails a check is drained, the job saves and
-exits 75, and the run **waits** until the node is repaired or replaced. So on this machine the failure test passes when
-the run stops **cleanly** (saved, held, no crash loop) and resumes **exactly** after the repair, not when it moves.
+to another node. **With 1 node × 8 GPUs there is no spare.** A failed check makes the job save and exit 75 first, in
+every case. What happens next is TSAI's rule (29 Nov, #982):
 
-Restarting on fewer GPUs (for example 4 of the 8, skipping the bad one) is possible: a restore at another world size
-is tested (`test_t2_reshard_to_1`, `test_t32_muon_reshard_to_1`). Whether the main run should do that, and after how
-long a wait, is a decision for TSAI (§5, question 1).
+1. **Restart on the remaining GPUs, with the same global batch.** Fewer GPUs means more gradient accumulation per
+   step, never a smaller batch. For example 8 → 4 GPUs with twice the accumulation.
+2. **Only after the reshard drill passes on our model**: a restore from N ranks to fewer, in the style of
+   `test_t38_muon_reshard_to_1` (#981) and `test_t2_reshard_to_1`, on the main-run model. Until it passes, rule 3.
+3. **If no smaller GPU count keeps the global batch the same, wait for the repair.** For example 7 GPUs, when the
+   global batch does not divide by 7. The run then stops **cleanly** (saved, held, no crash loop) and resumes
+   **exactly** after the repair.
+
+So the failure test passes when the run stops cleanly and resumes exactly (F1, F3). The restart on fewer GPUs is
+proven separately, by the reshard drill in rule 2.
 
 ---
 
@@ -39,8 +45,9 @@ Run from `teams/07-infrastructure` on the 8-GPU node. `V5_EXPECT_GPUS=8` (the de
 
 Rules that hold in every row:
 
-- **A missing tool is never a pass.** If `nvidia-smi` is missing, the verdict is `warn`. `dcgmi` missing shows as
-  `dcgm_diag: skipped`; this procedure counts that as **not passed** (§5, question 2).
+- **A missing tool is never a pass.** If `nvidia-smi` is missing, the verdict is `warn`. **On a GPU node a missing
+  `dcgmi` is a `fail`** of `dcgm_diag` (prolog, full) or `dcgm_health` (periodic), so the node is not admitted
+  (TSAI, 29 Nov). On a CPU node it is `skipped`. TSAI confirms that the node image has DCGM before the main run.
 - **A CPU (gloo) collective says nothing about the GPUs.** H2 and H3 pass only on `backend: nccl`.
 - The busbw floor is **0.9 × the baseline median** for the same op, message size and world size
   (`busbw_floor_ratio`). A 2-GPU or 1-GPU baseline is never used for 8 GPUs.
@@ -109,9 +116,10 @@ About 2 GPU-hours on one 8-GPU node. H2 is sent first as its own job because H3 
 
 ## 5. Questions for TSAI
 
-1. **One node, no spare.** When the only node fails, should the run wait for the repair (this procedure's default), or
-   restart on fewer GPUs (for example 4) after a set wait? Restore at another world size works in our tests.
-2. **`dcgmi` on the lab node.** Is DCGM installed on the 8-GPU lab node? Today a missing `dcgmi` gives
-   `dcgm_diag: skipped`, which is not a required check, so a node can pass without DCGM having run. If it is
-   installed, we make that check required on GPU nodes.
-3. **Periodic check cost.** Is ≤ 1% of step time the right limit for H4?
+1. **One node, no spare.** *Answered (TSAI, 29 Nov):* restart on the remaining GPUs with the same global batch (more
+   gradient accumulation), only after the reshard drill passes on our model; if the global batch would change, wait
+   for the repair. See §0.
+2. **`dcgmi` on the lab node.** *Answered (TSAI, 29 Nov):* a missing `dcgmi` is a `fail` in the production node check,
+   not `skipped`. Done in `health_check.py` (test `test_missing_dcgmi_fails_on_gpu_node_only`); the Docker test's GPU
+   nodes get a fake `dcgmi`. TSAI confirms that the node image has DCGM before the main run.
+3. **Periodic check cost.** Is ≤ 1% of step time the right limit for H4? *Open.*

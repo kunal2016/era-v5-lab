@@ -47,7 +47,13 @@ def test_missing_tools_are_skipped_never_pass(tmp_path, monkeypatch):
 
 def test_prolog_warn_exits_zero(tmp_path, monkeypatch):
     monkeypatch.setenv("V5_EXPECT_GPUS", "8")      # GPU node with no nvidia-smi -> warn
-    monkeypatch.setenv("PATH", "/nonexistent")     # hide a real nvidia-smi (a laptop GPU would count 1 of 8: fail)
+    # only a healthy dcgmi on PATH: hides a real nvidia-smi (a laptop GPU would count 1 of 8: fail), and a missing
+    # dcgmi on a GPU node is a fail of its own (TSAI, 29 Nov), not the warn this test is about
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "dcgmi").write_text("#!/bin/sh\necho '{\"Overall Health\": \"Healthy\"}'\n")
+    (bin_dir / "dcgmi").chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
     monkeypatch.setattr(health_check, "STATE_DIR", str(tmp_path))
     assert health_check.main(["--mode", "prolog", "--report-only", "--kernel-log", os.devnull]) == 0
     assert health_check.main(["--mode", "periodic", "--report-only", "--kernel-log", os.devnull]) == 3
@@ -256,11 +262,23 @@ def test_team08_contract_bad_gpu_node(tmp_path, monkeypatch):
 
 
 def test_team08_contract_gpu_node_without_tools(tmp_path, monkeypatch):
-    """GPU node where nvidia-smi is missing: gpu_inventory skipped (never pass), warn, not admitted."""
+    """GPU node where nvidia-smi and dcgmi are missing: gpu_inventory skipped (never pass); a missing dcgmi on a
+    GPU node fails (TSAI, 29 Nov), so the verdict is fail and the node is not admitted."""
     monkeypatch.setenv("PATH", "/nonexistent")
     r = report(tmp_path, monkeypatch, 8, "--mode", "prolog", "--kernel-log", os.devnull)
     assert team08_problems(r) == [], team08_problems(r)
-    assert r["verdict"] == "warn" and r["admit_training"] is False
+    assert r["verdict"] == "fail" and r["admit_training"] is False
+    assert [c["status"] for c in r["checks"] if c["name"] == "dcgm_diag"] == ["fail"]
+
+
+def test_missing_dcgmi_fails_on_gpu_node_only(tmp_path, monkeypatch):
+    """TSAI, 29 Nov: a GPU node without dcgmi fails in every mode; a CPU node only skips it."""
+    monkeypatch.setenv("PATH", "/nonexistent")
+    for name, fn in (("dcgm_diag", lambda e: health_check.dcgm_check(1, e)),
+                     ("dcgm_health", health_check.dcgm_health_check)):
+        gpu, cpu = fn(8)[0], fn(0)[0]
+        assert (gpu["name"], gpu["status"], gpu["required"]) == (name, "fail", True)
+        assert (cpu["status"], cpu["required"]) == ("skipped", False)
 
 
 def test_team08_contract_cpu_full_with_collectives(tmp_path, monkeypatch):

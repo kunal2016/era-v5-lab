@@ -167,19 +167,27 @@ def nvlink_checks(th, expect, fixture=None) -> list:
                   metrics={"links": len(links), "inactive": len(down), "down": down[:8]})]
 
 
-def dcgm_check(level) -> list:
+def no_dcgmi(name, expect) -> list:
+    """TSAI, 29 Nov (#982): on a GPU node a missing dcgmi is a FAIL, never "skipped": a node must not pass without
+    DCGM having looked at it. On a CPU node (expect 0: Docker CPU nodes, laptops) there is nothing for it to check."""
+    if expect:
+        return [check(name, "fail", "dcgmi not found on a GPU node", required=True)]
+    return [check(name, "skipped", "dcgmi not found")]
+
+
+def dcgm_check(level, expect) -> list:
     if not shutil.which("dcgmi"):
-        return [check("dcgm_diag", "skipped", "dcgmi not found")]
+        return no_dcgmi("dcgm_diag", expect)
     p = run(["dcgmi", "diag", "-r", str(level), "-j"], timeout=1800)
     if p.returncode != 0:
         return [check("dcgm_diag", "fail", f"dcgmi diag -r {level} exit {p.returncode}", required=True)]
     return [check("dcgm_diag", "fail" if '"Fail"' in p.stdout else "pass", f"level {level}", required=True)]
 
 
-def dcgm_health_check() -> list:
+def dcgm_health_check(expect) -> list:
     """Read DCGM's background health watches (PCIe, memory, NVLink, thermal, power). No load on the GPUs."""
     if not shutil.which("dcgmi"):
-        return [check("dcgm_health", "skipped", "dcgmi not found")]
+        return no_dcgmi("dcgm_health", expect)
     run(["dcgmi", "health", "-s", "a"], timeout=30)  # turn the watches on (no-op if they already are)
     p = run(["dcgmi", "health", "-c", "-j"], timeout=30)
     if p.returncode != 0:
@@ -318,12 +326,12 @@ def main(argv=None):
     checks += timed(disk_mem_checks, th)
     checks += drill_check()
     if a.mode == "full":
-        checks += timed(dcgm_check, 2)
+        checks += timed(dcgm_check, 2, expect)
         checks += timed(allreduce_check, th, expect)
     elif a.mode == "prolog" and expect:
-        checks += timed(dcgm_check, 1)      # GPUs are idle before the job starts
+        checks += timed(dcgm_check, 1, expect)      # GPUs are idle before the job starts
     elif expect:
-        checks += timed(dcgm_health_check)  # periodic: the GPUs may be training
+        checks += timed(dcgm_health_check, expect)  # periodic: the GPUs may be training
 
     v = verdict(checks)
     failed = [c for c in checks if c["status"] == "fail"]
