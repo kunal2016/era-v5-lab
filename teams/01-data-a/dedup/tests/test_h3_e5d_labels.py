@@ -1,5 +1,5 @@
 """Unit tests for h3_e5d_labels.py, which scores E5d's readers' answer files against the key of h3_e5d_sheets.py and
-applies E5d's decision rules (revised 29 Nov).
+applies E5d's decision rules (frozen 30 Nov).
 
 The key, the answers, the notes and the reader names here are made up; there is no document text. Everything runs
 in-process with the repository root pointed at a temporary folder.
@@ -136,7 +136,9 @@ def test_two_readers_consensus_agreement_and_controls(tmp_path, monkeypatch):
     assert g["table"]["unsure"] == {"yes": 0, "no": 1, "unsure": 0}
     yn = p["agreement"]["all_items_yes_or_no"]                    # sa-en-006 left out; pe = (3*3 + 3*3) / 36
     assert (yn["items_both_answered"], yn["agree"], yn["agreement"], yn["kappa"]) == (6, 4, 0.6667, 0.3333)
-    assert p["agreement"]["candidates"]["items_both_answered"] == 4 and p["agreement"]["decides"] == "all_items"
+    cg = p["agreement"]["candidates"]                             # pe = (2*1 + 1*3 + 1*0) / 16
+    assert (cg["items_both_answered"], cg["agree"], cg["kappa"]) == (4, 2, 0.2727)
+    assert p["agreement"]["decides"] == "candidates"
     c1, c2 = p["controls_by_reader"]["sa-en_reader1"], p["controls_by_reader"]["sa-en_reader2"]
     assert c1["low_both_encoders"] == {"n": 1, "expected_yes": 0, "expected_no": 1, "right": 1, "wrong": 0,
                                        "unsure": 0, "blank": 0}
@@ -161,6 +163,23 @@ def test_reader_check(tmp_path, monkeypatch, r1, r2, verdicts, contested, reason
     assert (ch["known_controls"], ch["known_translations"], ch["max_wrong"]) == (2, 1, 1)
     said = [x for x in p["outcome"]["reasons"] if x.startswith("reader check")]
     assert said == [] if reason is None else said[0].startswith(reason)
+
+
+SWEEPS = {"labse": {"cut": 0.65, "at_cut": {"at_or_above": {"yes": 5}}, "drawn": 8, "consensus": {"yes": 6}}}
+
+
+@pytest.mark.parametrize("all_items, candidates, reason", [
+    (0.9, -0.05, "kappa on the candidates -0.05 below 0.6"),     # sa-en's case: all items pass, candidates do not
+    (0.3, 0.7, None),                                            # the candidates decide
+    (0.9, None, "kappa on the candidates undefined"),            # every candidate given one answer by both readers
+])
+def test_the_kappa_on_the_candidates_decides(all_items, candidates, reason):
+    agree = {"all_items": {"kappa": all_items}, "all_items_yes_or_no": {"kappa": all_items},
+             "candidates": {"kappa": candidates}}
+    o = labels.decide("sa-en", {"verdict": "pass", "readers": {}}, agree, SWEEPS, set())
+    assert o["reasons"] == ([] if reason is None else [reason]) and o["cut"] == 0.65
+    removal = "proposed for removal at the cut, after the harm check is rerun at that cut and TSAI rules"
+    assert o["decision"] == ("report-only" if reason else removal)
 
 
 def test_strata_and_encoders_drawn_for(tmp_path, monkeypatch):
@@ -215,7 +234,7 @@ def test_the_cut_and_the_encoder(tmp_path, monkeypatch, n_bge, encoder, cut):
     assert lab["cuts"][0]["estimated_e5c_pairs_at_or_above"] == 17.0                    # 8 read whole, 3 x 3 below
     assert lab["highest_no"] == {"coverage": 0.6, "item": "sa-en-007"}
     assert bge["at_cut"]["at_or_above"]["yes"] == n_bge          # a tie at 5 keeps LaBSE; 6 picks BGE-M3
-    assert p["reader_check"]["verdict"] == "not applicable" and p["agreement"]["all_items"]["kappa"] >= 0.6
+    assert p["reader_check"]["verdict"] == "not applicable" and p["agreement"]["candidates"]["kappa"] >= 0.6
     o = p["outcome"]
     assert (o["encoder"], o["cut"], o["reasons"]) == (encoder, cut, [])
     assert o["decision"].startswith("proposed for removal at the cut")
@@ -226,7 +245,7 @@ def test_the_outcome_gives_every_reason(tmp_path, monkeypatch):
     both(tmp_path, monkeypatch)
     o = run(tmp_path)["pairs"]["sa-en"]["outcome"]
     assert (o["decision"], o["encoder"], o["cut"]) == ("report-only", "labse", None)
-    assert o["reasons"] == ["kappa 0.25 below 0.6",
+    assert o["reasons"] == ["kappa on the candidates 0.2727 below 0.6",
                             "too few translations to set a cut: no cut has 5 agreed translations and no agreed 'no' at "
                             "or above it (agreed translations drawn for labse 1, bge-m3 0)"]
 

@@ -1,5 +1,5 @@
 r"""E5d's scores and outcome: the readers' answers (view_e5d_sheets.py's answer files) against the key of
-h3_e5d_sheets.py, under E5d's decision rules (revised 29 Nov).
+h3_e5d_sheets.py, under E5d's decision rules (frozen 30 Nov).
 
 Each E5d sheet is read blind by two readers, who answer yes, no or unsure for each item: is one text a translation of
 the other? This script joins their answer files to the key (key/<pair>_key.csv: each item's band and bucket, the
@@ -16,8 +16,8 @@ answers are read only once all its readers have sent theirs (rule 8). Per langua
     check is made in the worst case (contested labels stand, to_check items are wrong) and the best case (contested
     controls dropped, to_check items right): pass or fail when the two agree, else pending, and only then are the
     contested and to_check controls read again;
-  - agreement and Cohen's kappa (rule 3) on all items over yes, no and unsure, which decides (at least MIN_KAPPA);
-    also on the items both readers answered yes or no, and on the candidates only;
+  - agreement and Cohen's kappa (rule 3) over yes, no and unsure on the candidates only, which decides (at least
+    MIN_KAPPA; undefined fails); also, reported, on all items and on the items both readers answered yes or no;
   - the candidates by bucket and band (with how many the band held, from e5d_summary.json), and by the encoder they
     were drawn for;
   - per encoder, on the candidates drawn for it (rules 4 to 6), a sweep at each of their coverage values from LOW_CUT
@@ -81,7 +81,8 @@ KEY_STRINGS = ("item", "source", "band", "bucket", "drawn_for", "expected", "con
 LOW_CUT = 0.30                                                     # rule 4: the lowest cut; nothing below was sampled
 MIN_YES = 5                                                        # rule 4: agreed translations at or above a cut
 MAX_WRONG = 1                                                      # rule 2: wrong answers on the known-answer controls
-MIN_KAPPA = 0.6                                                    # rule 3
+MIN_KAPPA = 0.6                                                    # rule 3: on the candidates
+FROZEN = "2026-11-30"                                              # the rules, frozen at TSAI's review of #1027
 PINNED = "labse"                                                   # rule 5: kept on a tie, or when no cut is set
 
 
@@ -310,11 +311,11 @@ def decide(pair, check, agree, sweeps, removal_on):
                        f"report-only")
     elif check["verdict"] == "pending":
         reasons.append("reader check pending: contested controls to re-read, or unread controls answered yes to check")
-    kappa = agree["all_items"]["kappa"] if agree else None
+    kappa = agree["candidates"]["kappa"] if agree else None
     if kappa is None:
-        reasons.append("kappa undefined")
+        reasons.append("kappa on the candidates undefined")
     elif kappa < MIN_KAPPA:
-        reasons.append(f"kappa {kappa} below {MIN_KAPPA}")
+        reasons.append(f"kappa on the candidates {kappa} below {MIN_KAPPA}")
     if cut is None:
         reasons.append(f"too few translations to set a cut: no cut has {MIN_YES} agreed translations and no agreed "
                        f"'no' at or above it (agreed translations drawn for " +
@@ -361,7 +362,7 @@ def score_pair(pair, key, answers, summary, removal_on):
     if len(roles) >= 2:
         a, b = codes[roles[0]], codes[roles[1]]
         yn = (a < 2) & (b < 2)
-        agree = {"readers": roles[:2], "decides": "all_items", "all_items": agreement(a, b),
+        agree = {"readers": roles[:2], "decides": "candidates", "all_items": agreement(a, b),
                  "all_items_yes_or_no": agreement(a[yn], b[yn]), "candidates": agreement(a[cand], b[cand])}
 
     strata = []
@@ -434,10 +435,10 @@ def show(pair, r):
     for role, a in r["answers"].items():
         print(f"  {role}: " + ", ".join(f"{k} {v}" for k, v in a.items()), flush=True)
     if r["agreement"]:
-        g, a = r["agreement"], r["agreement"]["all_items"]
-        print(f"  agreement: {a['agree']} of {a['items_both_answered']} ({a['agreement']}), kappa {a['kappa']}; "
-              f"on yes or no only {g['all_items_yes_or_no']['kappa']}; candidates only {g['candidates']['kappa']}",
-              flush=True)
+        g, a, c = r["agreement"], r["agreement"]["all_items"], r["agreement"]["candidates"]
+        print(f"  agreement: {a['agree']} of {a['items_both_answered']} ({a['agreement']}); kappa on the candidates "
+              f"{c['kappa']} ({c['agree']} of {c['items_both_answered']}), which decides; all items {a['kappa']}; "
+              f"on yes or no only {g['all_items_yes_or_no']['kappa']}", flush=True)
     ch = r["reader_check"]
     readers = "".join(f"; {role} {x['verdict']} (wrong {x['wrong']} of {ch['known_controls']}, to check "
                       f"{x['to_check']}, known translations answered yes {x['known_translations_answered_yes']} of "
@@ -503,12 +504,13 @@ def score(sheets_out, labels_dir, out, removal_on):
     pacsv.write_csv(pa.concat_tables(notes) if notes else
                     pa.table({"item": pa.array([], pa.string()), "reader": pa.array([], pa.string()),
                               "note": pa.array([], pa.string())}), out / "e5d_notes.csv")
-    rules = {"revised": "2026-11-29",
+    rules = {"frozen": FROZEN,
              "consensus": "yes or no when all readers agree, split when yes and no are both given, unsure when any is "
                           "unsure, missing when any is blank; only yes and no enter the sweep",
              "reader_check": f"at most {MAX_WRONG} wrong on the known-answer controls and a known translation "
                              f"answered yes, in the worst and the best case for contested and to_check controls",
-             "kappa": f"all items, over yes, no and unsure, at least {MIN_KAPPA}",
+             "kappa": f"the candidates only, over yes, no and unsure, at least {MIN_KAPPA}; undefined fails; all items "
+                      f"and the items answered yes or no are reported",
              "cut": f"per encoder on the candidates drawn for it: the lowest of their coverages from {LOW_CUT} with no "
                     f"'no' and at least {MIN_YES} 'yes' at or above it",
              "encoder": f"more 'yes' at its cut; {PINNED} on a tie or when no encoder sets a cut",
