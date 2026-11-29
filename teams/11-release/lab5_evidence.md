@@ -32,9 +32,31 @@ still open is marked as open.
 - `check_style.py` gives 0 errors on each Release file above that is on main.
 - This file names teams and GitHub handles only, and nothing from the internal list in `public_internal.md`.
 
+## Reference check
+
+The brief passes the model card from Release and Quantization to the public model pages. The check for it is
+Quantization's packager, `teams/12-quantization/ollama/package_ollama.py`, in [#1014](https://github.com/theschoolofai/era-v5-lab/pull/1014). It refuses a card
+with no metadata header or with a placeholder left. In draft mode it only warns.
+
+The command, run from the repository root on a checkout with #922 and #1014:
+
+```
+python -c "import sys; sys.path.insert(0, 'teams/12-quantization/ollama'); from pathlib import Path; from package_ollama import load_card; c = load_card(Path('teams/11-release/model_card/model_card_v0.md'), draft=True); print(c['placeholders'], c['review_record_removed'])"
+```
+
+| Card | Draft mode | Final mode | Difference from the check |
+|---|---|---|---|
+| #922 at `96a6d493` | Loads, with warnings | Refused | No metadata header. 57 placeholders |
+| #922 at `a096abcc` | Loads, with one warning | Refused | 63 placeholders. The header is fixed in `b62ac973` |
+
+Each placeholder waits for its owner team or for TSAI. The count rose with the three values of the header. It rose again when
+the lines on the model design became placeholders, as TSAI ruled on [#922](https://github.com/theschoolofai/era-v5-lab/pull/922). The final run, without `--draft-card`, is on the release checklist
+([#1023](https://github.com/theschoolofai/era-v5-lab/pull/1023)).
+
 ## Changes to this file
 
 - 29 Nov 2026: first version.
 - 29 Nov 2026: rows for the objective of the brief and for the tasks of every team, after a check against the brief.
 - 29 Nov 2026: the dataset card is in #1024, and the week 5 post and the launch announcement change are in #1023.
 - 29 Nov 2026: row 6 says which licence parts are on main and which card paragraphs are still to come.
+- 29 Nov 2026: the reference check of the model card against the packager, with each difference.
