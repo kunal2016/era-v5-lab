@@ -46,14 +46,28 @@ def load(p: Path | None) -> dict | None:
 
 
 def sha_mismatches(rows: list[dict], scores: dict | None) -> list[str]:
+    """Rows from different Macs for the same model and format with different files, and job files that no Mac
+    measured. The job is matched by sha256, not by name: quantize_eval.py names the model without the hash suffix
+    that the GGUF file names (and so measure_mac.py's rows) carry."""
     seen: dict[tuple, dict[str, list[str]]] = {}
     for x in rows:
         seen.setdefault((x['model'], x['format']), {}).setdefault(x['gguf_sha256'], []).append(f'{x["contributor"]} {x["ram_gb"]} GB')
+    bad = [f'{m} {fmt}: ' + '; '.join(f'{s[:12]} ({", ".join(w)})' for s, w in shas.items())
+           for (m, fmt), shas in sorted(seen.items()) if len(shas) > 1]
+    measured = {x['gguf_sha256'] for x in rows}
     for f in (scores or {}).get('formats', []):
-        if f.get('sha256'):
-            seen.setdefault((f['model'], f['format']), {}).setdefault(f['sha256'], []).append('dry run 2 job')
-    return [f'{m} {fmt}: ' + '; '.join(f'{s[:12]} ({", ".join(w)})' for s, w in shas.items())
-            for (m, fmt), shas in sorted(seen.items()) if len(shas) > 1]
+        if rows and f.get('sha256') and f['sha256'] not in measured:
+            bad.append(f'dry run 2 job {f["format"]}: {f["sha256"][:12]} was not measured on any Mac')
+    return bad
+
+
+def job_matches(rows: list[dict], scores: dict | None) -> list[str]:
+    out = []
+    for f in (scores or {}).get('formats', []):
+        macs = sorted({f'{x["ram_gb"]} GB' for x in rows if x['gguf_sha256'] == f.get('sha256')}, key=lambda m: int(m.split()[0]))
+        if macs:
+            out.append(f'{f["format"]} ({f["sha256"][:12]}): {", ".join(macs)}')
+    return out
 
 
 def agreement_cells(prompts: dict | None, fmt: str) -> tuple[str, str]:
@@ -145,8 +159,10 @@ def build(rows: list[dict], scores: dict | None, prompts: dict | None) -> str:
         lines += ['## Speed and memory per Mac', '', 'No rows yet.', '']
     bad = sha_mismatches(rows, scores)
     lines += ['## Checks', '']
-    lines += [f'- Different files for the same model and format: {b}' for b in bad] or \
-             ['- Every model and format has one sha256 across all rows' + (' and the job.' if scores else '.')]
+    lines += [f'- Different files: {b}' for b in bad] or ['- Every model and format has one sha256 across all rows.']
+    match = job_matches(rows, scores)
+    if match:
+        lines += ['- The job\'s files, by sha256, measured on: ' + '; '.join(match) + '.']
     return '\n'.join(lines) + '\n'
 
 
