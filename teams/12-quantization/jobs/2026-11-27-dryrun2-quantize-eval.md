@@ -2,6 +2,8 @@
 
 REQUEST FOR TSAI REVIEW. No approval and no run result is claimed. The authors are the G12 owners below. SreekanthZipsy, the lead, asked for this request (G12 channel, 27 Nov); TSAI runs it.
 
+The job is now two requests in the queue form (TSAI review of #1028): [`2026-11-30-dryrun2-quantize-granite.md`](2026-11-30-dryrun2-quantize-granite.md) (run 1, Run ID `g12-dryrun2-granite-20261130-01`) and [`2026-11-30-dryrun2-quantize-ernie.md`](2026-11-30-dryrun2-quantize-ernie.md) (run 2, Run ID `g12-dryrun2-ernie-20261130-01`), each with `Devices: 1` and a Max time of 45 minutes. This file keeps what both share: where each setting comes from, the staging, how the runs are scored, and the tests. The block below is kept for reference; the two request files are what TSAI runs.
+
 ```text
 Team:            12-quantization
 Owner:           therahulbhati, s9k96
@@ -12,7 +14,7 @@ Command:         python teams/12-quantization/scripts/run_flow.py --checkpoint .
 Config:          none. Every setting is on the command line or is a default of the scripts.
 Inputs:          the dry run 2 model at step 1,221 as model.safetensors, its manifest.json, the frozen p1536 tokenizer (sha256 e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b), the two Team 10 parquet sets (25 `code_contests` and 6 `hendrycks_math` files, as `effort_manifest.json` names them), and a prepared work folder. See "Source and staging".
 Hardware:        1 GPU
-Max time:        90 minutes (ESTIMATE). The 29 Nov rehearsal took 13.1 min (run 1) and 11.2 min (run 2) on an 8 GB Apple M1, with export, A1 and A3 on CPU
+Max time:        see the two request files (45 minutes each)
 Precision:       bf16 baseline; Q8_0, Q6_K, Q5_K_M and Q4_K_M weights, router F32, output layer Q8_0
 Measures:        Export test A1 twice: against G5's model as trained (shows how far routing moves without the router bias) and against G5 with router_bias set to zero (the wiring alone; must pass). The KAS head bias's effect on the same prompts (verify.head_bias_effect). Test A3 (llama.cpp against G5 with router_bias zeroed and the folded head without its output bias). Per format: size, bits per weight, score on 20 items, eval time, tokens per second. On the 100 prompts per format: finish reasons, tokens per second, outputs identical to bf16 and mean shared prefix with bf16, reported separately for Team 10's 55 slots and our 45 fill slots.
 Expected result: A1 with router_bias zeroed PASS. A3 is reported: its 0.05 limit is not calibrated on a trained checkpoint, and on the full-shape stand-in below it was over the limit on both routes, so its top-1 count is the useful part. A1 against the trained routing FAILS by design; the size of the miss is the result. Q8_0 close to bf16 on the prompts and the score, Q6_K close, Q4_K_M further away. No score level is assumed: the model saw one English shard for 1,221 steps (TSAI's result note).
@@ -123,6 +125,17 @@ On an Apple M1 MacBook Air with 8 GB, I staged a clean `./work` and `./inputs` w
 - Without `--llama-bin` run 1 stopped after 0.7 s (`llama-quantize not found`). Hence the change to both commands. With `--llama-bin` and no llama.cpp on PATH, `run_flow.py --formats bf16,Q8_0 --qe-args --llama-bin ./work/llama.cpp-b11669/build/bin ...` exited 0.
 - Run 2's A3 differs from the smoke above (16 of 16, max 0.50). That smoke's stand-in has no recorded sha256, so the two runs may have used different random weights. Run 1 matches the smoke on A1 against the trained routing and on A3, and differs only in the zeroed A1 maximum (3.6e-05 against 3.8e-05).
 - With random weights no quantized format gives the same greedy output as bf16 on any prompt (0 of 100, shared prefix 0.001 to 0.024). Random logits are nearly flat, so any rounding changes the argmax. The trained model's agreement is the result.
+
+### Two-format check of these commands (30 Nov)
+
+TSAI asked for the new commands to be run once with two formats, because the rehearsal used the earlier ones. On the same 8 GB M1 and staging, from the repository root (`./inputs` and `./work` as the staging makes them), with no llama.cpp on PATH, I ran the `Command` of each request file exactly as written, changing only `--formats` to `bf16,Q8_0`. Request 1 ran first, then request 2 in the same `./work`.
+
+| Request | Exit code | Wall time | A1 | A3, 16 prompts | Left in `./work` | `./out` |
+|---|---|---|---|---|---|---|
+| 1, Granite (`g12-dryrun2-granite-20261130-01`) | 0 | 6.4 min | against G5 as trained 437 of 1,024 (FAIL, as expected); with router_bias zeroed 1,024 of 1,024, max 3.6e-05 (PASS) | 14 of 16, max 1.04 | no GGUF | 0.3 MB |
+| 2, ERNIE (`g12-dryrun2-ernie-20261130-01`) | 0 | 5.3 min | against G5 as trained 1,024 of 1,024, max 3.7e-05 (PASS) | 14 of 16, max 0.85 | no GGUF | 0.3 MB |
+
+The A1 and A3 numbers are the same as in the five-format rehearsal.
 
 ## Open items for TSAI
 
