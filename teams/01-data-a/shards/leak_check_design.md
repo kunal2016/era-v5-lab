@@ -124,9 +124,10 @@ without a pipeline run; one runs the real pipeline with `split: all` on a synthe
 
 ## Evidence (smoke run)
 
-`run_shards.py --split all` on `smoke-corpus-v1`, then the check: expected 0 leaks at every level. Next to it, from the
-run's dedup log, how many train docs rule 0 removed for a held-out copy, so the 0 is shown against the leaks there were
-before dedup.
+`jobs/logs/2026-11-29-b4-leak-check/`: a `split: all` pipeline run of the smoke corpus ending with the `leak` stage finds 0
+leaks at every level (38 train against 38 validation shards); one validation shard copied in as a train shard gives 95
+leaks, all of its docs. Dedup's one rule-0 removal on that corpus was a near duplicate (H2, Jaccard 0.91, different H1
+keys), which the exact levels would not have matched.
 
 ## Decided in this draft (open to change)
 

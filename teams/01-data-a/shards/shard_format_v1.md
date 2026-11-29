@@ -173,6 +173,32 @@ any `validation` or `val` folder, are reported as `not_sharded`, which is not an
   `verified` is true, false, or null when there was no shard. `python teams/01-data-a/shards/verify_shards.py --out <dir> --manifest
   <run>/pipeline_manifest.json --tokenizer <tokenizer.json>` runs the same checks by hand.
 
+## Leak check (train against validation)
+
+B4's third part: no validation document may also be in a train shard. Dedup's rule 0 already removes every train copy of a
+held-out doc within one run (exact and near duplicates, across packs), and reconcile checks that the shards hold what the
+ledger kept; `leak_check.py` checks the result on the shards alone, so it also runs on any copy of them and on shard sets
+from two runs (a D4 mix). Near duplicates (dedup's H2 and H3) are not redone: dedup owns them. Design:
+`leak_check_design.md`.
+
+`python -I teams/01-data-a/shards/leak_check.py --train <dir> ... --validation <dir> ... --tokenizer <tokenizer.json> --out <dir> [--workers N]`
+reads each shard's manifest, `.bin`, `.idx.npy` and `docs.parquet` (a folder given to both sets, as a `split: all` run's,
+gives each shard to the set of its split). A validation doc and a train doc leak when they share, without the final EOS:
+
+| Level | Key |
+|---|---|
+| `doc_id` | the `docs.parquet` doc_id (a hash of the original text) |
+| `tokens` | blake2b-128 of the token ids; a match is confirmed on the two token arrays |
+| `h1` | blake2b-128 of dedup's H1 key (`dedup/h1_sha256.py`) of the decoded tokens: dedup's exact level, on the text the model sees; a doc with an empty H1 key has none |
+
+It refuses (exit code 2, nothing written) a shard of the other split in a folder given to one set only, shards of more
+than one tokenizer or a `--tokenizer` that is not theirs, a shard id twice, a `.bin` without a manifest, and a shard whose
+`.bin`, `.idx.npy` or `docs.parquet` is not its manifest's (sha256, header, size, index, rows, EOS). It writes
+`leaks.csv` (one row per leaking pair: levels, then shard_id, doc_index, doc_id and pack_id of each; IDs only) and
+`leak_summary.json` (`passed`, counts per level, each set's shard-list hash: sha256 of its `<payload_sha256>  <shard_id>`
+lines in shard_id order), and exits 1 on a leak. The outputs are the same for any `--workers`. In a pipeline run,
+`stages.leak` runs it after reconcile on the run's shards (needs `stages.shards.split: "all"`); a leak stops the run.
+
 ## Manifest fields
 
 | Field | Meaning |
@@ -241,6 +267,5 @@ corpus-v1/
 
 ## Not done yet
 
-- The corpus-v1 job on `split: all` (#973), and the leak check of train against validation (B4, after #898).
 - The release's `SHA256SUMS` and `admission.jsonl`, and the release folder layout (`<pack>/<split>/`; shards are written flat for now).
 - The loader and its run of `ckpt/loader_contract.py`.
