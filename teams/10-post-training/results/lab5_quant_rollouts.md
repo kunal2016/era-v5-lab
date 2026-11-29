@@ -1,7 +1,11 @@
 # Lab 5: GRPO rollouts from a quantized copy of the policy
 
 28 November 2026. Team 10. Laptop CPU. This is the training-loop side: Team 12's sampler and mismatch runs are in
-[`quant_rollout_mismatch_pytorch.md`](quant_rollout_mismatch_pytorch.md).
+[`quant_rollout_mismatch_pytorch_balanced_sarvam-1.md`](quant_rollout_mismatch_pytorch_balanced_sarvam-1.md),
+[`quant_rollout_mismatch_pytorch_balanced_qwen2.5-coder-1.5b.md`](quant_rollout_mismatch_pytorch_balanced_qwen2.5-coder-1.5b.md),
+[`quant_rollout_mismatch_pytorch_vllm_w8a16_qwen2.5-coder-1.5b.md`](quant_rollout_mismatch_pytorch_vllm_w8a16_qwen2.5-coder-1.5b.md),
+[`quant_rollout_mismatch_pytorch_vllm_qwen2.5-coder-1.5b.md`](quant_rollout_mismatch_pytorch_vllm_qwen2.5-coder-1.5b.md),
+and Team 12 `#908` (`teams/12-quantization/rollout/results/rollout_mismatch_torch_sarvam-1.md`).
 
 ## What was built
 
@@ -57,7 +61,7 @@ Random-weight Llama, `551.3M` parameters (`hidden 1536`, `12` layers, `12` heads
 | `fp16` | **1,935** (1,743 to 2,019) | **5.18x** | 1,940 | 0.0094 s | **4.277** (-34.0%) | `2.5e-06` |
 
 - On GPU Tensor Cores (unlike CPU above), `bf16` and `fp16` rollout copies deliver **4.66x–5.18x** end-to-end throughput over an `fp32` rollout copy while cutting peak VRAM by **34.0%** (`6.479 -> 4.277 GB`), with weight refresh taking under `10 ms` (`~0.2%` of call time).
-- `k3` values here are on random weights (`0.0%` tokens outside `[0.8, 1.2]`); trained-model mismatch for quantized copies (`Q8_0`, `Q6_K`, `Q5_K_M`, `Q4_K_M`) is in [`quant_rollout_mismatch_pytorch.md`](quant_rollout_mismatch_pytorch.md).
+- `k3` values here are on random weights (`0.0%` tokens outside `[0.8, 1.2]`); trained-model mismatch for quantized copies (`llama.cpp Q8_0`/`Q6_K`/`Q5_K_M`/`Q4_K_M` and `vLLM W8A16`/`W4A16`) is in [`quant_rollout_mismatch_pytorch_balanced_sarvam-1.md`](quant_rollout_mismatch_pytorch_balanced_sarvam-1.md), [`quant_rollout_mismatch_pytorch_balanced_qwen2.5-coder-1.5b.md`](quant_rollout_mismatch_pytorch_balanced_qwen2.5-coder-1.5b.md), [`quant_rollout_mismatch_pytorch_vllm_w8a16_qwen2.5-coder-1.5b.md`](quant_rollout_mismatch_pytorch_vllm_w8a16_qwen2.5-coder-1.5b.md), and Team 12 `#908`.
 
 ```bash
 uv run --no-project --with numpy --with transformers --with pyyaml --with safetensors --with torch \

@@ -2178,7 +2178,7 @@ rows are in `teams/09-evaluation/decontam/benchmarks.toml` (fingerprints v3).
 | BBH | [`lukaemon/bbh`](https://huggingface.co/datasets/lukaemon/bbh) @ `982bb89f` | Suzgun et al. (mirror has no licence tag) | **MIT** per the original release; the Hub mirror declares none | needs TSAI decision |
 | MATH-500 | derived from [`hendrycks/competition_math`](https://huggingface.co/datasets/hendrycks/competition_math) @ `71b758ec` | Hendrycks et al. | **MIT** (the derived `HuggingFaceH4/MATH-500` carries no Hub tag) | allowed (evaluation only; cite the original) |
 
-**Excluded — HellaSwag, `status = excluded`.** Do not fingerprint it, score it as a diagnostic only, and ask TSAI
+**Excluded — HellaSwag, `status = excluded` (TSAI ruling: 28 Nov 2026).** Do not fingerprint it, score it as a diagnostic only, and ask TSAI
 before quoting it in a release. **wikiHow, Inc. filed a DMCA takedown on 2026-09-14** naming
 `github.com/rowanz/hellaswag`; the repository is blocked and returns **HTTP 451**. The dataset card says MIT, but
 that grant covers the authors' release, not the wikiHow article text that about 45k of the 70k contexts are taken
@@ -2194,7 +2194,7 @@ WebArena, WorkArena, BrowseComp, OSWorld, Aider Polyglot.
 
 | Set | Source | Language / Domain | Generator | Licence | Decision |
 |---|---|---|---|---|---|
-| `rl-indic-hawp-hi` | [`hellomasaya/hawp`](https://github.com/hellomasaya/hawp) (LTRC, IIIT-Hyderabad, LREC 2022) | Hindi / RL arithmetic (2,336 human problems with `Equation`) | none (human-written, LREC 2022) | unstated (no `LICENSE` file in repo, checked 28 Nov) | needs TSAI decision |
+| `rl-indic-hawp-hi` | [`github.com/hellomasaya/hawp`](https://github.com/hellomasaya/hawp) (LTRC, IIIT-Hyderabad, LREC 2022; not on Hugging Face; also `lighteval/HAWP` eval set) | Hindi / RL arithmetic (2,336 human problems with `Equation`; Team 9 `#909`: `0/2,336` flagged on v2 & v3) | none (human-written, LREC 2022) | unstated (no `LICENSE` file in repo, checked 28 Nov) | needs TSAI decision |
 | `sft-indic-hindichat` | [`rishiraj/hindichat`](https://huggingface.co/datasets/rishiraj/hindichat) | Hindi / SFT chat (10,000 rows per card) | not stated on card | `cc-by-nc-4.0` (HF tag) | needs TSAI decision |
 | `sft-indic-hindi-187k` | [`guneetsk99/hindi_instruction_set_187K`](https://huggingface.co/datasets/guneetsk99/hindi_instruction_set_187K) | Hindi / SFT instructions (~187k rows) | not stated (empty card) | `cc-by-nc-nd-4.0` (HF tag) | needs TSAI decision |
 | `sft-indic-indic-instruct-hi-anudesh` | [`ai4bharat/indic-instruct-data-v0.1`](https://huggingface.co/datasets/ai4bharat/indic-instruct-data-v0.1) (`anudesh`, hi) | Hindi / SFT chat (7,577 crowd prompts) | Llama-2-70B (Llama 2 Community Licence) responses | `cc-by-4.0` (Airavata report, `arXiv 2401.15006`) | needs TSAI decision |
@@ -2202,3 +2202,5 @@ WebArena, WorkArena, BrowseComp, OSWorld, Aider Polyglot.
 | `sft-indic-indic-instruct-hi-lm-sys` | [`ai4bharat/indic-instruct-data-v0.1`](https://huggingface.co/datasets/ai4bharat/indic-instruct-data-v0.1) (`lm_sys`, hi) | Hindi / SFT chat (50,000 rows) | mixed chat models (some closed) | LMSYS-Chat-1M Dataset License Agreement (Airavata report) | needs TSAI decision |
 
 **Flag on existing `sft-indic-indic-instruct-hi` (`wikihow` subset, 6,055 Hindi rows):** `ai4bharat/indic-instruct-data-v0.1` `wikihow` carries `CC-0` in the Airavata report (`arXiv 2401.15006`), but wikiHow content was the basis of the 2026-09-14 DMCA takedown on HellaSwag (`HTTP 451`); ask TSAI before staging the `wikihow` subset.
+
+**Note on `rl-indic-hawp-hi` (Team 9 check `#909`, 29 Nov 2026):** Team 9 checked `github.com/hellomasaya/hawp` (not on Hugging Face) against fingerprints v2 and v3 (`#909`): `0/2,336` flagged. Because HAWP is also an evaluation set (`lighteval/HAWP`), if TSAI admits it for RL training, Team 10 will never report a HAWP benchmark score.
