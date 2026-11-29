@@ -1,0 +1,35 @@
+# Team 11 (Release): Capstone Lab 5 evidence list
+
+**Date:** 29 Nov 2026
+**Owner of this file:** the Release lead (@pyru)
+
+This file lists each task of the Release brief for Capstone Lab 5, with its evidence. It is due on Wed 2 Dec 2026,
+7:00 AM IST. The Release lead was named as its owner in the G11 channel on 28 Nov.
+
+The evidence is a file on main and the pull request that merged it, with the merge commit. A pull request that is
+still open is marked as open.
+
+## Tasks
+
+| # | Task from the brief | Evidence | Status |
+|---|---|---|---|
+| Build | The model card, with an owner team for each section | `model_card/model_card_outline.md`, merged in [#878](https://github.com/theschoolofai/era-v5-lab/pull/878) (`00544974`). `model_card/model_card_v0.md`, in [#922](https://github.com/theschoolofai/era-v5-lab/pull/922) (open) | The outline is done. TSAI approved #922. It waits for the OKs of the Data B, Post-training and KE2 leads |
+| Build | The release checklist: what the release needs from each team, and by when | `release/release_checklist.md`, merged in [#878](https://github.com/theschoolofai/era-v5-lab/pull/878) (`00544974`) | Done |
+| 1 | The decision log: decisions, experiments and jobs | `records/decision_log.md`, merged in [#877](https://github.com/theschoolofai/era-v5-lab/pull/877) (`1d0c4509`) and [#921](https://github.com/theschoolofai/era-v5-lab/pull/921) (`896a1845`) | Done. The date of the tokenizer decision waits for the Tokenizer lead |
+| 2 | The combined repository: one README that runs each stage on a sample, and what each team contributed | `release/combined_repository.md`, merged in [#879](https://github.com/theschoolofai/era-v5-lab/pull/879) (`a981f618`). `release/combined_readme_v0.md`, merged in [#943](https://github.com/theschoolofai/era-v5-lab/pull/943) (`280000c1`) | Done as draft v0. Release ran each stage on main except stage 1, which waits for Data A's command on a public sample |
+| 3 | The papers: the run report, with a section for each team, an owner and a date for each section, and a claim table | `report/report_outline.md`, merged in [#880](https://github.com/theschoolofai/era-v5-lab/pull/880) (`fd4da0f9`) and [#921](https://github.com/theschoolofai/era-v5-lab/pull/921) (`896a1845`) | Done. The second, shorter paper waits for TSAI to name its result |
+| 4 | Publish: the site plan, the Hugging Face upload checklist and the laptop run | `release/publish_plan.md`, merged in [#881](https://github.com/theschoolofai/era-v5-lab/pull/881) (`37f5d892`) and [#921](https://github.com/theschoolofai/era-v5-lab/pull/921) (`896a1845`) | Done. The text of the site home page is in [#993](https://github.com/theschoolofai/era-v5-lab/pull/993) (open), where TSAI asked for changes |
+| 4 | Publish: the dataset card | [text: waiting for Release] | In progress. Data A's own data card is in [#975](https://github.com/theschoolofai/era-v5-lab/pull/975) (open), and the dataset card links to it |
+| 5 | The delivery table: what each team delivers, when, and what is blocked | `release/release_checklist.md`, merged in [#878](https://github.com/theschoolofai/era-v5-lab/pull/878) (`00544974`) | Done |
+| 6 | The licence and safety section of the model card | `model_card/model_card_v0.md`, in [#922](https://github.com/theschoolofai/era-v5-lab/pull/922) (open): Licence and attribution, Personal data, Intended use, Limitations and risks, Safety evaluation | TSAI approved #922. The licence texts of Data A and Post-training are still to come |
+| 7 | The weekly public progress post | `release/publish_plan.md` (The weekly progress post), merged in [#881](https://github.com/theschoolofai/era-v5-lab/pull/881) (`37f5d892`) | The post for week 4 is drafted. It waits for the dashboard link from Monitoring, and for TSAI to say where it goes |
+
+## Checks
+
+- Each file above is on main at the merge commit given, or in the open pull request named.
+- `check_style.py` gives 0 errors on each Release file above that is on main.
+- This file names teams and GitHub handles only, and nothing from the internal list in `public_internal.md`.
+
+## Changes to this file
+
+- 29 Nov 2026: first version.
