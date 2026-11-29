@@ -1,0 +1,13 @@
+{
+  "run_id": "corpus-v1-shape",
+  "stages": {
+    "shards": {
+      "tokenizer": "teams/03-tokenizer/release/tokenizer.json",
+      "dataset_version": "corpus-v1",
+      "split": "all",
+      "validation_fraction": 1.0,
+      "validation_seed": 20261101,
+      "pack_table": "out/freeze/job/pack_metadata.json"
+    }
+  }
+}
