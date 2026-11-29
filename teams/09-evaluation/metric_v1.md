@@ -1,6 +1,7 @@
 # metric_v1: the main metric across tokenizers (Lab 5, design 4)
 
-Draft for review. Owner: `raghavTayal`. Task 2 (validation shards, bits per byte per pack and lane) uses this definition.
+Accepted by TSAI as the lab definition of bits per byte (#971 review, 29 Nov 2026). Team 9 (Evaluation). Task 2
+(validation shards, bits per byte per pack and lane) uses this definition.
 
 The brief: define the main metric so two tokenizers compare (bits per byte on fixed held-out bytes), with one fixed
 segmentation per text, and list the downstream tasks beside it, including code and arithmetic.
@@ -203,14 +204,14 @@ so that its own unit does not depend on the tokenizer. Rows come from the mini-b
 | Check results for c1, c2, BrahmicTokenizer-131K (section 2) | same | Final for those tokenizer files |
 | Digit and indentation tokens (section 5) | same | Final for p1536 and C3 |
 | Dry run 2 bpb and per-slice counts (sections 1, 3) | TSAI's run `dryrun2-1234` (#869), read from its `metrics.jsonl` at step 1,221 | Final for dry run 2 (one run, one seed) |
-| #929 numbers quoted (noise, SE, item counts) | Rahul's #929 (RTX 3070 laptop) | As in #929 (draft PR) |
+| #929 numbers quoted (noise, SE, item counts) | Team 9's mini-benchmark, #929 (RTX 3070 laptop) | As merged in #929 |
 | Tests: 25 passed; Team 9 suite 263 passed, 4 skipped | Apple M1 laptop, same environment | At this PR's head |
 | Effect of the segmentation on bpb | not measured yet | Open: needs a `bpb@seg` scorer and the step 1,221 weights (section 8) |
 
 ## 8. Open points
 
 - **A scorer for `bpb@seg`.** Team 5's `DocumentWindows` works per document; scoring pieces needs a piece-level
-  dataset that reads the segmentation file and runs each piece from BOS. Proposal: Team 9 (`raghavTayal`) adds it in
+  dataset that reads the segmentation file and runs each piece from BOS. Proposal: Team 9 adds it in
   `harness_lab`, reusing Team 5's model loading, with the same byte-conservation check.
 - **Effect on the score.** With that scorer and the step 1,221 weights, score `heldout_v1` as `bpb@tokwin` and as
   `bpb@seg:6ab99203…`, and report the difference per slice.
@@ -218,7 +219,7 @@ so that its own unit does not depend on the tokenizer. Rows come from the mini-b
   `cuts_sha256` in that file's manifest.
 - **BrahmicTokenizer-131K.** It has 10 pieces over the window, so comparing against it needs a rebuilt file and new
   scores for every tokenizer in that comparison. It is not a candidate now (p1536 is frozen), so the file is not
-  rebuilt for it. TSAI decides whether a comparison with it is needed; if so, Team 9 (`raghavTayal`) rebuilds the file
+  rebuilt for it. TSAI decides whether a comparison with it is needed; if so, Team 9 rebuilds the file
   for all compared tokenizers and reruns the scores.
 - **Packs and lanes.** `heldout_v1` has slices, not packs. Task 2 maps the validation shards' packs to the 6 lanes
   (`pack_table.json`) and reports both the pooled and the mean lane scores.
