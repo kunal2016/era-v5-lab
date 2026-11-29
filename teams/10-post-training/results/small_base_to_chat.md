@@ -1,7 +1,7 @@
 # Small base-to-chat run: SmolLM2-360M, Dolly SFT then GRPO on GSM8K (Lab 5, 28-29 Nov 2026)
 
-**Status: draft.** The SFT half is final. The GRPO half of run v5 is **invalid** (stop-token bug, below) and is being
-re-run; its numbers are kept here only as the record of the bug.
+**Status: draft.** SFT (run v5) and GRPO (run k5, commit `e7ee38e6`) are final. The GRPO half of run v5 is **invalid**
+(stop-token bug, below); its numbers are kept only as the record of the bug.
 
 **Evidence level: surrogate, one seed.** SmolLM2-360M base (dense, tied head, its own tokenizer) continues E9
 (`e9_sft_before_rl.md`): E9 screened SFT models for RL signal but never ran RL. What transfers to the capstone is the
@@ -41,6 +41,33 @@ a 1-point gap is within noise). Hybrid Muon is 18% slower, ends with a lower las
 the last 20 updates, slightly worse test bpb and four times the forgetting (+0.040 vs +0.010; english, code and Indic
 groups all worse). At E9's recipe, Muon gives no SFT gain here and forgets more.
 
+## GRPO results (run k5, valid)
+
+Both arms start from SFT AdamW. objective_v1, 16 prompts x 8 samples per step at temperature 1, max 384 new tokens,
+lr 1e-6 (Hybrid: Muon lr 2e-5), 100 steps each, rollouts end on `<|im_end|>`. Screen: 128 train prompts x 8 samples.
+
+| | value |
+|---|---|
+| screen samples at the 384-token cap | 1.95% (mean 73 tokens) |
+| screen pass rate | 2.25% |
+| mixed prompts (0 < passes < 8) | 20 of 128 = 15.6% (histogram 0:108, 1:18, 2:1, 3:1) |
+| groups carrying gradient per step (of 16) | AdamW 4.5, Hybrid Muon 4.7 |
+| step time (T4) | AdamW 112 s, Hybrid Muon 113 s |
+| held-out reward (256 problems, k=1), step 0 -> 100 | AdamW 2.0% -> 3.1%, Hybrid Muon 2.0% -> 2.3%; range 0.8-3.5% with no trend |
+
+| model | GSM8K acc (300, greedy) | closed turn | Dolly test bpb | format valid (200) | forgetting bpb |
+|---|---|---|---|---|---|
+| SFT AdamW (start) | 3.0% | 95% | 0.650 | 166 | 0.995 |
+| + GRPO AdamW | 3.0% | 95% | 0.650 | 162 | 0.995 |
+| + GRPO Hybrid Muon | 2.3% | 95% | 0.650 | 158 | 0.995 |
+
+Reading: the screen clears E9's ~10% mixed-group line (15.6%), yet 100 GRPO steps changed nothing measurable with either
+optimizer: GSM8K and held-out reward move within noise (one problem in 300 is 0.33 points; held-out standard error is
+about 0.9 points), and bpb and forgetting are unchanged to the third decimal, so the weights barely moved. Mixed groups
+are necessary but not sufficient at this step size: about 4.5 gradient-carrying groups per step at lr 1e-6 over 100 steps
+is too little update. What this run does not show: that GRPO cannot help at 360M (a larger learning rate or more steps
+were not tried), or that Muon is worse for GRPO (the 0.7-point gap is 2 problems).
+
 ## GRPO in run v5: invalid (stop-token bug)
 
 The RL loop ended rollouts on the tokenizer's eos (`<|endoftext|>`), but a G10 ChatML turn ends with `<|im_end|>`.
@@ -58,4 +85,4 @@ SFT AdamW `5707a0413fb82dcccb8fe66d4b354ac66ae02a2b1543e21348b0db7a2852e8d1`, SF
 
 ## Cost
 
-Kaggle GPU: 10.82 h used of the 20 h plan (v1-v4 1.00 h of failed attempts, v5 9.82 h).
+Kaggle GPU: 15.84 h used of the 20 h plan (v1-v4 1.00 h of failed attempts, v5 9.82 h, k5 5.02 h).
