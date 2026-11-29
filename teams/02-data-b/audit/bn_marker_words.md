@@ -45,6 +45,8 @@ Rules are applied in this order; the CSV gives the first one a word fails.
    public FineWeb-2 `asm_Beng` (train, revision `af9c1333`, ODC-By 1.0). All 20,000 hold at least 5 of the
    Assamese-only letters ৰ ৱ, so the sample is Assamese, not mislabelled Bengali. This rule drops 28 words,
    among them ও, এ, এই, হয়, যে, সময়, কথা, এক and প্রথম.
+   Only counts are kept from this sample: the build streams it from the Hub and writes each word's document share,
+   with no document text, ids or URLs stored (FineWeb-2 is ODC-By 1.0).
 4. The two bn packs agree: max share / min share at most 1.3. Drops the news verbs বলেন and জানান.
 5. At least 2 code points (no word reaches this rule in this run: ও and এ already fail rule 3).
 6. A function word: pronouns, postpositions, conjunctions, auxiliaries and common verb forms. Content words, numbers
