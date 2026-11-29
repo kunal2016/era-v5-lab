@@ -105,9 +105,9 @@ class SyntheticContractLoader:
         return batch
 
     def next_batch_id(self) -> dict:
-        """{"position": global batch, "sha256": hash of this rank's next rows}; no consume."""
+        """{"position": global batch, "sha256": hash of the next global batch}; no consume."""
         position = self._position()
-        batch = self._local_batch(position)
+        batch = global_batch(position, self.seed)
         return {
             "position": position,
             "sha256": hashlib.sha256(batch.numpy().tobytes()).hexdigest(),
