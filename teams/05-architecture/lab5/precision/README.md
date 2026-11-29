@@ -22,7 +22,7 @@ Every number below is marked **measured**, **simulated** or **estimate**, with t
 Smallest tokens per expert (M, the rows of each expert GEMM [M, d] x [d, h]) from which per-tensor fp8 beats bf16 at
 every larger M measured, one whole expert, forward + backward, every cast counted, static compile:
 
-| expert (d x h) | NVIDIA L4, this folder (win > 2%) | H100, #1015 (win > 5%) |
+| expert (d x h) | NVIDIA L4, this folder (win > 2%) | H100, from draft PR #1015 (win > 5%) |
 |---|---:|---:|
 | dry run 2 (512 x 768) | none up to 16,384 (1.01x there) | none up to 16,384 |
 | Qwen3-30B-A3B (2,048 x 768) | 4,096 | none up to 16,384 |
@@ -36,15 +36,17 @@ The two GPUs agree for the widest expert and disagree for the 768-wide ones. #10
 also finds A1 winning at 16,384 (1.10x), so the difference comes from the GPU, not the benchmark; see
 [Against the H100 result](#against-the-h100-result-in-1015). In the trainer as configured, no shape wins (below).
 
+Every H100 number in this README comes from #1015, which is still a draft; none was measured here.
+
 ## Answer for the trainer
 
 - **fp8 is not reachable in the current trainer, and would be slower if forced.** The trainer runs eager and only
   accepts fp32 or bf16 (below). On the L4, eager per-tensor fp8 runs at **0.19x to 0.28x** of bf16 for the A1 expert
   (measured, `results/2026-11-28-l4/eager/`), because nothing fuses the casts.
 - **With a static compile**, fp8 can win, but only for large expert GEMMs: on the L4 from about 4,096 tokens per
-  expert at model widths 2,048 to 7,168 (below). On the H100 (#1015), only experts 1,536 to 2,048 wide win; 768-wide
-  experts, as in the #906 design examples A1 and B3, do not. The training GPUs decide, so for experts 768 wide the H100
-  result is the one to plan with: bf16.
+  expert at model widths 2,048 to 7,168 (below). On the H100 (draft PR #1015), only experts 1,536 to 2,048 wide win;
+  for 768-wide experts, as in the #906 design examples A1 and B3, bf16 was faster than every fp8 arm up to 16,384
+  tokens per expert (best 0.89x). That is a measurement on one H100, not a precision decision.
 - **Compiled per-tensor fp8 on the L4 sometimes returns non-finite gradients** (below), so any fp8 trial needs a
   non-finite check on every step.
 - Using fp8 for the experts would therefore need, in this order: a verified compiled backend, a routed or grouped
@@ -120,7 +122,7 @@ Speedup of `fp8_tensorwise` over `bf16`, one SwiGLU expert, forward + backward (
 
 ### Against the H100 result in #1015
 
-Per-tensor fp8 over bf16 at 16,384 tokens per expert, whole expert, static compile:
+The H100 column is from draft PR #1015, not measured here. Per-tensor fp8 over bf16 at 16,384 tokens per expert, whole expert, static compile:
 
 | design | L4 (this folder) | H100 (#1015) |
 |---|---:|---:|
@@ -166,7 +168,8 @@ reach:
 - **Non-finite gradients came back.** With per-linear compiles, DeepSeek-V3 at 4,096 returned non-finite values in the
   gate weight gradient in all three checking passes (372,736 to 609,280 of 14.7 million), with fp32 and with bf16
   weights; the whole-expert compile at the same shape was finite. #1015's script on the same L4 also returned
-  non-finite values for A1 at 4,096 (gate/up linear; its row still reads `status: ok`). Both are excluded. The cause
+  non-finite values for A1 at 4,096 (gate/up linear); its script wrote `status: ok`, and the committed row is set to
+  `invalid_nonfinite` from its `finite_*` flags (original value kept as `status_as_written`). Both are excluded. The cause
   is not known; every occurrence so far is compiled per-tensor fp8 on the L4, and bf16 was finite in every row.
 
 ## How this compares with the state of the art

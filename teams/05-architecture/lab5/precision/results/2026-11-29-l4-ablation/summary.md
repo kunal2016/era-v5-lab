@@ -11,7 +11,8 @@ NVIDIA L4 (compute capability 8.9, 72 W), torch 2.14.1+cu130, torchao 0.18.0, Co
   the per-tensor forward GEMM, as torchao runs it).
 - `invalid_nonfinite`: the fp8 step returned non-finite values; not a result. In this script's rows the non-finite
   values were in the gate weight gradient in all three checking passes (`nonfinite_per_pass`); in #1015's row the
-  `finite_*` fields are false for the up linear (its `status` field still reads `ok`).
+  `finite_*` fields are false for the up linear; its script wrote `status: ok`, changed here to `invalid_nonfinite`
+  (the original value is kept as `status_as_written`).
 - `preflight.json`: which arms run on this GPU and library versions (rowwise now compiles on the L4; blockwise and
   grouped need compute capability 9.0).
 
