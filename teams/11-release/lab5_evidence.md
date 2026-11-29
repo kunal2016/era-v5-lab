@@ -13,6 +13,7 @@ still open is marked as open.
 
 | # | Task from the brief | Evidence | Status |
 |---|---|---|---|
+| Objective | The launch announcement, approved | `launch/launch_announcement_v0.md`, merged in [#600](https://github.com/theschoolofai/era-v5-lab/pull/600) (`afa244b8`), [#603](https://github.com/theschoolofai/era-v5-lab/pull/603) (`88b5b233`), [#753](https://github.com/theschoolofai/era-v5-lab/pull/753) (`f74bce4d`) and [#796](https://github.com/theschoolofai/era-v5-lab/pull/796) (`c8021de3`) | TSAI merged the text. Before it goes public, its lines on the model design come out, as TSAI ruled on [#993](https://github.com/theschoolofai/era-v5-lab/pull/993). TSAI approves the final text |
 | Build | The model card, with an owner team for each section | `model_card/model_card_outline.md`, merged in [#878](https://github.com/theschoolofai/era-v5-lab/pull/878) (`00544974`). `model_card/model_card_v0.md`, in [#922](https://github.com/theschoolofai/era-v5-lab/pull/922) (open) | The outline is done. TSAI approved #922. It waits for the OKs of the Data B, Post-training and KE2 leads |
 | Build | The release checklist: what the release needs from each team, and by when | `release/release_checklist.md`, merged in [#878](https://github.com/theschoolofai/era-v5-lab/pull/878) (`00544974`) | Done |
 | 1 | The decision log: decisions, experiments and jobs | `records/decision_log.md`, merged in [#877](https://github.com/theschoolofai/era-v5-lab/pull/877) (`1d0c4509`) and [#921](https://github.com/theschoolofai/era-v5-lab/pull/921) (`896a1845`) | Done. The date of the tokenizer decision waits for the Tokenizer lead |
@@ -22,7 +23,8 @@ still open is marked as open.
 | 4 | Publish: the dataset card | None yet. The planned file is `release/dataset_card_v0.md` | In progress. Data A's own data card is in [#975](https://github.com/theschoolofai/era-v5-lab/pull/975) (open), and the dataset card links to it |
 | 5 | The delivery table: what each team delivers, when, and what is blocked | `release/release_checklist.md`, merged in [#878](https://github.com/theschoolofai/era-v5-lab/pull/878) (`00544974`) | Done |
 | 6 | The licence and safety section of the model card | `model_card/model_card_v0.md`, in [#922](https://github.com/theschoolofai/era-v5-lab/pull/922) (open): Licence and attribution, Personal data, Intended use, Limitations and risks, Safety evaluation | TSAI approved #922. The licence texts of Data A and Post-training are still to come |
-| 7 | The weekly public progress post | `release/publish_plan.md` (The weekly progress post), merged in [#881](https://github.com/theschoolofai/era-v5-lab/pull/881) (`37f5d892`) | The post for week 4 is drafted. It waits for the dashboard link from Monitoring, and for TSAI to say where it goes |
+| 7 | The weekly public progress post | `release/publish_plan.md` (The weekly progress post), merged in [#881](https://github.com/theschoolofai/era-v5-lab/pull/881) (`37f5d892`) | The post for week 4 is drafted. It waits for the dashboard link from Monitoring, and for TSAI to say where it goes. Its words on the model design come out before it goes public, as TSAI ruled on [#993](https://github.com/theschoolofai/era-v5-lab/pull/993). The post for week 5: none yet |
+| Every team | Reply in the team channel within 2 hours, and name one owner of the evidence list | The G11 channel, 28 Nov. The chat is internal, so this file does not link it | Done |
 
 ## Checks
 
@@ -33,3 +35,4 @@ still open is marked as open.
 ## Changes to this file
 
 - 29 Nov 2026: first version.
+- 29 Nov 2026: rows for the objective of the brief and for the tasks of every team, after a check against the brief.
