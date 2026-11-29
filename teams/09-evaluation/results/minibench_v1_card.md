@@ -50,13 +50,13 @@ The task pins, selection counts and arithmetic seed are in [`minibench_v1.yaml`]
 
 ### Which scores may pick or block a config
 
-A config is a quantization format, a rollout policy or a checkpoint. Only the scores marked "yes" may decide one. Label-only scores are reported next to them and never decide. Until the suite is calibrated on real checkpoints, the Tier A guard still makes the decisions (see the status note at the top).
+A config is a quantization format, a rollout policy or a checkpoint. Only the scores marked "yes" may decide one. The "yes" rows are proposed until TSAI confirms them. Label-only scores are reported next to them and never decide. Until the suite is calibrated on real checkpoints, the Tier A guard still makes the decisions (see the status note at the top).
 
 | Score | Tasks | May pick or block a config | Why |
 |---|---|---|---|
-| Held-out bpb | 15 slices, the equal-language Indic mean, all bytes pooled | Yes | Team 5's `heldout_g5_v1`, protected by the F2 set |
-| Accuracy and gold bpb | MMLU; MILU Hindi, Telugu, Tamil and Bengali | Yes | Cleared by fingerprints v2 (the freeze set) |
-| Accuracy and gold bpb | The five arithmetic tasks | Yes | Generated locally from a fixed seed |
+| Held-out bpb | 15 slices, the equal-language Indic mean, all bytes pooled | Yes (proposed) | Team 5's `heldout_g5_v1`, protected by the F2 set |
+| Accuracy and gold bpb | MMLU; MILU Hindi, Telugu, Tamil and Bengali | Yes (proposed) | Cleared by fingerprints v2 (the freeze set) |
+| Accuracy and gold bpb | The five arithmetic tasks | Yes (proposed) | Generated locally from a fixed seed |
 | Accuracy and gold bpb | ARC-Easy, ARC-Challenge | No, label-only | Diagnostic, not cleared for contamination |
 | Gold bpb of the reference code | HumanEval, MBPP | No, label-only | Diagnostic, not cleared for contamination |
 | Accuracy and gold bpb | HellaSwag | No, label-only | Diagnostic and internal only; TSAI decides public tables |
@@ -73,7 +73,7 @@ These are seeded replays of the dry run 2 model shape (untrained weights, seed 1
 | Quick | RTX 3070 Laptop GPU, bf16, Torch 2.11.0+cu126 | 6.7 s (6.6–6.7) | 2.3 s | 2.4 s |
 | Full | Ryzen 9 5900HX, 8 threads, fp32, Torch 2.14.1 CPU | 2,586.3 s (one run) | 2,180.4 s | 404.0 s |
 | Quick | Ryzen 9 5900HX, 8 threads, fp32, Torch 2.14.1 CPU | 129.2 s (129.2–139.3) | 24.7 s | 103.5 s |
-| Existing Tier A reference | TSAI's GPU eval slot (GPU model not given in #549), bf16 | 168.8 s | | 970 items, plus checkpoint loading |
+| Existing Tier A reference | The eval slot (GPU model not given in #549), bf16 | 168.8 s | | 970 items, plus checkpoint loading |
 | Existing Tier A reference | Another Windows 11 laptop, 8 logical cores (CPU model not recorded), fp32, Torch 2.14.1 CPU | 658.8 s | | 970 items on the T1 shape, including export |
 
 The two Tier A rows come from other machines, so they are a rough guide only. The first is TSAI's dry run 1 result on #549 ([evaluation timing](../eval_schedule.md#3-interval-time-per-checkpoint-and-the-gpu-slot)). The second is the 15 Nov CPU watcher test ([log](../harness_lab/logs/watcher_cpu_test.log)).
