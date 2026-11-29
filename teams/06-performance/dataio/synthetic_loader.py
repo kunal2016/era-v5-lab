@@ -1,9 +1,16 @@
 """Deterministic synthetic factory for the Team 7 loader contract.
 
-This is a test fixture, not the training loader. ``dataio/loader.py`` is owned by the
-loader implementation and stays untouched; this factory exists so the contract in
-``teams/07-infrastructure/ckpt/loader_contract.py`` can be exercised before the real
-shards, tokenizer and packing format arrive.
+This is a test fixture, not the training loader. It supports two negative-control
+tests of ``teams/07-infrastructure/ckpt/loader_contract.py``: per-rank state and a
+consuming peek. Production loader tests belong to #991; this module does not claim
+shard-v1, mixture-share, packing or trainer/Checkpointer integration coverage.
+
+The ledger is deliberately tiny: eight global rows, each containing five int64
+values (a four-position toy sequence plus one next-token value). Eight rows allow
+world sizes 1, 2 and 4, including the checker's 2-to-1 reshard. Seed and batch number
+select distinct deterministic contents, so consuming a peek changes the next batch.
+Both negative tests first require this unmodified factory to pass, then require
+the diagnostic for their injected defect. No tokenizer, files or GPU are needed.
 
 The batch is a fixed global ledger row:
 
