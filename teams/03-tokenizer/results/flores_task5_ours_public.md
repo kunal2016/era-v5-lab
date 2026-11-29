@@ -9,6 +9,8 @@ Made by `harness/flores_ours.py`, with the method of `flores_task5.py` (same FLO
 
 ## Tokens per word (lower is better)
 
+*Table: public stand-in, not sample v0.*
+
 | Tokenizer | Ids | Hi | Mr | Bn | As | Ta | Te | Kn | Ml | Gu | Pa | Or | Sa | En | Fr | De | Es | Ru | Zh | Ja | Ko | **Indic mean** |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | p1536 (frozen) | 131,072 | 1.558 | 1.980 | 2.057 | 2.109 | 2.359 | 2.334 | 2.496 | 2.807 | 1.976 | 1.721 | 2.125 | 3.061 | 1.237 | 1.577 | 1.832 | 1.500 | 3.140 | 21.448* | 49.739* | 4.048 | **2.139** |
@@ -21,6 +23,8 @@ Made by `harness/flores_ours.py`, with the method of `flores_task5.py` (same FLO
 
 ## Tokens against p1536 (negative = fewer tokens than p1536)
 
+*Table: public stand-in, not sample v0.*
+
 | Tokenizer | Hi | Mr | Bn | As | Ta | Te | Kn | Ml | Gu | Pa | Or | Sa | En | Fr | De | Es | Ru | Zh | Ja | Ko | **Indic total** |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | plain 100MB 100k | -12.1% | -9.6% | -13.0% | -12.6% | -3.2% | -4.8% | -3.9% | -3.7% | -6.1% | -10.1% | -11.5% | -27.9% | +3.3% | +40.3% | +52.6% | +42.3% | +135.7% | +122.6% | +90.7% | +149.3% | **-8.2%** |
@@ -29,6 +33,8 @@ Made by `harness/flores_ours.py`, with the method of `flores_task5.py` (same FLO
 | SuperBPE 100MB t180k→200k | -33.0% | -20.7% | -24.0% | -24.4% | -15.7% | -18.8% | -18.0% | -16.8% | -21.3% | -27.1% | -23.1% | -36.1% | -20.9% | +29.4% | +41.3% | +32.9% | +93.3% | +91.0% | +65.5% | +132.3% | **-22.1%** |
 
 ## Bytes per token (higher is better)
+
+*Table: public stand-in, not sample v0.*
 
 | Tokenizer | Hi | Mr | Bn | As | Ta | Te | Kn | Ml | Gu | Pa | Or | Sa | En | Fr | De | Es | Ru | Zh | Ja | Ko |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -40,6 +46,8 @@ Made by `harness/flores_ours.py`, with the method of `flores_task5.py` (same FLO
 
 ## Lossless (share of sentences where decode(encode(x)) equals x after the normalizer)
 
+*Table: public stand-in, not sample v0.*
+
 | Tokenizer | Hi | Mr | Bn | As | Ta | Te | Kn | Ml | Gu | Pa | Or | Sa | En | Fr | De | Es | Ru | Zh | Ja | Ko |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | p1536 (frozen) | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
@@ -49,6 +57,8 @@ Made by `harness/flores_ours.py`, with the method of `flores_task5.py` (same FLO
 | SuperBPE 100MB t180k→200k | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
 
 ## Files
+
+*Table: public stand-in, not sample v0.*
 
 | Tokenizer | sha256 of the tokenizer.json |
 |---|---|
