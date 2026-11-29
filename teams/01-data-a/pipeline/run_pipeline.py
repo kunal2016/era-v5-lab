@@ -1,4 +1,5 @@
-"""One command for Data A's pipeline: clean -> overlap -> optional H3 -> dedup -> apply -> F2 -> survivor loss -> ledger -> shards.
+"""One command for Data A's pipeline: clean -> overlap -> optional H3 -> dedup -> apply -> F2 -> survivor loss -> ledger -> shards
+-> reconcile -> leak (shards, reconcile and leak when configured).
 
   python -I teams/01-data-a/pipeline/run_pipeline.py --config teams/01-data-a/pipeline/pipeline.json [--plan]
 

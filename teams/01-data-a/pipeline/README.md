@@ -15,11 +15,11 @@ Data A's pipeline, as one command: `run_pipeline.py --config <file>`. It runs (o
 | | |
 |---|---|
 | **Order** | clean → overlap → H3 (when configured) → dedup → **apply the remove list** → **F2** → **survivor loss** → **ledger** → **shards** → **reconcile** → **leak** (when configured) |
-| **Shards and reconcile** | Run only when the config has `stages.shards` (and `stages.reconcile`); without them the run ends at the ledger. **The production job configures both**, and a run with an [expected inventory](#expected-inventory) is refused without them |
+| **Shards and reconcile** | Run only when the config has `stages.shards` (and `stages.reconcile`); without them the run ends at the ledger. **The production job configures both**, and a run with an [expected inventory](#expected-inventory) is refused without them. The [leak check](#leak-check) (`stages.leak`) is optional and runs after reconcile, on shards written with `split: "all"` |
 | **In** | the raw parts and their input manifest (clean in `"mode": "run"`), or the folders TSAI's clean, overlap and dedup jobs returned (`"mode": "adopt"`) |
-| **Out** | token shards (G3's frozen p1536 tokenizer) · `pipeline_manifest.json` · the ledger, one row per document · the reconciliation, one status per kept document · filtered Parquet (`deduped/`, `final/`), kept or dropped at the end (`"intermediates"`) |
-| **New in this folder** | `run_pipeline.py` · `stage_args.py` · `apply_dedup.py` · `f2_pool.py` · `survivor_loss.py` · `ledger.py` · `reconcile_shards.py` · `inventory_check.py` · `hashing.py` · `arrowtools.py` · `runlock.py` · `clean_job.py` · `clean_manifest.py` · `clean.json` · `pipeline.json` · `local_trial/` · **648 tests** |
-| **Reused, never copied** | `spec_v1/run_tokenizer_sample.py` and `clean.py` (#244); the job uses `spec_v1_1/clean.py` through `pipeline/clean_job.py` · `dedup/overlap.py`, `dedup/h3.py`, `dedup/dedup.py` · `spec_v1/run_f2.py` · `shards/run_shards.py`, `shard_writer.py`, `provenance.py`, `pack_table.py`, `verify_shards.py` (**144 tests**) |
+| **Out** | token shards (G3's frozen p1536 tokenizer) · `pipeline_manifest.json` · the ledger, one row per document · the reconciliation, one status per kept document · with `stages.leak`, the leak check of train against validation shards · filtered Parquet (`deduped/`, `final/`), kept or dropped at the end (`"intermediates"`) |
+| **New in this folder** | `run_pipeline.py` · `stage_args.py` · `apply_dedup.py` · `f2_pool.py` · `survivor_loss.py` · `ledger.py` · `reconcile_shards.py` · `inventory_check.py` · `hashing.py` · `arrowtools.py` · `runlock.py` · `clean_job.py` · `clean_manifest.py` · `clean.json` · `pipeline.json` · `local_trial/` · **714 tests** |
+| **Reused, never copied** | `spec_v1/run_tokenizer_sample.py` and `clean.py` (#244); the job uses `spec_v1_1/clean.py` through `pipeline/clean_job.py` · `dedup/overlap.py`, `dedup/h3.py`, `dedup/dedup.py` · `spec_v1/run_f2.py` · `shards/run_shards.py`, `shard_writer.py`, `provenance.py`, `pack_table.py`, `verify_shards.py`, `validation_slice.py`, `leak_check.py` (**194 tests**) |
 | **Needs** | Python 3.11+ (tested on 3.13) with `pyarrow`; for the shard stage `numpy`, `tokenizers` and `torch` (`shard_writer.py` imports G6's `dataio`, which imports torch); `ftfy`, `tree-sitter` and `tree-sitter-language-pack` for the clean job (`spec_v1/requirements.txt`); `numpy`, `scipy` and `pygments` to run overlap and dedup locally; `pytest` for the tests. Install them into the environment itself: every script runs with `python -I`. The job pins one environment for every stage, H3's packages included (Python 3.12, PyArrow 23.0.1): `jobs/2026-11-19-first-training/requirements_pipeline.txt`; H3 also needs an offline LaBSE model |
 | **Measured** | rehearsal from raw (code-go, 3 parts of tokenizer sample v0): **40 of 40 checks**, 84,139 raw → 77,661 kept → 76,795 in 2 shards, every document accounted for ([details](#measured-on-real-data)) |
 
@@ -250,6 +250,7 @@ What runs after what, and which folder each job reads and writes. Every hand-ove
 | 04 | **pipeline** | `run_pipeline.py`: apply → F2 → survivor loss → ledger | `cleaned/`, `dedup/` | `deduped/`, `final/`, `report/`, `ledger/`, `pipeline_manifest.json` | always run |
 | 05 | **shards** | `shards/run_shards.py` → `shard_writer.py` (#39), p1536 | `final/`, the manifest, the tokenizer, the job's pack table | `cleaning_pipeline.json`, `shards/` | `stages.shards`: required |
 | 06 | **reconcile** | `reconcile_shards.py` | `ledger/`, `shards/` | `reconcile/` | `stages.reconcile`: required |
+| 07 | **leak** | `shards/leak_check.py` | `shards/` | `leak/` | `stages.leak`: optional (needs `stages.shards.split: "all"`) |
 
 **How the jobs hand over.** When TSAI runs 01 to 03 as separate jobs, the run config adopts the folders they return, `{"mode": "adopt", "output": "<folder>"}`, and the runner checks each one before going on:
 - overlap read every cleaned part;
@@ -304,7 +305,7 @@ flowchart LR
     dedup["03 dedup<br/>dedup.py · #255"]:::tsai
   end
 
-  subgraph RUNNER["run_pipeline.py · apply to ledger always run; shards and reconcile when configured (the job configures both)"]
+  subgraph RUNNER["run_pipeline.py · apply to ledger always run; shards and reconcile when configured (the job configures both); leak when configured"]
     direction LR
     apply["04 apply<br/>apply_dedup.py"]:::mine
     f2["05 f2 · per split<br/>run_f2.py or f2_pool.py"]:::mine
@@ -312,6 +313,7 @@ flowchart LR
     led["07 ledger<br/>ledger.py"]:::mine
     shards["08 shards · p1536<br/>run_shards.py"]:::mine
     rec["09 reconcile<br/>reconcile_shards.py"]:::mine
+    leak["10 leak · split all<br/>leak_check.py"]:::mine
   end
 
   inv[["expected_inventory.json"]]:::data
@@ -334,6 +336,9 @@ flowchart LR
   led -.->|"kept docs"| rec
   tokens -.->|"docs.parquet"| rec
   rec ==> recout[["reconcile/<br/>a status per kept doc"]]:::out
+  tokens -.->|"train + validation"| leak
+  rec -->|"after"| leak
+  leak ==> leakout[["leak/<br/>leaks.csv, summary"]]:::out
   inv -.->|"before shards"| shards
   inv -.->|"after reconcile"| rec
 
