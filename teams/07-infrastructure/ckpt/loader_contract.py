@@ -9,7 +9,9 @@ A loader must offer:
                            the shard list), the same on every rank (no per-rank or per-worker positions)
     load_state_dict(d)  -> continue from that state; raise ValueError if d["manifest"] is not this loader's data
     next_batch_id()     -> {"position": ..., "sha256": <hash of the next GLOBAL batch's content>}, without consuming
-                           it, the same on every rank (the Checkpointer saves rank 0's and every rank checks it)
+                           it, the same on every rank (the Checkpointer saves rank 0's and every rank checks it).
+                           sha256 is hashlib.sha256 of the bytes next() returns at world size 1 (tensor: its
+                           numpy bytes), so it changes after every next()
     next()              -> the next batch (tensor or anything hashable via bytes)
     add_skip(n)         -> skip the next n batches (rollback)
 
@@ -87,12 +89,60 @@ def check(factory, steps=20, cut=7, world=2) -> list:
         problems.append("next_batch_id() differs between ranks at the same step: it must name the global batch "
                         "(hash all its rows), since the Checkpointer saves rank 0's and every rank compares its own "
                         "to it, so any restore on more than one rank fails")
+    problems += _id_check(factory, steps, cut, world)
     if len(set(states)) > 1:
         problems.append("state_dict differs between ranks at the same step: it must be one global ledger "
                         "offset, or a restore at another world size repeats or skips data")
     elif states:
         problems += _reshard_check(factory, json.loads(states[0]), cut, world)
     return problems
+
+
+def _walk_ids(loader, n, where) -> tuple:
+    """n steps of (id, next()); at world size 1 the id's sha256 must be the hash of the batch next() returns."""
+    ids, prev = [], None
+    for i in range(n):
+        peek = loader.next_batch_id()
+        if peek == prev:
+            return ids, [f"{where}, batch {i}: next_batch_id() did not change after next()"]
+        if peek.get("sha256") != hashlib.sha256(_bytes(loader.next())).hexdigest():
+            return ids, [f"{where}, batch {i}: next_batch_id()['sha256'] is not the sha256 of the batch next() "
+                         "returns right after (at world size 1 that is the whole global batch)"]
+        ids.append(peek)
+        prev = peek
+    return ids, []
+
+
+def _id_check(factory, steps, cut, world) -> list:
+    """next_batch_id() must name the batch next() returns next (TSAI review 2 on #1002). At world size 1 that batch
+    is the whole global batch, so the sha256 is checked with no assumption about how ranks split rows, straight and
+    after load_state_dict + add_skip (rollback). At `world` ranks every rank's id must then equal the world-size-1
+    id at every step. A constant id, one that lags or leads a batch, or one that ignores skips fails here."""
+    ref, problems = _walk_ids(factory(0, 1), steps, "world size 1")
+    if problems:
+        return problems
+    b = factory(0, 1)
+    for _ in range(cut):
+        b.next()
+    st = json.loads(json.dumps(b.state_dict()))
+    e = factory(0, 1)
+    e.next_batch_id()  # peek before each change: a cached id must be dropped by load_state_dict and add_skip
+    e.load_state_dict(st)
+    e.next_batch_id()
+    e.add_skip(2)
+    after, problems = _walk_ids(e, 3, f"world size 1, after load at batch {cut} + add_skip(2)")
+    if problems:
+        return problems
+    if after != ref[cut + 2:cut + 5]:
+        return [f"after load at batch {cut} + add_skip(2), next_batch_id() does not name batches {cut + 2}.."]
+    for r in range(world):
+        a = factory(r, world)
+        for i in range(steps):
+            if a.next_batch_id() != ref[i]:
+                return [f"rank {r} of {world}, batch {i}: next_batch_id() differs from world size 1: it must name "
+                        "the global batch, the same on every rank"]
+            a.next()
+    return []
 
 
 def _rows(b) -> list:

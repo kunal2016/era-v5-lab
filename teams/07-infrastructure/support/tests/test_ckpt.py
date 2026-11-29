@@ -312,6 +312,44 @@ def test_t15_loader_with_per_rank_state_fails_the_contract():
     assert any("global ledger offset" in p for p in probs)
 
 
+def test_t15c_batch_id_not_tied_to_the_data_fails_the_contract():
+    """TSAI review 2 on #1002: an id that is constant, or names the batch before the next one, is the same on every
+    rank, so only checking it against the batch next() returns catches it. Also the rollback path: an id that names
+    a skipped batch, or a cached id that add_skip does not drop, would be saved and compared at restore unnoticed."""
+    import hashlib
+    from ckpt.loader_contract import check
+
+    def sha(t):
+        return hashlib.sha256(t.numpy().tobytes()).hexdigest()
+
+    class ConstantId(SyntheticLoader):
+        def next_batch_id(self):
+            return {"position": 0, "sha256": "constant"}
+
+    class LagsOne(SyntheticLoader):
+        def next_batch_id(self):
+            p = self._next_pos(self.position) - 1
+            return {"position": p, "sha256": sha(self._global(p))}
+
+    class IgnoresSkip(SyntheticLoader):
+        def next_batch_id(self):
+            return {"position": self.position, "sha256": sha(self._global(self.position))}
+
+    class StaleCache(SyntheticLoader):  # cache keyed on position only, so add_skip leaves it stale
+        _c = None
+
+        def next_batch_id(self):
+            if self._c is None or self._c[0] != self.position:
+                self._c = (self.position, super().next_batch_id())
+            return self._c[1]
+
+    for cls in (ConstantId, LagsOne, IgnoresSkip, StaleCache):
+        for world in (1, 2):
+            probs = check(lambda r, w: cls(SEED, 8, r, w), world=world)
+            assert any("not the sha256 of the batch next() returns" in p for p in probs), (cls.__name__, probs)
+    assert check(lambda r, w: SyntheticLoader(SEED, 8, r, w)) == []
+
+
 def test_t15b_loader_with_per_rank_batch_id_fails_the_contract(tmp_path, monkeypatch):
     """A loader whose next_batch_id() hashes only its own rank's rows (Team 06's #991 at c2f0729a, 29 Nov) passes
     every per-rank check, but the Checkpointer saves rank 0's id and every rank compares its own to it, so rank 1
