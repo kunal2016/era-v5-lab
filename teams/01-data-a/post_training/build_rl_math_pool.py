@@ -1,6 +1,6 @@
 """Build Team 10's RL math prompt pool v1 (Team 1's reply to the data request in #882) from a pinned Hub revision.
 
-  python teams/01-data-a/post_training/build_rl_math_pool.py --out <dir> [--jsonl <train.jsonl>] [--drop-list <ids.json>]
+  python teams/01-data-a/post_training/build_rl_math_pool.py --out <dir> [--jsonl <train.jsonl>]
 
 Source: nvidia/Nemotron-RL-math-OpenMathReasoning, train.jsonl at revision 219bf017 (AoPS forum problems with an
 extracted answer; CC BY 4.0). The validation file of that repository is AIME 2024 and is never read.
@@ -10,16 +10,21 @@ Steps, in order (each row is kept or dropped by the first step that drops it; su
   1. clean: NFC (the lab rule; never NFKC, TSAI 28 Nov), then Team 10's contract: strip U+200B and U+FEFF and the chat
      ghost markers ([INST], [/INST], <think>, </think>, "### Assistant:"); ZWJ / ZWNJ kept. A row whose question is empty after cleaning is dropped.
   2. exact duplicate: question lowercased, whitespace collapsed; the first line keeps it.
-  3. F2: Team 9's fingerprints v2, full set (set_sha256 checked), on question + "\\n\\n" + answer, min_hits 1.
+  3. F2: Team 9's fingerprints v2, full set, on question + "\\n\\n" + answer, min_hits 1. The run stops unless the
+     set's set_sha256 is the agreed one (F2_SET_SHA256).
   4. drop list: doc_ids from the Kaggle check against MATH (train and test), MATH-500, GSM8K and Omni-MATH
-     (math_overlap.json: those benchmarks are not in fingerprints v2, and TSAI's 21 Nov rule keeps benchmark data out).
+     (those benchmarks are not in fingerprints v2, and TSAI's 21 Nov rule keeps benchmark data out). It is required:
+     --drop-list defaults to the committed rl_math_pool_v1_drop_list.json, and the run stops unless the file's sha256
+     is the pinned one (DROP_LIST).
   5. answer type, with Team 10's rl/math/math_verifier.py unchanged: "number" (parse_number reads an exact
      fraction), "guessable" (one letter A-E, yes/no, true/false), "too_long" (over MAX_ANSWER_CHARS), else "symbolic".
      Only "number" and "symbolic" rows are written; the pool's "number" rows are what the current verifier can score.
 
 Output (--out): rl_math_pool_v1.parquet (doc_id, pack_id, question, answer, answer_type, q_tokens, source_line),
-summary.json (counts per step, token totals on frozen p1536), pack_table_row.json (Team 10's contract fields + the
-shard pack table fields), and the parquet's sha256 in both. Two runs on the same input give byte-identical files.
+rl_math_pool_v1_text.parquet (the audit projection: doc_id, text = question + "\\n\\n" + answer, the text F2 checks,
+for readers and for the formal F2 and canary commands), summary.json (counts per step, token totals on frozen p1536,
+both files' sha256), pack_table_row.json (Team 10's contract fields + the shard pack table fields, with the delivered
+parquet's sha256). Two runs on the same input give byte-identical files.
 """
 import argparse, hashlib, importlib.util, json, re, sys, unicodedata
 from pathlib import Path
@@ -50,6 +55,9 @@ STRIP = {0x200B: None, 0xFEFF: None}
 GHOSTS = ("[INST]", "[/INST]", "<think>", "</think>", "### Assistant:")
 GUESS = re.compile(r"^\(?[a-e]\)?$|^(yes|no|true|false)$")
 KEEP_TYPES = ("number", "symbolic")
+DROP_LIST = {"path": HERE / "rl_math_pool_v1_drop_list.json",
+             "sha256": "6162be20d85af0610b7e9783e893fd0574e2a628bec0218d51f0409328edb6cf"}
+F2_SET_SHA256 = "2826a3b883210c653979103c09ce1c79e40fc4f7034b54027f2836482370d22a"  # fingerprints v2, full set
 
 
 def load_module(name, path):
@@ -79,6 +87,26 @@ def answer_type(answer, mv):
     if GUESS.match(mv.normalise(mv._unwrap(answer))):
         return "guessable"
     return "symbolic"
+
+
+def load_drop_list(path):
+    """(doc_ids, sha256) of the drop list; stops unless the file exists and its sha256 is the pinned one."""
+    path = Path(path)
+    if not path.is_file():
+        sys.exit(f"{path}: the drop list is required (the committed one is {DROP_LIST['path'].name})")
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    if sha != DROP_LIST["sha256"]:
+        sys.exit(f"{path}: sha256 {sha} is not the pinned drop list {DROP_LIST['sha256']}")
+    ids = set()
+    for v in json.loads(path.read_text())["pools"]["omr_rl"]["by_benchmark"].values():
+        ids |= set(v["doc_ids"])
+    return ids, sha
+
+
+def check_f2_set(set_sha256):
+    """Stops unless the fingerprint set is the agreed one."""
+    if set_sha256 != F2_SET_SHA256:
+        sys.exit(f"fingerprint set_sha256 {set_sha256} is not the agreed {F2_SET_SHA256}")
 
 
 def read_rows(jsonl_path):
@@ -135,11 +163,17 @@ def write(kept, counts, out, source, extra):
     path = out / "rl_math_pool_v1.parquet"
     pq.write_table(table, path, compression="zstd", write_statistics=False)
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    audit = out / "rl_math_pool_v1_text.parquet"
+    pq.write_table(pa.table({"doc_id": [r["doc_id"] for r in kept],
+                             "text": [r["question"] + "\n\n" + r["answer"] for r in kept]},
+                            schema=pa.schema([("doc_id", pa.string()), ("text", pa.string())])),
+                   audit, compression="zstd", write_statistics=False)
+    audit_sha = hashlib.sha256(audit.read_bytes()).hexdigest()
     n_num = sum(r["answer_type"] == "number" for r in kept)
     summary = {"pack_id": PACK_ID, "source": source, "counts": counts, "rows": len(kept), "rows_number": n_num,
                "rows_symbolic": len(kept) - n_num, "q_tokens_p1536": sum(r["q_tokens"] for r in kept),
                "q_tokens_p1536_number_rows": sum(r["q_tokens"] for r in kept if r["answer_type"] == "number"),
-               "tokenizer": TOKENIZER, "parquet_sha256": sha, **extra}
+               "tokenizer": TOKENIZER, "parquet_sha256": sha, "audit_text_parquet_sha256": audit_sha, **extra}
     row = {"pack_id": PACK_ID, "language": "en", "script": "Latn", "domain": "math", "lane": "math",
            "license": source["license"], "license_source": source["license_source"],
            "hf_repo": source["repo"], "hf_revision": source["revision"], "rows": len(kept),
@@ -155,7 +189,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--jsonl", type=Path, help="local copy of train.jsonl (its sha256 must be the pinned one)")
-    ap.add_argument("--drop-list", type=Path, help="math_overlap.json from the Kaggle check (doc_ids only)")
+    ap.add_argument("--drop-list", type=Path, default=DROP_LIST["path"],
+                    help="the Kaggle check's drop list (doc_ids only); default and pin: the committed one")
     ap.add_argument("--tokenizer", type=Path, default=Path.home() / "Workspace" / "era-v5-data" / TOKENIZER["path"])
     ap.add_argument("--print-sha", action="store_true", help="print the input's sha256 and stop")
     a = ap.parse_args(argv)
@@ -178,19 +213,14 @@ def main(argv=None):
     sys.path.insert(0, str(DECONTAM))
     fpset = load_module("fpset", DECONTAM / "fpset.py")
     fp = fpset.Fingerprints(str(REPO / "teams" / "09-evaluation" / "fingerprints" / "v2"), None)
+    check_f2_set(fp.set_sha256)
     mv = load_module("math_verifier", VERIFIER)
-
-    drop = set()
-    if a.drop_list:
-        d = json.loads(a.drop_list.read_text())
-        for sp, v in d["pools"]["omr_rl"]["by_benchmark"].items():
-            drop |= set(v["doc_ids"])
+    drop, drop_sha = load_drop_list(a.drop_list)
 
     kept, counts = build(read_rows(a.jsonl), lambda t: fp.check(t, 1)[0], drop, mv,
                          lambda qs: [len(e.ids) for e in tok.encode_batch(qs, add_special_tokens=False)])
     s = write(kept, counts, a.out, {**SOURCE, "input_sha256": sha},
-              {"f2_set_sha256": fp.set_sha256, "drop_list_ids": len(drop),
-               "drop_list_sha256": hashlib.sha256(a.drop_list.read_bytes()).hexdigest() if a.drop_list else None})
+              {"f2_set_sha256": fp.set_sha256, "drop_list_ids": len(drop), "drop_list_sha256": drop_sha})
     print(json.dumps({k: s[k] for k in ("rows", "rows_number", "rows_symbolic", "q_tokens_p1536", "parquet_sha256")}))
     print(json.dumps(counts))
     return 0

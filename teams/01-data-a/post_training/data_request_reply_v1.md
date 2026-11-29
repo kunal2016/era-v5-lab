@@ -21,6 +21,19 @@ Two rules, as TSAI answered them in G1 on 28 Nov (08:02 UTC), after Aneesha aske
 
 ## 0. Summary
 
+**Delivery boundaries (v1).**
+- **RL math:** 109,246 rows are built, of which **41,180** have an exact-number answer that Team 10's verifier can
+  score today; the 68,066 symbolic rows need further verifier work before RL can use them.
+- **SFT:** the figures are availability estimates from 500-row samples per source (plus the full oasst2 profile in
+  [§3.1](#31-oasst2-conversation-level-profile)); staging, the SFT pack_table rows and their acceptance checks come
+  after Team 10 freezes its subsets and weights (Team 10: by Mon 30 Nov).
+- **RL code:** Team 10's own pool, **partial**: at least 267 tasks below the 3,500 minimum ([§8](#8-the-rl-code-pool-request-3-row-1)).
+- **Provenance owners:** `rl-math-omr-aops-v1` is built by Team 1 (Data A) for Team 10; Team 1 owns its provenance
+  (this file, `build_rl_math_pool.py`, `pack_table_post_training_v1.json` and the files in `evidence/`), Team 10 its use
+  in RL. The RL code pool (`deepmind/code_contests`, #564) is Team 10's own, with its provenance there. KE2's held-out
+  code and text (R3 and R2, from the sample-v0 packs; PRs #961 and #972) are a separate Team 1 delivery for Team 4,
+  with their own provenance in `teams/01-data-a/ke2/`; they are not post-training data.
+
 | Request row | Status | What Team 1 can hand over | Rows | p1536 tokens | Licence | Generator | F2 |
 |---|---|---|---:|---:|---|---|---|
 | RL math (§3 row 2) | **available** (needs its row in Team 10's licence table) | `rl-math-omr-aops-v1`, built from `nvidia/Nemotron-RL-math-OpenMathReasoning` @219bf017 | 109,246 (41,180 with an exact-number answer) | 7,017,379 (prompts) | CC BY 4.0 | none for the problem text (AoPS forum posts); problems refined and answers extracted with Qwen2.5-32B-Instruct (Apache-2.0) | 0 flagged, 0 canary (full set) |
@@ -30,8 +43,8 @@ Two rules, as TSAI answered them in G1 on 28 Nov (08:02 UTC), after Aneesha aske
 | RL code (§3 row 1) | **partial**: below Team 10's 3,500 minimum ([§8](#8-the-rl-code-pool-request-3-row-1)) | nothing new yet; Team 10's own pool from `#564`: `deepmind/code_contests` @802411c3, non-Codeforces, `rl-code-v1-train.pool.jsonl` (sha256 `cd1aa76e…`) | 3,251 train (aizu 1,753, hackerearth 896, codechef 413, atcoder 189) / 255 held-out; at most 3,233 after the free-reward exclusion | not measured (the pool files are in TSAI storage) | CC BY 4.0 (Hub tag); allowed by TSAI 6 Nov, train split only | none (human problems and solutions; extra tests made by programmatic mutation of inputs, no LLM) | Team 9 tools `b470b4c0`, fingerprints v2 `2826a3b8…`: 1,369 of 5,092 code_contests rows flagged and removed before the pool; 0 canary |
 | SFT code (§2 row 1) | **available**; OpenCodeReasoning-2 partial until its question text is rebuilt (Team 10's #565 recipe) | OpenCodeReasoning-2 (allowed), Nemotron-SFT-OpenCode-v1, OpenCodeInstruct, codeforces-cots, commitpackft | 2,572,641 + 383,000 + 5,000,000 + 40,665 + ≈158,024 | ≈27.5B after F2 (est.; OCR-2 without its questions) | cc-by-4.0 / mit | open models only (table in [§3](#3-sft-rows)) | sample F2: 0% to 47% (codeforces-cots) |
 | SFT agentic (§2 row 2) | **available** | SWE-Zero, Nemotron-Cascade-SFT-SWE, Nemotron-Terminal-Corpus, SWE-rebench-openhands | 318,115 + 162,262 + 366,154 + 67,074 | ≈16.5B after F2 (est.) | cc-by-4.0 | Qwen3-Coder-480B, DeepSeek-R1-0528, DeepSeek-V3.2 | sample F2: 0.4% to 20% (SWE-bench Live) |
-| SFT tool calling (§2 row 3) | **available** | Nemotron-Agentic-v1 `tool_calling`, Nemotron-SFT-Agentic-v2 `tool_calling`; xlam-60k not sampled (gated: our Hub account has to accept its terms first) | 316,094 + 707,052 | ≈5.4B after F2 (est.) | cc-by-4.0 (+ apache-2.0, mit) | Qwen3 family, gpt-oss-120b, DeepSeek-V3.2, GLM-4.6 | sample F2: 0.4% to 1.0% |
-| SFT math / general (§2 row 5) | **available** | OpenThoughts3 (needs a subset: 17.5B tokens), Nemotron-Science-v1, dolly-15k, Nemotron-SFT-Math-v4 problems ([§1.3](#13-overlap-with-the-sft-math-candidates)); oasst2 not sampled | 1,200,000 + 226,334 + 15,011 + 545,431 | ≈18.4B after F2 (est., without SFT-Math-v4) | apache-2.0 / cc-by-4.0 / cc-by-sa-3.0 | QwQ-32B, gpt-oss-120b, none (dolly) | sample F2: 0% to 1.6% |
+| SFT tool calling (§2 row 3) | **available** | Nemotron-Agentic-v1 `tool_calling`, Nemotron-SFT-Agentic-v2 `tool_calling`; xlam-60k: allowed by TSAI on 29 Nov and in Team 10's required v1 list, not sampled yet (gated: our Hub account has to accept its terms first) | 316,094 + 707,052 (+ 60,000 xlam) | ≈5.4B after F2 (est., without xlam) | cc-by-4.0 (+ apache-2.0, mit) | Qwen3 family, gpt-oss-120b, DeepSeek-V3.2, GLM-4.6; xlam: mixed generators, Mixtral-8x22B-Instruct (Apache-2.0) and DeepSeek-V2-Chat (DeepSeek Model License), no per-row column | sample F2: 0.4% to 1.0% |
+| SFT math / general (§2 row 5) | **available** | OpenThoughts3 (needs a subset: 17.5B tokens), Nemotron-Science-v1, dolly-15k, Nemotron-SFT-Math-v4 problems ([§1.3](#13-overlap-with-the-sft-math-candidates)); oasst2 profiled in full ([§3.1](#31-oasst2-conversation-level-profile)) | 1,200,000 + 226,334 + 15,011 + 545,431 + 13,159 (oasst2 train conversations) | ≈18.4B after F2 (est., without SFT-Math-v4) + 5.4M (oasst2) | apache-2.0 / cc-by-4.0 / cc-by-sa-3.0 | QwQ-32B, gpt-oss-120b, none (dolly; oasst2, checked per turn) | sample F2: 0% to 1.6%; oasst2 (all): 8 of 13,851 conversations |
 | SFT long context (§2 row 6) | **available** | rows of 8k to 32k p1536 tokens in the sources above | ≥50,000 asked; OpenThoughts3 ≈1.14M, OpenCodeReasoning-2 ≈1.02M, OpenCode ≈349k, Terminal ≈304k, SWE-Zero ≈225k (after F2, est.) | | | | see [§4](#4-long-context-8k-to-32k-tokens) |
 
 ## 1. RL math pool v1: `rl-math-omr-aops-v1`
@@ -66,10 +79,17 @@ expression, an interval), which the verifier would only string-match. Team 10's 
 the number-answer rows alone cover it; the symbolic rows need a symbolic checker first (not built here).
 
 - Prompt tokens (frozen p1536, `add_special_tokens=False`): 7,017,379 in all; question median 58, p95 130.
-- Output: `rl_math_pool_v1.parquet` sha256 `56394b30eb2aff0d2b18d320fe9a88f66f7c55ec1dc67df1e22406dc483e48cd`;
-  two runs on the same input gave byte-identical files (parquet, `summary.json`, `pack_table_row.json`).
-- **Formal F2 on the built file**: `decontam_check.py` full set, `docs 109246 flagged 0 (0.00%)`;
-  `canary_scan.py`: `docs 109246 with_canary 0 hits 0`.
+- Output: `rl_math_pool_v1.parquet` sha256 `56394b30eb2aff0d2b18d320fe9a88f66f7c55ec1dc67df1e22406dc483e48cd`, and
+  beside it the audit projection `rl_math_pool_v1_text.parquet` (`doc_id`, `text` = question + "\n\n" + answer, the
+  text F2 checks; sha256 `bf562d285c25f0a5588d7f75848a36affab846e31d9a4329e80359b4d5d568ce`). Two runs on the same input
+  gave byte-identical files (both parquets, `summary.json`, `pack_table_row.json`).
+- **Required inputs.** The builder stops unless the drop list is the committed `rl_math_pool_v1_drop_list.json`
+  (its default; sha256 `6162be20…`) and the fingerprint set is the agreed v2 full set (`2826a3b8…`); tests check both
+  refusals.
+- **Formal F2 on the built file**, on the audit projection: `decontam_check.py` full set, 0 of 109,246 flagged;
+  `canary_scan.py`, 0 hits. The count-only evidence, tied to the parquet's sha256, with the exact commands and the
+  tools' sha256: [`evidence/rl_math_pool_v1_f2_evidence.json`](evidence/rl_math_pool_v1_f2_evidence.json)
+  (`tools/f2_evidence.py`).
 - **pack_table row**: [`pack_table_post_training_v1.json`](pack_table_post_training_v1.json).
 - The parquet is not in the repo (data files stay out); the command in [§7](#7-how-to-reproduce) rebuilds it and the
   sha256 checks it.
@@ -121,8 +141,13 @@ hosts the same contest problems).
 
 Exact (normalised) question matches between the built pool and the SFT math sets Team 10 lists: 8,526 of the 109,246
 rows (1,882 of the 41,180 number-answer rows) are also problems in `nvidia/Nemotron-SFT-Math-v4`; 126 in OpenR1-Math,
-27 in DeepMath. If Team 10 runs SFT on Nemotron-SFT-Math-v4, it may want to drop those 8,526 from RL (RL on problems
-seen in SFT teaches less). The doc_ids can be listed on request; this is a lower bound (exact text only).
+27 in DeepMath (a question matches when it is the same after lowercasing, collapsing runs of whitespace and trimming
+the ends). If Team 10 runs SFT on Nemotron-SFT-Math-v4, it may want to drop those 8,526 from RL (RL on problems
+seen in SFT teaches less). The 8,526 doc_ids are in
+[`rl_math_pool_v1_sft_math_v4_overlap.json`](rl_math_pool_v1_sft_math_v4_overlap.json) (sha256
+`4d55db3f2062c5a1ac89bc8873c5842f38879dd2126bb7c48c3b211a0d18165c`), with the
+pool's sha256 and both sources' revisions (Nemotron-RL-math-OpenMathReasoning @219bf017, Nemotron-SFT-Math-v4
+@84d42ad0, its 12 train files; `tools/sft_overlap_ids.py`). This is a lower bound (exact text only).
 
 ## 2. Other RL math candidates checked
 
@@ -202,6 +227,27 @@ Notes:
   tool-calling dialogues and 200k to 400k math / general rows. Every row has more than that in candidates; the
   choice of subset (and the 32,768-token cap) is Team 10's.
 
+### 3.1 oasst2 (conversation-level profile)
+
+`OpenAssistant/oasst2` @179dd21f (Apache-2.0, not gated), `data/` train and validation parquet; Team 10's row
+`sft-oasst2` ("TSAI reserves") asks for the generator to be checked per conversation path. Profile:
+[`evidence/oasst2_profile_v1.json`](evidence/oasst2_profile_v1.json) (`tools/oasst2_profile.py`), counts only.
+- **Messages kept:** not deleted and review passed: 121,593 of 128,575 in train (4,155 deleted, 2,555 failed review,
+  272 not reviewed), 6,247 of 6,599 in validation.
+- **Generator, per message:** by the release's own flags, `synthetic` is false and `model_name` empty in all 135,174
+  messages, so every turn is marked human-written; no usable conversation has a synthetic turn.
+- **Conversations:** the top-ranked path through each message tree (lowest rank at each step), cut after its last
+  assistant turn, usable when that leaves two or more turns: **13,159** in train and 692 in validation. Of these,
+  9,757 and 537 already end on an assistant turn (a stricter rule); the trees hold 60,733 and 3,108 root-to-leaf
+  paths. Team 10's eligibility ledger lists `sft-oasst2` at 9,548 rows, by a rule it does not state. In train: turns
+  median 2, p90 4, max 6; frozen p1536 tokens of the turns' text median 328, p99 1,634, max 5,474, 5.39M in all (none
+  at 8k or more, so no long-context rows).
+- **Languages** (by the first turn): 26 in train; English 5,125 (2.07M tokens), Spanish 4,047, Russian 1,186, Chinese
+  681, German 543. **No Hindi and no Bengali conversation:** the release has 0 Hindi messages and 1 Bengali message.
+- **F2 and canaries, all 13,851 usable conversations** (turns joined with "\n\n"): 8 flagged (SWE-bench Live 3, MILU
+  2, MMLU 1, HLE 1, IN22-Conv 1; their message-tree ids and item ids are in the profile), 0 canary hits. Drop the 8 if
+  oasst2 is staged.
+
 ## 4. Long context (8k to 32k tokens)
 
 Team 10 asks for at least 50,000 rows of 8,192 to 32,768 tokens. Measured share of each sample in that band, and the
@@ -244,6 +290,10 @@ instruction, chat or RL data, so none answers a Team 10 row as it stands.
 6. The RL code row asks for 3,500 to 20,000 tasks, and Team 10's own pinned training pool is 3,251, at most 3,233 after
    the free-reward exclusion. The 15 tasks over the 65,536-character output cap are not listed on main
    ([§8](#8-the-rl-code-pool-request-3-row-1)).
+7. `sft-oasst2`: Team 10's row expects "sparse Hindi/Bengali" and possible synthetic nodes. In the 2023-11-05 release
+   (`data/` parquet @179dd21f) there are no Hindi messages, one Bengali message and no conversation in either, and no
+   synthetic node (`synthetic` false, `model_name` empty in all 135,174 messages); 8 conversations share runs with
+   test items (SWE-bench Live, MILU, MMLU, HLE, IN22-Conv) ([§3.1](#31-oasst2-conversation-level-profile)).
 
 ## 7. How to reproduce
 
@@ -268,8 +318,15 @@ python -I $T/overlap.py omr_rl so_rl rlmath_v2 deepmath openr1 sftmath_v4
 # MATH / MATH-500 / GSM8K / Omni-MATH check: on Kaggle only (CPU kernel, internet on), never on the dev machine
 #   kaggle kernels push -p <folder with kaggle_math_overlap.py and its kernel-metadata.json>
 # build the RL math pool (twice: the files must be byte-identical), then the formal F2 on the built file
-python -s $P/build_rl_math_pool.py --jsonl <train.jsonl> --drop-list $P/rl_math_pool_v1_drop_list.json --out <out>
-python -s $P/build_rl_math_pool.py --jsonl <train.jsonl> --drop-list $P/rl_math_pool_v1_drop_list.json --out <out2>
+# (the committed drop list and the v2 set are required and checked by sha256)
+python -s $P/build_rl_math_pool.py --jsonl <train.jsonl> --out <out>
+python -s $P/build_rl_math_pool.py --jsonl <train.jsonl> --out <out2>
+# formal F2 and canary on the audit projection, count-only evidence tied to the parquet's sha256
+python -s $T/f2_evidence.py <out> $P/evidence/rl_math_pool_v1_f2_evidence.json
+# the 8,526 doc_ids shared with Nemotron-SFT-Math-v4 (needs prepare_pool.py's omr_rl and sftmath_v4)
+python -I $T/sft_overlap_ids.py <out>/rl_math_pool_v1.parquet $P/rl_math_pool_v1_sft_math_v4_overlap.json
+# oasst2: conversation-level profile with F2 and canaries
+python -s $T/oasst2_profile.py <work dir> $P/evidence/oasst2_profile_v1.json
 # SFT samples (500 rows each, seed 0), then F2 and canary on each sample
 python -I $T/sample_sft.py ocr2 cf_cots oci opencode compprog_v2 commitpackft agentic_v1_tool agentic_v1_inter \
     agentic_v2_tool ot3 science_v1 dolly swe_rebench_oh cascade_swe swe_zero terminal

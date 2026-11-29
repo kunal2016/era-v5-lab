@@ -104,3 +104,90 @@ def test_main_refuses_an_input_whose_sha256_is_not_the_pin(tmp_path):
 
 def test_the_pinned_source_is_the_train_file_only():
     assert B.SOURCE["file"] == "train.jsonl" and "validation" not in json.dumps(B.SOURCE)
+
+
+# --- the drop list and the F2 set are required (Data A lead's review of #914, TSAI 29 Nov) ---
+
+def test_the_default_drop_list_is_the_committed_file_and_matches_its_pin():
+    assert B.DROP_LIST["path"].is_file()
+    assert hashlib.sha256(B.DROP_LIST["path"].read_bytes()).hexdigest() == B.DROP_LIST["sha256"]
+    ids, sha = B.load_drop_list(B.DROP_LIST["path"])
+    assert sha == B.DROP_LIST["sha256"] and len(ids) > 0
+
+
+def test_a_missing_drop_list_is_refused(tmp_path):
+    with pytest.raises(SystemExit, match="the drop list is required"):
+        B.load_drop_list(tmp_path / "nope.json")
+
+
+def test_a_drop_list_that_is_not_the_pinned_file_is_refused(tmp_path):
+    f = tmp_path / "drop.json"
+    f.write_text(json.dumps({"pools": {"omr_rl": {"by_benchmark": {"math_test": {"doc_ids": ["omr_rl:1"]}}}}}))
+    with pytest.raises(SystemExit, match="is not the pinned drop list"):
+        B.load_drop_list(f)
+
+
+def test_a_fingerprint_set_that_is_not_the_agreed_one_is_refused():
+    B.check_f2_set(B.F2_SET_SHA256)
+    with pytest.raises(SystemExit, match="is not the agreed"):
+        B.check_f2_set("0" * 64)
+
+
+def main_with_stand_ins(tmp_path, monkeypatch, set_sha256, argv_extra=(), lines=None):
+    """main() with a pinned-looking input, tokenizer and fingerprint set (no network, no data)."""
+    import types
+    f = tmp_path / "train.jsonl"
+    rows = lines or [{"question": "q", "expected_answer": "1"}]
+    f.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    tok = tmp_path / "tok.json"
+    tok.write_text("{}")
+    monkeypatch.setitem(B.SOURCE, "sha256", hashlib.sha256(f.read_bytes()).hexdigest())
+    monkeypatch.setitem(B.TOKENIZER, "sha256", hashlib.sha256(tok.read_bytes()).hexdigest())
+    monkeypatch.setitem(sys.modules, "tokenizers", types.SimpleNamespace(
+        Tokenizer=types.SimpleNamespace(from_file=lambda p: types.SimpleNamespace(
+            encode_batch=lambda qs, **k: [types.SimpleNamespace(ids=q.split()) for q in qs]))))
+    real = B.load_module
+    fake_fpset = types.SimpleNamespace(Fingerprints=lambda d, b: types.SimpleNamespace(set_sha256=set_sha256,
+                                                                                      check=lambda t, n: (False,)))
+    monkeypatch.setattr(B, "load_module", lambda name, path: fake_fpset if name == "fpset" else real(name, path))
+    return B.main(["--out", str(tmp_path / "o"), "--jsonl", str(f), "--tokenizer", str(tok), *argv_extra])
+
+
+def test_main_refuses_another_fingerprint_set(tmp_path, monkeypatch):
+    with pytest.raises(SystemExit, match="is not the agreed"):
+        main_with_stand_ins(tmp_path, monkeypatch, "f" * 64)
+
+
+def test_main_refuses_a_drop_list_other_than_the_pinned_one(tmp_path, monkeypatch):
+    other = tmp_path / "drop.json"
+    other.write_text(json.dumps({"pools": {"omr_rl": {"by_benchmark": {}}}}))
+    with pytest.raises(SystemExit, match="is not the pinned drop list"):
+        main_with_stand_ins(tmp_path, monkeypatch, B.F2_SET_SHA256, ["--drop-list", str(other)])
+    with pytest.raises(SystemExit, match="the drop list is required"):
+        main_with_stand_ins(tmp_path, monkeypatch, B.F2_SET_SHA256, ["--drop-list", str(tmp_path / "missing.json")])
+
+
+def test_main_with_the_defaults_builds_and_records_both_pins(tmp_path, monkeypatch):
+    assert main_with_stand_ins(tmp_path, monkeypatch, B.F2_SET_SHA256) == 0
+    s = json.loads((tmp_path / "o" / "summary.json").read_text())
+    assert s["drop_list_sha256"] == B.DROP_LIST["sha256"] and s["f2_set_sha256"] == B.F2_SET_SHA256
+
+
+def test_the_audit_projection_is_question_blank_line_answer_with_the_same_doc_ids(tmp_path):
+    kept, c = run([(0, "Find x.", "7"), (1, "Find y.", "1/2")])
+    s = B.write(kept, c, tmp_path, dict(B.SOURCE), {"f2_set_sha256": B.F2_SET_SHA256})
+    t = pq.read_table(tmp_path / "rl_math_pool_v1_text.parquet").to_pylist()
+    assert t == [{"doc_id": "omr_rl:0", "text": "Find x.\n\n7"}, {"doc_id": "omr_rl:1", "text": "Find y.\n\n1/2"}]
+    assert s["audit_text_parquet_sha256"] == hashlib.sha256((tmp_path / "rl_math_pool_v1_text.parquet").read_bytes()).hexdigest()
+    pool = pq.read_table(tmp_path / "rl_math_pool_v1.parquet").column("doc_id").to_pylist()
+    assert pool == [r["doc_id"] for r in t]
+
+
+def test_main_drops_a_doc_id_on_the_committed_list(tmp_path, monkeypatch):
+    ids, _ = B.load_drop_list(B.DROP_LIST["path"])
+    first = min(int(i.split(":")[1]) for i in ids)  # line 5 of train.jsonl in the committed list
+    lines = [{"question": f"Find {n}.", "expected_answer": str(n)} for n in range(first + 2)]
+    assert main_with_stand_ins(tmp_path, monkeypatch, B.F2_SET_SHA256, lines=lines) == 0
+    kept = pq.read_table(tmp_path / "o" / "rl_math_pool_v1.parquet").column("doc_id").to_pylist()
+    assert f"omr_rl:{first}" not in kept and len(kept) == first + 1
+    assert json.loads((tmp_path / "o" / "summary.json").read_text())["counts"]["drop_list"] == 1
