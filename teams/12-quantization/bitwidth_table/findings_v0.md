@@ -1,6 +1,6 @@
 # Per bit-width table v0: what the three Macs show (29 Nov)
 
-`table.md` is built from the three row files on main (16 GB M5 #957, 32 GB M6 #928, 64 GB M3 Max #942) with `python build_table.py --rows rows/*.csv --out table.md --strict` (exit 0: every model and format has one sha256 on all three Macs). The quality columns wait for the dry run 2 job. Our model's rows are the random stand-in in dry run 2's shape (`dryrun2-F05-24273cd9`, 176M parameters), so its memory is exact for that shape and its speed is a wiring check, not the trained model's.
+`table.md` is built from the three row files on main (16 GB M5 #957, 32 GB M6 #928, 64 GB M3 Max #942) with `python build_table.py --rows rows/*.csv --out table.md --strict` (exit 0: every model and format has one sha256 on all three Macs). The quality columns wait for the dry run 2 job. Our model's rows are the random stand-in in dry run 2's shape (`dryrun2-F05-24273cd9`), so its memory is exact for that shape and its speed is a wiring check, not the trained model's. Its G5 checkpoint has 176M parameters (176,398,881, as `make_random_checkpoint.py` reports). The bf16 GGUF is 606 MB, about 300M weights at 2 bytes, because the export writes the input embedding and the output layer as full tables of 131,072 x 512 (`docs/exotic_heads_and_export_checks.md`, #884).
 
 ## Where the 16 GB limit is (design task 7)
 
@@ -8,7 +8,7 @@ Memory depends on the file, the build and the context, not the Mac, so `table.md
 
 | Model | First format that fits 16 GB, with 8,192 tokens in the cache | Memory (MB) |
 |---|---|---:|
-| dry run 2 stand-in (176M) | every format, bf16 included | 929.4 at bf16 |
+| dry run 2 stand-in (176M checkpoint parameters, 606 MB bf16 file) | every format, bf16 included | 929.4 at bf16 |
 | Llama-3.2-1B, 3B | every format, bf16 included | 3,060.5 and 7,720.7 at bf16 |
 | Llama-3.1-8B | Q8_0 (bf16 needs 17,518.1) | 9,991.2 |
 
@@ -26,7 +26,7 @@ To check whether generation is memory-bound, multiply generation tokens/s by the
 | dry run 2 stand-in (16 GB) | 290, 204, 180, 151, 141 | 484, 640, 687, 644, 671 |
 
 - The dense Llama models are memory-bound. The product stays near 150 GB/s at every bit width, so tokens/s goes up roughly as the file gets smaller: 2.9 times from bf16 to Q4_K_M on the 8B.
-- Our model's shape is not memory-bound, from Q8_0 down. Generation varies by at most 7% from Q8_0 to Q4_K_M on each Mac, and the product falls as the file shrinks. The time per token is mostly fixed work per step, not reading weights. Two reasons fit: the model is small (176M), and as an MoE it reads only the chosen experts per token, so the whole-file product even goes above what the Mac's memory can deliver. Fewer bits make the file smaller, but they do not make our model faster.
+- Our model's shape is not memory-bound, from Q8_0 down. Generation varies by about 7 percent from Q8_0 to Q4_K_M on each Mac (7.4 on the 16 GB Mac), and the product falls as the file shrinks. So the time per token is not set by the size of the file. Fewer bits make the file smaller, but they do not make our model faster.
 - For our model the memory at 8k is mostly the compute buffers (294.7 MB), not the KV cache (34.6 MB, 4.19 MB per 1k tokens). The large vocabulary (131,072) makes the logits buffer big. At bf16 the weights are 600.1 MB.
 
 ## What this means for the bit-width choice
