@@ -36,7 +36,6 @@ write_env() {  # write_env <file>
       echo "cpu: $(sysctl -n machdep.cpu.brand_string)"
       echo "cores: $(sysctl -n hw.physicalcpu) ($(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null) performance + $(sysctl -n hw.perflevel1.physicalcpu 2>/dev/null) efficiency)"
       echo "ram_bytes: $(sysctl -n hw.memsize)"
-      echo "power: $(pmset -g batt | head -1)"
     else
       lscpu | head -20; free -b
     fi
