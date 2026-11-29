@@ -103,6 +103,23 @@ def speed_table(rows: list[dict]) -> list[str]:
     return out
 
 
+def fits_table(rows: list[dict]) -> list[str]:
+    """Memory does not depend on the Mac (same file, same build, same context), so each model and format is checked
+    against the GPU limit of every Mac in the rows, measured on that Mac or not."""
+    macs = sorted({(int(x['ram_gb']), float(x['gpu_working_set_mb'])) for x in rows if x['gpu_working_set_mb'] and x['ram_gb']})
+    if not macs:
+        return []
+    total = {}
+    for x in rows:
+        k = (x['model'], x['format'])
+        total[k] = max(total.get(k, 0.0), float(x['total_mb']))
+    head = ' | '.join(f'{r} GB ({w:.0f} MB)' for r, w in macs)
+    out = [f'| Model | Format | Memory at {rows[0]["depth"]} (MB) | {head} |', '|---|---|---:|' + '---|' * len(macs)]
+    for (m, fmt), t in sorted(total.items(), key=lambda kv: (kv[0][0], order(kv[0][1]))):
+        out.append(f'| {m} | {fmt} | {t:.1f} | ' + ' | '.join('yes' if t <= w else '**no**' for _, w in macs) + ' |')
+    return out
+
+
 def build(rows: list[dict], scores: dict | None, prompts: dict | None) -> str:
     lines = ['# Size, memory, speed and quality per bit-width', '']
     if scores:
@@ -119,6 +136,11 @@ def build(rows: list[dict], scores: dict | None, prompts: dict | None) -> str:
             '', f'Runtime: {"; ".join(runtimes)}. Memory is what llama.cpp allocates with {d} tokens in the cache, from '
             'its own log: the weights, the KV cache and the compute buffers. Fits: the total is at or under the GPU '
             'working-set limit Metal reports for that Mac. MB = 10^6 bytes.', '']
+        fit = fits_table(rows)
+        if fit:
+            lines += ['## Fits on each Mac', '', 'The memory of a file is the same on every Mac, so each file is checked '
+                      'against the GPU working-set limit of every Mac that sent rows (in brackets), measured there or not.',
+                      ''] + fit + ['']
     else:
         lines += ['## Speed and memory per Mac', '', 'No rows yet.', '']
     bad = sha_mismatches(rows, scores)
