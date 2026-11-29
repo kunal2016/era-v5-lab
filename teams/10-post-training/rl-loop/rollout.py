@@ -28,6 +28,8 @@ from typing import Iterable
 
 import torch
 
+from policy import neutral_generate_kwargs
+
 
 @dataclass
 class Rollout:
@@ -97,9 +99,8 @@ class HFBatchSampler:
         with pol.autocast():
             out = pol.model.generate(input_ids=ids, attention_mask=attn, max_new_tokens=max_new,
                                      min_new_tokens=max_new if pol.eos_id is None else 0,
-                                     do_sample=temperature > 0,
-                                     temperature=temperature if temperature > 0 else None,
-                                     top_k=0, top_p=1.0, eos_token_id=pol.eos_id, pad_token_id=pad)
+                                     eos_token_id=pol.eos_id, pad_token_id=pad,
+                                     **neutral_generate_kwargs(temperature))
         pol.model.train(was_training)
         comp = out[:, width:]
         if comp.shape[1] < max_new:
