@@ -56,3 +56,19 @@ python -m json.tool /tmp/g6-review-proofs/proofs.json
 **Independent loader verification completed:** Pytest passed (36 tests), and the loader contract, same-world resume, 4-to-2 resume, and 2-to-4 resume proofs passed at the pinned commit.
 
 The real Team 7 Checkpointer recovery and post-#919 Muon restore verification remain **NOT RUN**. These results do not establish real SIGKILL recovery or cross-machine restore correctness.
+
+## Committed verification artifacts
+
+The independent verification artifacts are committed under [`teams/06-performance/docs/g6_w5_review_evidence/`](./g6_w5_review_evidence/).
+
+| Artifact | Purpose |
+|---|---|
+| `run_g6_w5_review_checks.sh` | Reproduction script using the pinned loader commit |
+| `pytest.log` | Pytest output showing 36 passed |
+| `proof-command.log` | Synthetic loader proof command output |
+| `proofs.json` | Machine-readable contract, resume and share results |
+| `environment.txt` | Commit, execution date, Python and dependency versions |
+
+The recorded SHA-256 digests can be reproduced from these committed files using `shasum -a 256`.
+
+**Scope:** The committed evidence supports the PASS rows for the independently executed loader checks. World size 8, real Checkpointer 2-to-1 resume, SIGKILL recovery, cross-machine verification and post-#919 Muon restore remain **NOT RUN**.
