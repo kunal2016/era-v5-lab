@@ -25,6 +25,12 @@ How a batch is made (rows x seq_len target tokens, e.g. 16 x 1,024 = 16,384):
    on (seed, pack, epoch), not on the mix, so two arms with the same seed see the same documents in the same order.
    If an Indic split csv is given and omits an Indic pack that is present in the shards and not excluded, the sampler
    refuses to start (a silent omission would change the Indic mix).
+3b. Per-document weights (optional, `--doc-weights`, see DocWeights). A `doc_id -> weight` file thins a pack's walk: weight 0 drops
+   the document; 0 < w < 1 keeps it in a given epoch of its pack with probability w, decided by a seeded hash of
+   (seed, doc_id, epoch), so it depends neither on the mix nor on the other documents; w = 1 or a document missing from the file keeps
+   it (w > 1 is refused). The seeded permutation of the pack is the SAME as without the file; dropped documents are skipped in it, so
+   the kept documents keep their relative order. Lane shares are those of the mix file (the lane just draws from what is left); inside a lane the
+   pack shares follow each pack's tokens AFTER the expected removals (token count minus sum of (1 - w) x length). Without the file nothing changes.
 4. Batch. The five piece-lanes fill what Indic leaves of the batch from the pieces they have taken and not delivered yet: repeatedly the lane
    with the largest delivery debt (its cumulative target minus the tokens delivered so far, this batch included) gives
    its next piece. The picks are shuffled and cut at that size (the straddling piece is cut, its tail and the picks after it go back to their lanes). The Indic
@@ -46,6 +52,8 @@ visible context per lane, the epoch of every pack and `ready_tokens` (taken, not
 from __future__ import annotations
 
 import csv
+import hashlib
+import math
 import zlib
 from collections import deque
 from dataclasses import dataclass, field
@@ -56,6 +64,7 @@ import numpy as np
 from common import LANES, ShardInfo, open_shard, sha256_file
 
 EXACT_LANE = "indic"  # the lane that keeps an exact per-batch quota (see ExactLaneStream)
+MAX_EMPTY_EPOCHS = 1000  # with a doc-weights file: epochs in a row that may keep no document of a pack before the run is refused
 
 try:
     import yaml
@@ -114,11 +123,118 @@ def load_weights(path) -> MixWeights:
                       sha256_file(path), str(path))
 
 
+# --------------------------------------------------------------------------------------------- per-document weights
+@dataclass(frozen=True)
+class DocWeights:
+    """`doc_id -> weight` in [0, 1]. 0 drops the document, 0 < w < 1 keeps it with probability w in each epoch of its pack
+    (seeded hash of (seed, doc_id, epoch)), 1 or absent keeps it. Built by `load_doc_weights`."""
+    weights: dict
+    path: str
+    sha256: str
+    rows: int
+    n_zero: int
+    n_fractional: int
+    n_one: int
+
+    def counts(self) -> dict:
+        return {"rows": self.rows, "weight_0": self.n_zero, "weight_between_0_and_1": self.n_fractional, "weight_1": self.n_one}
+
+
+def _doc_weight_rows(path: Path):
+    """(doc_id, weight) pairs of a csv (columns doc_id, weight) or a parquet file (same columns)."""
+    if path.suffix.lower() == ".parquet":
+        import pyarrow.parquet as pq  # noqa: PLC0415
+        cols = set(pq.read_schema(path).names)
+        if not {"doc_id", "weight"} <= cols:
+            raise ValueError(f"{path}: need columns doc_id,weight, got {sorted(cols)}")
+        t = pq.read_table(path, columns=["doc_id", "weight"])  # only these two: extra columns (text, scores) are not read
+        ids = t["doc_id"].to_pylist()
+        n_null = sum(1 for x in ids if x is None)
+        if n_null:
+            raise ValueError(f"{path}: {n_null} row(s) with a null doc_id")
+        return zip((str(x) for x in ids), t["weight"].to_pylist())
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        r = csv.DictReader(f)
+        if not r.fieldnames or not {"doc_id", "weight"} <= set(r.fieldnames):
+            raise ValueError(f"{path}: need columns doc_id,weight, got {r.fieldnames}")
+        return [(row["doc_id"], row["weight"]) for row in r]
+
+
+def load_doc_weights(path) -> DocWeights:
+    """Read a per-document weight file (csv or parquet, columns doc_id, weight). Refuses: no rows, an empty doc_id, a duplicate doc_id, a
+    weight that is not a number, is negative, or is above 1 (no upweighting)."""
+    path = Path(path).expanduser()
+    out, dup, bad, over = {}, [], [], []
+    rows = 0
+    for doc_id, w in _doc_weight_rows(path):
+        rows += 1
+        try:
+            wf = float(w)
+        except (TypeError, ValueError):
+            wf = float("nan")
+        if not doc_id or doc_id.strip() != doc_id:
+            bad.append((doc_id, w))
+        elif not math.isfinite(wf) or wf < 0:
+            bad.append((doc_id, w))
+        elif wf > 1:
+            over.append((doc_id, w))
+        elif doc_id in out:
+            dup.append(doc_id)
+        else:
+            out[doc_id] = wf
+    if not rows:
+        raise ValueError(f"{path}: no rows")
+    if over:
+        raise ValueError(f"{path}: {len(over)} weight(s) above 1 (no upweighting: use 1 to keep a document), e.g. {over[:3]}")
+    if bad:
+        raise ValueError(f"{path}: {len(bad)} row(s) with an empty/padded doc_id or a weight that is not a number >= 0, e.g. {bad[:3]}")
+    if dup:
+        raise ValueError(f"{path}: {len(dup)} doc_id(s) appear more than once, e.g. {dup[:3]}")
+    n0 = sum(1 for v in out.values() if v == 0)
+    n1 = sum(1 for v in out.values() if v == 1)
+    return DocWeights(out, str(path), sha256_file(path), rows, n0, len(out) - n0 - n1, n1)
+
+
+def _mix64(x):
+    """splitmix64 finalizer on a uint64 array (wrap-around arithmetic)."""
+    with np.errstate(over="ignore"):
+        x = (x ^ (x >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        x = (x ^ (x >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+        return x ^ (x >> np.uint64(31))
+
+
+def doc_hash_key(doc_id: str) -> int:
+    """64-bit key of a document id (blake2b), the same on every machine."""
+    return int.from_bytes(hashlib.blake2b(doc_id.encode("utf8"), digest_size=8).digest(), "little")
+
+
+def doc_uniform(keys: np.ndarray, seed: int, epoch: int) -> np.ndarray:
+    """Uniform [0, 1) per document key, a seeded hash of (seed, doc_id, epoch): the document is kept in this epoch if it is < its weight.
+    Depends on nothing else (not the mix, not the pack's other documents, not the order)."""
+    salt = int.from_bytes(hashlib.blake2b(f"{int(seed)}|{int(epoch)}".encode(), digest_size=8).digest(), "little")
+    h = _mix64(keys.astype(np.uint64) ^ np.uint64(salt))
+    return (h >> np.uint64(11)).astype(np.float64) / float(1 << 53)
+
+
+def shard_doc_ids(shard) -> list:
+    """doc_id of every document of a shard, in document order: row j of `<shard>.docs.parquet` is document j of idx.npy (checked
+    against the row count and n_tokens)."""
+    import pyarrow.parquet as pq  # noqa: PLC0415
+    if not Path(shard.docs_path).exists():
+        raise FileNotFoundError(f"{shard.docs_path}: --doc-weights needs the shard's .docs.parquet beside it (it holds doc_id)")
+    cols = ["doc_id", "n_tokens"]
+    t = pq.read_table(shard.docs_path, columns=cols)
+    ix = np.load(shard.idx_path, mmap_mode="r")
+    if t.num_rows != len(ix) - 1 or not np.array_equal(np.diff(np.asarray(ix)), np.asarray(t["n_tokens"].to_pylist(), dtype=np.int64)):
+        raise ValueError(f"{shard.shard_id}: docs.parquet rows do not line up with idx.npy (row count or n_tokens differ)")
+    return [str(x) for x in t["doc_id"].to_pylist()]
+
+
 # ------------------------------------------------------------------------------------------------------ one pack
 class PackStream:
     """The documents of one pack (all its train shards), walked in seeded permutations, one epoch after another."""
 
-    def __init__(self, pack_id, shards, seed):
+    def __init__(self, pack_id, shards, seed, doc_weights: DocWeights | None = None):
         self.pack_id, self.seed = pack_id, seed
         self.shards = sorted(shards, key=lambda s: s.shard_id)
         self.tokens = [open_shard(s.bin_path) for s in self.shards]
@@ -134,17 +250,84 @@ class PackStream:
             raise ValueError(f"pack {pack_id}: no documents")
         self.epoch, self.pos, self.perm = -1, 0, None
         self.tokens_served = 0
+        self.doc_weights = doc_weights
+        self.matched_ids = set()  # doc_ids of the weight file that are documents of this pack
+        if doc_weights is not None:
+            self._init_doc_weights(doc_weights)
         self._new_epoch()
 
+    def _init_doc_weights(self, dw: DocWeights):
+        """Per document: its weight (1 if the file does not name it), length, hash key. Sets `doc_w`, `doc_len`, `doc_key`, `frac_idx`
+        and the two token counts below."""
+        n = self.n_docs
+        self.doc_w, self.doc_key = np.ones(n), np.zeros(n, dtype=np.uint64)
+        self.doc_len = np.concatenate([np.diff(np.asarray(ix)) for ix in self.idx]).astype(np.int64)
+        g = 0
+        for s in self.shards:
+            for doc_id in shard_doc_ids(s):
+                w = dw.weights.get(doc_id)
+                if w is not None:
+                    self.matched_ids.add(doc_id)
+                    self.doc_w[g] = w
+                    if 0 < w < 1:
+                        self.doc_key[g] = doc_hash_key(doc_id)
+                g += 1
+        self.frac_idx = np.flatnonzero((self.doc_w > 0) & (self.doc_w < 1))
+        ok = self.doc_len >= 2  # documents of fewer than 2 tokens are never used
+        self.doc_len_ok = np.where(ok, self.doc_len, 0)
+        # Two expected token counts, equal except for documents of fewer than 2 tokens (never served; at most a handful per pack):
+        #   available_tokens = token_count - sum((1 - w) x len) over ALL documents = sum(w x len) over all documents. It sets the pack's
+        #       share inside its lane (the "tokens left after the removals" of the README), so the pack shares follow the tokens left.
+        #   expected_tokens  = sum(w x len) over the SERVABLE documents only. It is what the repeat report and the "can this pack serve
+        #       anything" check use (doc_report's `tokens_available_expected`).
+        self.available_tokens = float(self.token_count) - float(np.sum((1.0 - self.doc_w) * self.doc_len))
+        self.expected_tokens = float(np.sum(self.doc_w * self.doc_len_ok))
+        if not np.any(self.doc_w[ok] > 0):
+            raise ValueError(f"pack {self.pack_id}: the weight file drops every document of the pack")
+
+    def doc_report(self) -> dict:
+        """Counts for the log and the manifest. Documents of fewer than 2 tokens are never served, so they are counted apart; the others are
+        dropped (weight 0), fractional (0 < w < 1) or full (w = 1 or not in the file). `tokens_available_expected` = sum of w x length over the
+        servable documents; `*_epoch0` is what epoch 0 actually holds (the seeded hash decides the fractional ones)."""
+        ok, w = self.doc_len >= 2, self.doc_w
+        return {"docs": self.n_docs, "docs_under_2_tokens": int((~ok).sum()), "in_file": len(self.matched_ids),
+                "docs_dropped": int((ok & (w == 0)).sum()), "docs_fractional": int((ok & (w > 0) & (w < 1)).sum()),
+                "docs_full": int((ok & (w >= 1)).sum()), "docs_expected_kept": float(w[ok].sum()),
+                "docs_kept_epoch0": self.epoch0_docs, "tokens_total": self.token_count,
+                "tokens_dropped": int(self.doc_len[ok & (w == 0)].sum()),
+                "tokens_available_expected": self.expected_tokens, "tokens_available_epoch0": self.epoch0_tokens}
+
+    def _epoch_keep(self, epoch):
+        """Boolean per document: used in this epoch (>= 2 tokens, weight > 0, and the seeded hash below the weight if 0 < w < 1)."""
+        keep = (self.doc_w > 0) & (self.doc_len >= 2)
+        f = self.frac_idx
+        if len(f):
+            keep[f] = keep[f] & (doc_uniform(self.doc_key[f], self.seed, epoch) < self.doc_w[f])
+        return keep
+
     def _new_epoch(self):
-        self.epoch += 1
-        rng = np.random.default_rng(np.random.SeedSequence([self.seed, zlib.crc32(self.pack_id.encode()), self.epoch]))
-        self.perm, self.pos = rng.permutation(self.n_docs).astype(np.int64), 0
+        """Start the next epoch. Without a weight file this is the full permutation of the pack's documents. With one, the epoch keeps the
+        documents the seeded hash lets through; if a pack of tiny fractional weights keeps none in an epoch (nothing to serve), the next
+        epoch is started, up to MAX_EMPTY_EPOCHS in a row, then a clear error."""
+        for _ in range(MAX_EMPTY_EPOCHS if self.doc_weights is not None else 1):
+            self.epoch += 1
+            rng = np.random.default_rng(np.random.SeedSequence([self.seed, zlib.crc32(self.pack_id.encode()), self.epoch]))
+            self.perm, self.pos = rng.permutation(self.n_docs).astype(np.int64), 0
+            if self.doc_weights is None:
+                return
+            keep = self._epoch_keep(self.epoch)  # the permutation is the one without the file; dropped documents are skipped in it
+            self.perm = self.perm[keep[self.perm]]
+            if self.epoch == 0:
+                self.epoch0_docs, self.epoch0_tokens = int(keep.sum()), int(self.doc_len[keep].sum())
+            if len(self.perm):
+                return
+        raise ValueError(f"pack {self.pack_id}: {MAX_EMPTY_EPOCHS:,} epochs in a row kept no document: the weights in the file are too small "
+                         f"to serve this pack (expected documents per epoch {float(self.doc_w[self.doc_len >= 2].sum()):.2g} of {self.n_docs:,})")
 
     def next_doc(self) -> np.ndarray:
         """Tokens (uint32 view, EOS last) of the next document of at least 2 tokens."""
         for _ in range(2 * self.n_docs + 2):
-            if self.pos >= self.n_docs:
+            if self.pos >= len(self.perm):
                 self._new_epoch()
             g = int(self.perm[self.pos])
             self.pos += 1
@@ -155,7 +338,7 @@ class PackStream:
             if b - a >= 2:
                 self.tokens_served += b - a
                 return self.tokens[s][a:b]
-        raise ValueError(f"pack {self.pack_id}: no document of 2 or more tokens")
+        raise ValueError(f"pack {self.pack_id}: no document of 2 or more tokens" + (" kept by the weight file" if self.doc_weights is not None else ""))
 
 
 @dataclass
@@ -264,8 +447,10 @@ class Batch:
 
 
 class MixtureSampler:
-    def __init__(self, shards, weights: MixWeights, *, seed, rows, seq_len, bos_id, eos_id=None):
+    def __init__(self, shards, weights: MixWeights, *, seed, rows, seq_len, bos_id, eos_id=None,
+                 doc_weights: DocWeights | None = None, max_unmatched_frac: float = 0.01):
         self.w, self.seed, self.rows, self.seq, self.bos = weights, seed, rows, seq_len, bos_id
+        self.doc_weights = doc_weights
         self.n = rows * seq_len
         by_pack = {}
         for s in shards:
@@ -282,7 +467,16 @@ class MixtureSampler:
             if missing:
                 raise ValueError(f"the Indic split csv omits {len(missing)} Indic pack(s) that are in the shards and not "
                                  f"excluded: {missing}. List each with a weight (0 to leave it out) or add it to exclude_packs.")
-        self.packs = {k: PackStream(k, v, seed) for k, v in sorted(by_pack.items())}
+        self.packs = {k: PackStream(k, v, seed, doc_weights) for k, v in sorted(by_pack.items())}
+        self.unmatched_ids = 0
+        if doc_weights is not None:
+            matched = set().union(*(p.matched_ids for p in self.packs.values()))
+            self.unmatched_ids = len(doc_weights.weights) - len(matched)
+            frac = self.unmatched_ids / len(doc_weights.weights)
+            if frac > max_unmatched_frac:
+                raise ValueError(f"{doc_weights.path}: {self.unmatched_ids} of its {len(doc_weights.weights)} doc_ids ({frac:.2%}) match no document of "
+                                 f"the train shards in use (limit {max_unmatched_frac:.2%}); wrong file, wrong shard set, or ids of another split. "
+                                 f"Pass --allow-unmatched-doc-ids to run anyway.")
         self.lanes = {}
         for lane in LANES:
             w = weights.lanes[lane]
@@ -290,10 +484,13 @@ class MixtureSampler:
             if lane == "indic" and weights.indic_split is not None:
                 names = [k for k in names if weights.indic_split.get(k, 0) > 0]
                 targets = {k: weights.indic_split[k] for k in names}
+            elif doc_weights is not None:  # pack shares inside the lane follow the tokens left after the expected removals
+                targets = {k: self.packs[k].available_tokens for k in names}
             else:
                 targets = {k: float(self.packs[k].token_count) for k in names}
             if w > 0 and not names:
                 raise ValueError(f"lane {lane} has weight {w} but no train shards")
+            # (a lane left with no document cannot happen with a file: PackStream already refuses a pack whose every document is dropped)
             if w > 0:
                 cls = ExactLaneStream if lane == EXACT_LANE else LaneStream
                 self.lanes[lane] = cls(lane, {k: self.packs[k] for k in names}, targets, bos_id, seq_len)
@@ -394,6 +591,45 @@ class MixtureSampler:
         return Batch(inp.reshape(shape), tgt.reshape(shape), seg.reshape(shape), lane_tokens, pack_tokens, started,
                      {k: p.epoch for k, p in self.packs.items()}, lane_segments, lane_len, lane_ctx,
                      int(sum(len(p.tokens) for ls in self.lanes.values() for p in ls.ready)) + (len(self.exact.carry.tokens) if self.exact and self.exact.carry else 0))
+
+    def doc_weights_report(self, total_tokens: int) -> dict:
+        """Per pack and per lane: documents dropped / kept, tokens available after the weights, and whether the lane (pack) would repeat in a
+        run of `total_tokens` tokens (tokens available < what it is asked for). A lane is asked for its mix share x total_tokens, a pack for its
+        pack share of that. Repeats are counted on the expected available tokens (sum of w x length)."""
+        if self.doc_weights is None:
+            raise ValueError("no doc weights")
+        lanes_all = {**self.lanes, **({EXACT_LANE: self.exact} if self.exact else {})}
+        packs, lanes, warnings = {}, {}, []
+        for lane, ls in lanes_all.items():
+            asked_lane = self.w.lanes[lane] * total_tokens
+            lane_rows = {"asked_tokens": asked_lane, "tokens_total": 0, "tokens_available_expected": 0.0, "tokens_available_epoch0": 0,
+                         "docs_dropped": 0, "docs_fractional": 0, "docs_full": 0, "docs": 0, "packs": {}}
+            pack_warn = []
+            for k, share in zip(ls.names, ls.target):
+                r = self.packs[k].doc_report()
+                r["asked_tokens"] = asked_lane * float(share)
+                r["repeats"] = bool(r["asked_tokens"] > r["tokens_available_expected"])
+                packs[k] = r
+                lane_rows["packs"][k] = r
+                for f in ("tokens_total", "tokens_available_expected", "tokens_available_epoch0", "docs_dropped", "docs_fractional", "docs_full", "docs"):
+                    lane_rows[f] += r[f]
+                if r["repeats"]:
+                    pack_warn.append(f"WARNING: pack {k} (lane {lane}) would repeat: it is asked for {r['asked_tokens']:,.0f} tokens but "
+                                    f"{r['tokens_available_expected']:,.0f} are available after the weights ({r['tokens_total']:,} before)")
+            lane_rows["repeats"] = bool(asked_lane > lane_rows["tokens_available_expected"])
+            lane_rows["repeats_without_file"] = bool(asked_lane > lane_rows["tokens_total"])
+            lane_rows["epochs_needed"] = asked_lane / lane_rows["tokens_available_expected"] if lane_rows["tokens_available_expected"] else None
+            if lane_rows["repeats"]:
+                warnings.append(f"WARNING: lane {lane} would REPEAT its documents: it is asked for {asked_lane:,.0f} tokens "
+                                f"({self.w.lanes[lane]:.3f} x {total_tokens:,}) but only {lane_rows['tokens_available_expected']:,.0f} are available "
+                                f"after the weights ({lane_rows['tokens_total']:,} before), {lane_rows['epochs_needed']:.2f} passes"
+                                + (" (it would repeat without the file too)" if lane_rows["repeats_without_file"] else " (the file causes this repeat)"))
+            if not lane_rows["repeats"]:  # a pack that repeats inside a lane that does not (an Indic split csv can do this)
+                warnings += pack_warn
+            lane_rows.pop("packs")
+            lanes[lane] = lane_rows
+        return {"total_tokens": total_tokens, "doc_ids_in_file": len(self.doc_weights.weights), "doc_ids_unmatched": self.unmatched_ids,
+                "lanes": lanes, "packs": packs, "warnings": warnings}
 
     def summary(self) -> dict:
         return {"packs": {k: {"lane": p.shards[0].lane, "train_tokens": p.token_count, "docs": p.n_docs,

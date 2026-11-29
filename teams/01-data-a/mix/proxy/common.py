@@ -20,11 +20,19 @@ REPO = HERE.parents[3]  # <repo>/teams/01-data-a/mix/proxy -> <repo>
 TEAMS = REPO / "teams"
 
 P1536_SHA256 = "e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b"
-DEFAULT_TOKENIZER = Path(os.environ.get(
-    "PROXY_TOKENIZER", "~/Workspace/era-v5-data/tokenizers/p1536-sample-v0/tokenizer.json")).expanduser()
+# The frozen p1536 tokenizer.json: set PROXY_TOKENIZER (Modal containers do), or pass --tokenizer. No machine-specific default.
+_tok_env = os.environ.get("PROXY_TOKENIZER")
+DEFAULT_TOKENIZER = Path(_tok_env).expanduser() if _tok_env else None
 EOS_TOKEN, BOS_TOKEN = "<|endoftext|>", "<|begin_of_text|>"
 LANES = ("code", "code-adjacent", "english", "indic", "math", "science")
 HEADER_BYTES, MAGIC, VERSION = 1024, 20261025, 2
+
+
+def doc_weights_arm(mix_name, path, sha256) -> str:
+    """Arm of a run with a per-document weight file: `<mix>+<file stem>-<first 8 hex of the file's sha256>`. The hash is in the name, so a
+    changed file under the same name is a different arm (never pooled with, or mistaken for finished as, the old one). modal_app.py builds
+    the same label (tests/test_modal_app.py checks they agree)."""
+    return f"{mix_name}+{Path(path).stem}-{sha256[:8]}"
 
 
 def sha256_file(path) -> str:
@@ -87,6 +95,8 @@ class TokenizerInfo:
 
 def load_tokenizer_info(path=None, *, expect_sha=P1536_SHA256) -> TokenizerInfo:
     """Read vocab size, BOS and EOS ids from tokenizer.json, after checking its sha256 against the frozen p1536."""
+    if not (path or DEFAULT_TOKENIZER):
+        raise ValueError("no tokenizer.json: pass --tokenizer <path> or set PROXY_TOKENIZER (the frozen p1536, sha256 e6b93a93...)")
     path = Path(path or DEFAULT_TOKENIZER).expanduser()
     sha = sha256_file(path)
     if expect_sha and sha != expect_sha:

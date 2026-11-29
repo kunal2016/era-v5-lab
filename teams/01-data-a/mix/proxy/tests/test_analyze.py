@@ -304,7 +304,70 @@ def test_caps_file_is_read_by_default_and_has_the_supply_caps():
 def test_one_arm_runs_warn_but_do_not_crash(tmp_path, capsys):
     make_runs(tmp_path / "r", arms=["B0"], seeds=(1234,), docs_per_slice=5)
     res = A.main(["--runs-dir", str(tmp_path / "r"), "--out", str(tmp_path / "o"), "--bootstrap", "50"])
-    assert "only 1 arm" in capsys.readouterr().err and res["arms"] == ["B0"]
+    assert "only 1 distinct mix" in capsys.readouterr().err and res["arms"] == ["B0"]
+
+
+def add_d5_arm(root, seeds, gain=0.05, manifest=True, name="B0+d5_drop-1a2b3c4d"):
+    """A per-document-weights arm: B0's lane weights, every document `gain` bpb better (what train_proxy writes: arm `<mix>+<file>-<sha8>`)."""
+    for sd in seeds:
+        src, dst = root / "B0" / f"s{sd}", root / name / f"s{sd}"
+        (dst / "eval").mkdir(parents=True)
+        d = pd.read_csv(src / "eval" / "h1_docs.csv")
+        d["bits"] -= gain * d["bytes"]
+        d.to_csv(dst / "eval" / "h1_docs.csv", index=False)
+        h = pd.read_csv(src / "eval" / "h2_docs.csv.gz")
+        h["bits"] -= gain * h["bytes"]
+        h.to_csv(dst / "eval" / "h2_docs.csv.gz", index=False)
+        if manifest:
+            m = json.loads((src / "run_manifest.json").read_text())
+            m.update(arm=name, mix_name="B0", doc_weights={"path": "x", "sha256": "1a2b3c4d" + "0" * 56})
+            (dst / "run_manifest.json").write_text(json.dumps(m))
+        else:  # no manifest: eval's h1_summary.json names the arm, there is no weights/<arm>.yaml
+            (dst / "eval" / "h1_summary.json").write_text(json.dumps({"weights_name": name, "seed": sd}))
+
+
+def test_a_doc_weights_arm_is_compared_but_not_fitted(tmp_path, capsys):
+    """8 mixes x 2 seeds + a B0+d5 arm (B0's lane weights): the fit, the best mix and the tried ranges are those of the plain mixes only;
+    the D5 delta against B0 is still reported."""
+    plain, with_d5 = tmp_path / "plain", tmp_path / "d5"
+    make_runs(plain, seeds=(1234, 1235))
+    make_runs(with_d5, seeds=(1234, 1235))
+    add_d5_arm(with_d5, (1234, 1235))
+    r1 = A.main(["--runs-dir", str(plain), "--out", str(tmp_path / "o1"), "--bootstrap", "100"])
+    capsys.readouterr()
+    r2 = A.main(["--runs-dir", str(with_d5), "--out", str(tmp_path / "o2"), "--bootstrap", "100"])
+    cap = capsys.readouterr()
+    assert r2["fit"] == r1["fit"] and r2["fit"]["n_runs"] == 16 and r2["fit"]["n_distinct_mixes"] == 8
+    assert r2["best_mix"] == r1["best_mix"] and r2["tried_weight_range"] == r1["tried_weight_range"]
+    assert r2["fit_prediction_for_baseline"] == r1["fit_prediction_for_baseline"]
+    assert r2["excluded_from_fit"] == [{"arm": "B0+d5_drop-1a2b3c4d", "seed": 1234}, {"arm": "B0+d5_drop-1a2b3c4d", "seed": 1235}]
+    assert "excluded from the fit" in cap.out and "B0+d5_drop-1a2b3c4d s1234" in cap.out and "distinct mix" not in cap.err
+    assert r1["excluded_from_fit"] == []
+    d5 = [r for r in r2["rows"] if r["arm"] == "B0+d5_drop-1a2b3c4d" and r["level"] == "h1" and r["name"] == "pooled"][0]
+    assert d5["delta_vs_base"] == pytest.approx(-0.05, abs=1e-9) and d5["paired_seeds"] == 2 and d5["counts"]
+    # the old behaviour would have added the D5 runs as 2 more B0 seeds
+    runs = A.load_runs(with_d5)
+    assert len(runs) == 18 and sum(not r.in_fit for r in runs) == 2
+    assert A.fit_slices(runs) == A.fit_slices([r for r in runs if r.in_fit])
+
+
+def test_doc_weights_run_without_a_manifest_is_marked_and_does_not_crash(tmp_path):
+    make_runs(tmp_path, arms=["B0", "Cup"], seeds=(1234,))
+    add_d5_arm(tmp_path, (1234,), manifest=False)
+    runs = {r.arm: r for r in A.load_runs(tmp_path)}  # must not look for weights/B0+d5_drop-1a2b3c4d.yaml
+    d5 = runs["B0+d5_drop-1a2b3c4d"]
+    assert not d5.in_fit and d5.lanes == lanes_of("B0") and runs["B0"].in_fit
+    with pytest.raises(SystemExit, match="no mix file"):  # a missing mix file is a clear error, not a traceback
+        A.load_runs(tmp_path, weights_dir=tmp_path / "nowhere")
+
+
+def test_the_warning_counts_distinct_mixes_not_arms(tmp_path, capsys):
+    """B0 and a doc-weights arm are two arms but one mix: the fit is not meaningful."""
+    make_runs(tmp_path, arms=["B0"], seeds=(1234, 1235), docs_per_slice=5)
+    add_d5_arm(tmp_path, (1234, 1235))
+    res = A.main(["--runs-dir", str(tmp_path), "--out", str(tmp_path / "o"), "--bootstrap", "50"])
+    err = capsys.readouterr().err
+    assert "only 1 distinct mix" in err and len(res["arms"]) == 2
 
 
 def test_mismatched_documents_are_refused(tmp_path):

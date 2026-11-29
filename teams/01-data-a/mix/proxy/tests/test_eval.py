@@ -124,7 +124,7 @@ def test_h2_uses_n_raw_bytes_and_skips_eos(tmp_path, synth_tokenizer):
     assert s["packs"]["en-a"]["bpb"] == pytest.approx(en["bits"].sum() / en["bytes"].sum())
 
 
-@pytest.mark.skipif(not DEFAULT_TOKENIZER.exists() or not (E.HELDOUT_DIR / "heldout_v1.jsonl").exists(), reason="needs the frozen p1536 and heldout_v1")
+@pytest.mark.skipif(DEFAULT_TOKENIZER is None or not DEFAULT_TOKENIZER.exists() or not (E.HELDOUT_DIR / "heldout_v1.jsonl").exists(), reason="needs the frozen p1536 and heldout_v1")
 def test_heldout_v1_totals_match_metric_v1():
     tok = load_tokenizer_info()
     for L, resets in ((2048, 66), (1024, None)):

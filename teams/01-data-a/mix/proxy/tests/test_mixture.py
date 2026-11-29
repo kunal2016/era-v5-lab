@@ -197,14 +197,15 @@ def lengths_lognormal(n, seed):
     return np.maximum(2, np.round(np.exp(np.random.default_rng(seed).normal(5.99, 1.25, n)))).astype(int)
 
 
-REAL = Path(os.environ.get("D6_REAL_SHARDS", "~/Workspace/wt-g1-d6/out/pipeline/d6-sample33-noh3/shards")).expanduser()
+# the real D6 train shards (the `shards` folder of the d6-sample33-noh3 run): set D6_REAL_SHARDS to use them; the tests that need them skip without
+REAL = Path(os.environ["D6_REAL_SHARDS"]).expanduser() if os.environ.get("D6_REAL_SHARDS") else None
 
 
 def lengths_real(n, seed):
     """Document lengths sampled from the real D6 train shards' idx.npy offsets (all packs pooled), capped at 30,000."""
-    files = sorted(glob.glob(str(REAL / "*-train-*.idx.npy")))
+    files = sorted(glob.glob(str(REAL / "*-train-*.idx.npy"))) if REAL else []
     if not files:
-        pytest.skip(f"real shards not found under {REAL}")
+        pytest.skip(f"real shards not found (D6_REAL_SHARDS={REAL})")
     a = np.concatenate([np.diff(np.load(f)) for f in files])
     a = a[a >= 2]
     return np.minimum(np.random.default_rng(seed).choice(a, n), 30000)

@@ -1,7 +1,8 @@
 # D6 proxy run: find the data mix by experiment
 
 Code for Team 1's D6 experiment: train the same small dense LM on several data mixes, score each on the lab's
-held-out text, and say which mix is better and by how much. Nothing here has been run on Modal yet. The tests use synthetic
+held-out text, and say which mix is better and by how much. The Modal path has been run: the probe of 29 Nov (one H100,
+146k tokens/s compute only, the cuDNN masked-attention self-test passed) and full 100M-token runs, about $0.98 each. The tests use synthetic
 shards; one 60-step MPS smoke run used the real D6 shards (see "Smoke run").
 
 **Indic ruling.** TSAI, G1, 29 Nov 14:12Z: the Indic share is 8% of every batch, with the translated `sangraha-s` packs inside
@@ -51,14 +52,14 @@ fall outside the range of weights actually tried.
 | File | What |
 |---|---|
 | `common.py` | frozen tokenizer check (vocab, BOS, EOS), shard-v1 discovery (`open_shard` is Team 6's), hashes, git commit |
-| `mixture.py` | the sampler (below) and the mix-file reader |
+| `mixture.py` | the sampler (below), the mix-file reader and the per-document weight file (`--doc-weights`) |
 | `model.py` | the proxy LM (segment-masked attention, chunked checkpointed loss, fp32 evaluation head) and the device self-test (`python model.py --selftest --device cuda`) |
 | `train_proxy.py` | one training run; logs, weights and a run manifest |
 | `eval_proxy.py` | metric_v1 scoring on heldout_v1 (H1) and on validation shards (H2) |
 | `analyze.py` | many runs -> tables, deltas, bootstrap, fit, predicted best mix |
-| `modal_app.py` | Modal app: probe, and train + eval for a list of (arm, seed) on an H100, with a cost guard. Not run. |
+| `modal_app.py` | Modal app: probe, and train + eval for a list of (arm, seed) on an H100, with a cost guard. Run on Modal (probe 29 Nov, 100M-token runs). |
 | `../weights/*.yaml` | the eight mixes: B0, Cup, Mup, Sup, Aup, Eup, Cdn, E30C42 (Indic 0.08 in each); `caps.yaml` (floor, supply caps) |
-| `tests/` | 75 tests, no network, no Modal; one test reads real document lengths if the real shards are on the machine |
+| `tests/` | 131 tests, no network, no Modal; two read real files and skip without them (129 pass + 2 skipped): `D6_REAL_SHARDS=<the shards folder>` for the context-length test on real document lengths, `PROXY_TOKENIZER` for the heldout_v1 totals test |
 
 The weights of Mup, Aup and Eup, as listed in the plan, summed to 0.999; `english` is 0.453, 0.472 and 0.651 (listed:
 0.452, 0.471, 0.65) so each sums to 1.0. Cdn (english .52, code .10, code-adjacent .08, math .12, science .10) and E30C42
@@ -69,12 +70,13 @@ which is what lets the log-weight fit separate the lanes (code-adjacent, math an
 
 ```
 cd teams/01-data-a/mix/proxy
-PY=~/Workspace/era-v5-lab/.venv/bin/python
+PY=python        # the lab's venv python (needs torch, numpy, pandas, pyarrow, pyyaml)
+export PROXY_TOKENIZER=<path to the frozen p1536 tokenizer.json>   # or pass --tokenizer; there is no machine-specific default
 
 # tests
 PYTHONDONTWRITEBYTECODE=1 $PY -m pytest -p no:cacheprovider tests -q
 
-# train one run (output must be outside the repo)
+# train one run (output must be outside the repo); add --doc-weights <file> for per-document weights (see "Per-document weights")
 $PY train_proxy.py --weights ../weights/B0.yaml --shards <dir with train shards> --seed 1234 \
     --tokens 100000000 --device mps --out ~/d6-runs/B0/s1234 [--eval-every 500 --heldout <heldout_v1/data>]
 
@@ -88,13 +90,13 @@ $PY analyze.py --runs-dir ~/d6-runs --baseline B0 --out ~/d6-runs/analysis      
 
 `caps.yaml` (all keys optional): `floor: 0.02`, `fixed: {indic: 0.08}`, `caps: {math: 0.20, english: 0.70}`, `objective: {english: 1, ...}`.
 
-Modal (not run by the author; needs `modal setup` first). Each function has a timeout (probe 20 min, a run 75 min), no retries, 4 CPUs
+Modal (needs `modal setup` first; the probe and the 100M-token runs have been run this way). Each function has a timeout (probe 20 min, a run 75 min), no retries, 4 CPUs
 and at most 4 parallel containers (1 for the probe); jobs copy the shards from the Volume to the container's local disk first.
 
 ```
 # 1. upload ONLY the shards folder of the run d6-sample33-noh3 and heldout_v1 (not the whole out/ tree, not model files)
-modal run modal_app.py::upload --shards-dir ~/Workspace/wt-g1-d6/out/pipeline/d6-sample33-noh3/shards \
-    --heldout-dir ../../../05-architecture/heldout_v1/data --tokenizer <tokenizer.json>
+modal run modal_app.py::upload --shards-dir <d6-sample33-noh3 pipeline run>/shards \
+    --heldout-dir ../../../05-architecture/heldout_v1/data --tokenizer <path to the frozen p1536 tokenizer.json>
 
 # 2. probe: device self-test (packed 3-segment row == 3 separate segments, bf16 autocast, max diff reported; SDPA backend),
 #    300 steps of B0, H1 evaluation on the full heldout_v1 (totals asserted). A fresh folder /probe/<UTC stamp>-<id>/ each time.
@@ -111,13 +113,18 @@ modal run modal_app.py::probe
 #    Use --detach so the runs survive a closed terminal.
 modal run --detach modal_app.py::main [--tok-s 150000 --max-usd 20 --max-worst-usd 25 --timeout-min 75 --max-containers 4 --h100-usd-h 4.30 --dry-run]
 
+#    With per-document weights (D5): upload the file once, then name it; every job in the call uses it and its runs are filed as <arm>+<file stem>-<sha8 of the file> (`upload_doc_weights` refuses to overwrite a different file of the same name unless `--force`):
+modal run modal_app.py::upload_doc_weights --file ~/d5/drop_lowest_quartile.csv
+modal run --detach modal_app.py::main --arms B0 --doc-weights drop_lowest_quartile.csv [--tok-s ... --max-usd ... --timeout-min ...]
+
 # 4. fetch ONLY eval outputs and manifests (not model.pt, 370 MB each)
 modal volume get g1-d6-proxy /runs/<arm>/s<seed>/eval ./runs/<arm>/s<seed>/eval
 modal volume get g1-d6-proxy /runs/<arm>/s<seed>/run_manifest.json ./runs/<arm>/s<seed>/run_manifest.json
 ```
 
 A failed job does not stop the others; `main` prints `FAILED <arm> seed <seed>: <error>` per failed job and exits 1.
-Re-running `main` skips finished runs (their run_manifest.json is on the Volume).
+Re-running `main` skips finished runs: a run counts as finished when its `run_manifest.json` AND its eval summaries (`eval/h1_summary.json`, and
+`eval/h2_summary.json` unless `--no-h2`) are on the Volume.
 
 ## The sampler (`mixture.py`)
 
@@ -140,18 +147,19 @@ quota debt. How a batch of 16 x 1,024 target tokens is made:
    omits an Indic pack that is in the shards and not in `exclude_packs`, the sampler raises** (list it with weight 0 to leave it out).
    A pack walks its documents in a seeded permutation (without replacement); an exhausted pack starts a new epoch with a new
    permutation. The order inside a pack depends only on (seed, pack, epoch), not on the mix, so arms with the same seed see the same documents in the same order.
-5. **Batch.** The five piece-lanes give their taken-but-undelivered pieces to the batch, the lane with the largest delivery debt first, until they
+5. **Per-document weights (optional).** See the next section. Without `--doc-weights` none of this applies and the stream is unchanged.
+6. **Batch.** The five piece-lanes give their taken-but-undelivered pieces to the batch, the lane with the largest delivery debt first, until they
    hold the batch's remaining tokens; these picks are shuffled (seeded) together with Indic's segments and cut at the batch size, so the straddling piece
    is cut (its tail goes back to its lane, the picks after it go back whole). A cut at a random position falls on a lane in
    proportion to its tokens, so it does not favour a lane. Pieces are laid end to end in rows; a piece that crosses a row boundary is cut there
    too (the part in the next row starts with one token of context, as in plain packing). No padding: every position is a target.
-6. **Inputs** are the targets shifted right inside a segment; the first input is BOS for a document start or the previous token of
+7. **Inputs** are the targets shifted right inside a segment; the first input is BOS for a document start or the previous token of
    the document for a continuation. Attention is causal and only inside a segment (`seg` ids), so nothing crosses a document boundary.
 
 **What is exact.** Indic: every batch within one token, the run total exact. The five other lanes: the tokens *taken* are within one
 piece (at most 1,024 tokens) above the cumulative target at every step; the tokens *delivered* to batches follow it more loosely. There is
 no proven bound on the delivery deviation; what was measured on the real D6 shards in full-length runs (about 6,100 steps of 16 x 1,024 = 100M tokens, seed 1234,
-all 8 mixes): the cumulative deviation reaches about 1.5 pieces (largest 1.49 pieces = 1,528 tokens, Aup, english; the other mixes 1.33 to 1.42), and a
+all 8 mixes): the cumulative deviation reaches about 1.5 pieces (largest 1.49 pieces = about 1,527 tokens, Aup, english; the other mixes 1.33 to 1.42), and a
 single batch can be off a lane's share by up to about 2.04 pieces (Eup, code; the other mixes 1.82 to 1.93). The long-run share is exact: every lane's
 delivered share is within 1e-5 of its weight over a full run (largest error 7.7e-6). Only the cumulative share is exact: a small lane (0.034 x 16,384 = 557 tokens a batch)
 has batch shares that wander by about a piece. Cutting at a lane-independent random position costs this: an earlier variant that cut the
@@ -166,17 +174,73 @@ synthetic lognormal (mu 5.99, sigma 1.25, the fit to the real pooled lengths) an
 segments per lane, `lane_seg_mean_len` (mean segment length per lane after the row cuts), `lane_mean_ctx` (mean visible context per target token per lane) and
 `ready_tokens` (taken, not yet delivered). `sampler_summary.json`: epochs per pack, tokens taken and delivered per lane.
 
+## Per-document weights (`--doc-weights`, for the D5 quality classifier)
+
+A file with one weight per document lets a data arm thin the corpus without changing the mix. For D5 (Kunal): score the train documents, write
+`doc_id,weight` (csv, or a parquet with those two columns; extra columns are ignored), and pass it to `train_proxy.py`:
+
+```
+doc_id,weight
+80546e3dbbeb43c8,0        # drop
+3312178bdacbfc4c,0.5      # keep with probability 0.5 in each epoch of its pack
+9361caa653fa4717,1        # keep (same as not listing the document)
+```
+
+```
+$PY train_proxy.py --weights ../weights/B0.yaml --shards <train shards, with their .docs.parquet> --seed 1234 --tokens 100000000 \
+    --device mps --out ~/d6-runs/B0+d5-<sha8>/s1234 --doc-weights ~/d5/drop_lowest_quartile.csv      # [--allow-unmatched-doc-ids]
+```
+
+`doc_id` is the `doc_id` column of each shard's `<shard>.docs.parquet` (row j is document j of `idx.npy`; the sampler checks the row count and
+`n_tokens` against `idx.npy` and refuses a shard that does not line up). The ids are unique over the real D6 train shards (1,012,619 documents).
+The train `.docs.parquet` files must be beside the shards (`modal_app.py` stages them when `--doc-weights` is given).
+
+- **Weight 0** drops the document. **0 < w < 1** keeps it with probability w in each epoch of its pack: the decision is a seeded hash of
+  (seed, doc_id, epoch) (blake2b of the id, then a splitmix64 mix with a blake2b of seed and epoch, compared with w). It depends on
+  nothing else, so the two seeds apply the same rule, the same arm is reproducible, and the decision does not depend on the mix or on the
+  other documents. **w = 1, or a document missing from the file, keeps it.** **w > 1 is refused** (no upweighting). A negative or non-numeric
+  weight, a repeated doc_id, an empty file and a missing column are refused too.
+- **The walk is the one without the file.** The pack's seeded permutation (seed, pack, epoch) is unchanged; dropped documents are skipped in
+  it, so the kept documents keep their relative order. A file of all ones, or a file whose ids match nothing (at any weight, with `--allow-unmatched-doc-ids`), gives a byte-identical
+  stream to no file (tests check both, and the stream recorded before this option existed).
+- **Lane shares stay those of the mix file.** The lane draws from what is left. Inside a lane, pack shares follow each pack's tokens after the
+  expected removals (token count minus the sum of (1 - w) x length), so one pack is not run through faster than its neighbours; Indic with a split csv keeps the csv.
+- **Unmatched ids.** If more than 1% of the ids in the file match no document of the train shards in use (another split, another shard set, a
+  wrong file), the run refuses and prints the count. `--allow-unmatched-doc-ids` overrides. A pack whose every document is dropped is refused (so a lane can never be left with nothing to draw from: that
+  check is the pack's). A pack whose weights are so small that an epoch keeps no document goes on to the next epoch, up to 1,000 empty epochs in a row, then the run is refused naming the pack.
+- **What it logs.** At the start, per lane and per pack: the number of documents dropped, fractional and kept; the tokens before the weights and the
+  tokens available after them (the expected value, the sum of w x length; and what epoch 0 actually holds); and the tokens the lane is asked for
+  (its share x the run's tokens). Where the tokens available are fewer than the tokens asked for, the line ends in `REPEATS`: the run will pass over
+  those documents more than once. A warning says whether the file causes the repeat or it would happen without the file. Packs the file does not touch are only counted.
+  The same table is in `run_manifest.json` (`doc_weights`: path, sha256, row counts, unmatched ids, report) and `sampler_summary.json`.
+- **Arm name.** A run with a file is the arm `<mix>+<file stem>-<first 8 hex of the file's sha256>` in the manifest (and in the Modal run folder and its
+  "already complete" check), so a changed file under the same name is another arm and its old results are never reused; `mix_name` keeps the mix.
+  `analyze.py` compares such an arm with the baseline (delta paired by seed, bootstrap, verdict) but keeps it OUT of the log-weight fit, the best mix and
+  the tried weight ranges: it carries its mix's lane weights, so it would otherwise count as extra seeds of that mix. The runs left out are printed and
+  listed in `analysis.json` (`excluded_from_fit`); the "fit is not meaningful" warning counts distinct mixes, not arms. On Modal, `upload_doc_weights` refuses to
+  overwrite a file of the same name whose content differs (rename the new file, or `--force`).
+- **A D5 arm also shifts pack shares inside a lane.** Pack targets follow the tokens left after the removals, so thinning one pack lowers its share of its
+  lane (halving `code-python` moved its share of the code lane from 0.169 to 0.132). A D5 delta against B0 is therefore the quality filtering plus that shift.
+- **Repeats matter.** English is asked for 0.5 x 100M = 50M tokens of the 70.7M in the train shards, so a D5 arm that drops more than about
+  29% of the English tokens (about 20.7M) makes the run pass over English more than once, which B0 does not. Compare against that, or lower the English weight in the arm.
+
+Measured on the real D6 shards (a synthetic file that drops a random 30% of the 71,190 `en-fineweb-edu` documents: 21,357 dropped, 49,833 kept; the seed of that
+file was not recorded, so its token counts, about 29% of the English tokens removed, are not quoted as exact): English holds 70,681,393 tokens before the file;
+a 100M-token run (6,103 steps = 99,991,552 tokens) asks English for 49,995,776 tokens, which is more than is left,
+so the log says `lane english would REPEAT ... about 1.0 passes (the file causes this repeat)`. A 5-step MPS run with this file trained normally
+(loss 11.90 -> 11.13) and wrote the manifest. No file, 30 steps on the real shards: byte-identical batches to the code before this option.
+
 ## Outputs of a run
 
 `metrics.jsonl` (step, loss, lr, tokens/s, optimizer share of step time, peak memory), `composition.jsonl`, `model.pt`,
-`run_manifest.json` (git commit and dirtiness, args, weights-file sha256, **sha256 of every `proxy/*.py`** and of the other-team files it imports (`teams/05-architecture/harness/week2/__init__.py` and `optim.py`, every `teams/06-performance/dataio/*.py`) (`code_files_sha256`; the code is uncommitted), sha256 of every shard manifest, tokenizer sha, torch version,
+`run_manifest.json` (git commit and dirtiness, args, `doc_weights` (path, sha256, counts, report) when `--doc-weights` is given, weights-file sha256, **sha256 of every `proxy/*.py`** and of the other-team files it imports (`teams/05-architecture/harness/week2/__init__.py` and `optim.py`, every `teams/06-performance/dataio/*.py`) (`code_files_sha256`; the code is uncommitted), sha256 of every shard manifest, tokenizer sha, torch version,
 device), `sampler_summary.json`, `eval/` (`h1_docs.csv`: doc id, slice, bits, bytes, tokens, no text; `h1_summary.json`;
 `h2_docs.csv.gz`; `h2_summary.json`).
 
 ## Smoke run (real D6 shards, Apple M6 MPS, torch 2.15.0)
 
 B0, seed 1234, 60 steps (983,040 tokens) on the real shards of `d6-sample33-noh3` (all 33 packs, translated sangraha-s inside the Indic
-lane), outputs in `~/Workspace/era-v5-data/d6-smoke/`. Loss 11.90 at step 1 to 8.08 at step 60; **4,244 tokens/s** (mean of steps 21-60), 18.6 GB peak (MPS driver allocation).
+lane), outputs in a folder outside the repo. Loss 11.90 at step 1 to 8.08 at step 60; **4,244 tokens/s** (mean of steps 21-60), 18.6 GB peak (MPS driver allocation).
 Lane shares of the run: english 0.5003, code 0.2196, code-adjacent 0.0498, math 0.0804, science 0.0698, indic 0.0800; Indic was 1,310 or 1,311 tokens in every batch.
 Mean visible context per target token: code 304, code-adjacent 269, english 288, indic 247, math 327, science 363; mean segment length 346 (indic) to 563 (science).
 Scoring that checkpoint: H1 (heldout_v1) pooled bpb 2.0290, the metric_v1 totals matched (549,042 tokens, 3,775,551 bytes); H2 on the real validation shards,

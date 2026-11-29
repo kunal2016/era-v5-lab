@@ -1,6 +1,7 @@
 """modal_app.py without Modal: a stub `modal` module records how the functions are declared; the cost guard, staging and the
 failure reporting of `main` are exercised directly. Nothing here talks to Modal."""
 import importlib
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -251,3 +252,146 @@ def test_the_file_imports_inside_the_container():
             sys.modules["modal"] = saved
         else:
             sys.modules.pop("modal", None)
+
+
+SHA = "ab12cd34" + "0" * 56  # sha256 of the weight file on the (fake) Volume
+
+
+def test_doc_weights_in_main_and_run_arm(M, monkeypatch, capsys):
+    monkeypatch.setattr(M, "_volume_doc_weights_sha", lambda name: SHA if name == "d5.csv" else None)
+    seen = []
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: (seen.append(arm), set())[1])
+    fn = fake_fn([{"arm": "B0+d5-ab12cd34", "seed": 1234, "h1_bpb": 1.0}])
+    plain = fn.starmap
+    fn.starmap = MagicMock(side_effect=plain)  # records the job tuples
+    monkeypatch.setattr(M, "run_arm", fn)
+    M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, doc_weights="d5.csv")
+    assert seen == ["B0+d5-ab12cd34"]  # its own run folder, named by the file's hash too: a finished plain B0 does not make the D5 run "complete"
+    jobs = fn.starmap.call_args[0][0]
+    assert jobs == [("B0", 1234, 1_000_000, True, 0, "d5.csv")]
+    with pytest.raises(SystemExit, match="not on the Volume"):
+        M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, doc_weights="other.csv")
+    for bad in ("../x.csv", "a/b.csv", "w.txt"):
+        with pytest.raises(SystemExit, match="plain|file name"):
+            M.check_doc_weights_name(bad)
+    assert M.check_doc_weights_name("") == "" and M.doc_weights_label("B0") == "B0"
+    assert M.doc_weights_label("B0", "d5.csv", SHA) == "B0+d5-ab12cd34"
+    with pytest.raises(ValueError, match="sha256"):
+        M.doc_weights_label("B0", "d5.csv")
+    M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000)  # without the option the jobs end in ""
+    assert fn.starmap.call_args[0][0] == [("B0", 1234, 1_000_000, True, 0, "")]
+
+
+def test_stage_copies_train_docs_parquet_only_when_asked(M, tmp_path):
+    src = tmp_path / "vol"
+    src.mkdir()
+    for name in ("a-train-000000.bin", "a-train-000000.docs.parquet", "a-validation-000000.docs.parquet"):
+        (src / name).write_bytes(b"1")
+    M.stage(src, tmp_path / "off", ["train"])
+    assert sorted(p.name for p in (tmp_path / "off").iterdir()) == ["a-train-000000.bin"]
+    M.stage(src, tmp_path / "on", ["train"], train_docs=True)
+    assert sorted(p.name for p in (tmp_path / "on").iterdir()) == ["a-train-000000.bin", "a-train-000000.docs.parquet"]
+
+
+def test_run_arm_passes_the_staged_file_to_train_proxy(M, monkeypatch, tmp_path):
+    vol, local = tmp_path / "vol", tmp_path / "local"
+    (vol / "doc_weights").mkdir(parents=True)
+    (vol / "doc_weights" / "d5.csv").write_text("doc_id,weight\n")
+    sha8 = hashlib.sha256(b"doc_id,weight\n").hexdigest()[:8]
+    monkeypatch.setattr(M, "VOL_PATH", str(vol))
+    monkeypatch.setattr(M, "LOCAL", local)
+    cmds, prep = [], {}
+    monkeypatch.setattr(M, "_run", lambda cmd: cmds.append(cmd))
+    monkeypatch.setattr(M, "_prepare", lambda w, v, train_docs=False: prep.update(train_docs=train_docs) or {})
+    monkeypatch.setattr(M, "_publish", lambda *a, **k: None)
+    monkeypatch.setattr(M, "volume", SimpleNamespace(reload=lambda: None, commit=lambda: None))
+    monkeypatch.setattr(M.json, "loads", lambda s: {"pooled": {"bpb": 1.0}})
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: "x")
+    r = M.run_arm("B0", 1234, 1000, True, 0, "d5.csv")
+    train = cmds[0]
+    assert train[train.index("--doc-weights") + 1] == str(local / "doc_weights" / "d5.csv") and (local / "doc_weights" / "d5.csv").exists()
+    assert prep["train_docs"] is True and r["arm"] == f"B0+d5-{sha8}"
+    assert str(local / "out" / f"B0+d5-{sha8}" / "s1234") in train
+    cmds.clear()
+    M.run_arm("B0", 1234, 1000, True, 0)
+    assert "--doc-weights" not in cmds[0] and prep["train_docs"] is False
+
+
+def test_label_and_manifest_arm_agree_and_a_changed_file_is_another_arm(M, tmp_path):
+    import common
+    f = tmp_path / "d5.csv"
+    f.write_text("doc_id,weight\na,0\n")
+    sha = common.sha256_file(f)
+    assert M.doc_weights_label("B0", "d5.csv", sha) == common.doc_weights_arm("B0", f, sha) == f"B0+d5-{sha[:8]}"
+    assert M._sha256_of_file(f) == sha == M._sha256_of_chunks([b"doc_id,weight\n", b"a,0\n"])
+    f.write_text("doc_id,weight\na,0.5\n")  # same name, new content
+    assert M.doc_weights_label("B0", "d5.csv", common.sha256_file(f)) != M.doc_weights_label("B0", "d5.csv", sha)
+
+
+def test_a_changed_file_of_the_same_name_does_not_reuse_the_old_results(M, monkeypatch, capsys):
+    """The skip looks in the folder of the file's hash: runs finished under the old content are not found."""
+    old, new = "11" * 32, "22" * 32
+    done = {M.doc_weights_label("B0", "d5.csv", old) + "/s1234"}
+    full = {"run_manifest.json", "eval/h1_summary.json", "eval/h2_summary.json"}
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: full if f"{arm}/s{seed}" in done else set())
+    fn = fake_fn([{"arm": "x", "seed": 1234, "h1_bpb": 1.0}])
+    fn.starmap = MagicMock(side_effect=fn.starmap)
+    monkeypatch.setattr(M, "run_arm", fn)
+    monkeypatch.setattr(M, "_volume_doc_weights_sha", lambda name: old)
+    M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, doc_weights="d5.csv")  # unchanged file: finished, skipped
+    assert not fn.starmap.called and "B0+d5-11111111 s1234" in capsys.readouterr().out
+    monkeypatch.setattr(M, "_volume_doc_weights_sha", lambda name: new)  # re-uploaded under the same name
+    M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, doc_weights="d5.csv")
+    assert fn.starmap.call_args[0][0] == [("B0", 1234, 1_000_000, True, 0, "d5.csv")]
+
+
+def test_upload_doc_weights_refuses_to_overwrite_a_different_file(M, monkeypatch, tmp_path, capsys):
+    f = tmp_path / "d5.csv"
+    f.write_text("doc_id,weight\na,0\n")
+    local = M._sha256_of_file(f)
+    puts = []
+    batch = MagicMock()
+    batch.__enter__.return_value.put_file = lambda src, dst: puts.append((src, dst))
+    monkeypatch.setattr(M, "volume", SimpleNamespace(batch_upload=lambda force=False: batch))
+    monkeypatch.setattr(M, "_volume_doc_weights_sha", lambda name: "33" * 32)  # a different file of that name is on the Volume
+    with pytest.raises(SystemExit, match="REFUSED.*different content"):
+        M.upload_doc_weights(str(f))
+    assert not puts
+    M.upload_doc_weights(str(f), force=True)
+    assert puts == [(str(f), "/doc_weights/d5.csv")] and "--force: overwriting" in capsys.readouterr().out
+    puts.clear()
+    monkeypatch.setattr(M, "_volume_doc_weights_sha", lambda name: local)  # the same content: nothing to do
+    M.upload_doc_weights(str(f))
+    assert not puts and "already on the Volume" in capsys.readouterr().out
+    monkeypatch.setattr(M, "_volume_doc_weights_sha", lambda name: None)  # not there yet: uploaded
+    M.upload_doc_weights(str(f))
+    assert puts == [(str(f), "/doc_weights/d5.csv")]
+
+
+def test_volume_doc_weights_sha_reads_the_volume_and_does_not_hide_errors(M, monkeypatch):
+    entry = SimpleNamespace(path="doc_weights/d5.csv")
+    vol = SimpleNamespace(listdir=lambda p: [entry], read_file=lambda p: iter([b"doc_id,weight\n", b"a,0\n"]))
+    monkeypatch.setattr(M, "volume", vol)
+    assert M._volume_doc_weights_sha("d5.csv") == hashlib.sha256(b"doc_id,weight\na,0\n").hexdigest()
+    assert M._volume_doc_weights_sha("other.csv") is None
+
+    def missing(p):
+        raise FileNotFoundError(p)
+    monkeypatch.setattr(M, "volume", SimpleNamespace(listdir=missing))
+    assert M._volume_doc_weights_sha("d5.csv") is None  # no /doc_weights folder yet
+
+    def broken(p):
+        raise RuntimeError("network")
+    monkeypatch.setattr(M, "volume", SimpleNamespace(listdir=broken))
+    with pytest.raises(RuntimeError, match="network"):
+        M._volume_doc_weights_sha("d5.csv")
+
+
+def test_failed_list_names_the_doc_weights_label(M, monkeypatch, capsys):
+    monkeypatch.setattr(M, "_volume_doc_weights_sha", lambda name: SHA)
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: set())
+    monkeypatch.setattr(M, "run_arm", fake_fn([RuntimeError("OOM")]))
+    with pytest.raises(SystemExit):
+        M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, doc_weights="d5.csv")
+    out = capsys.readouterr().out
+    assert "FAILED B0+d5-ab12cd34 seed 1234" in out and "failed: [('B0+d5-ab12cd34', 1234)]" in out

@@ -1,6 +1,7 @@
 """Modal app for the D6 proxy runs: train_proxy.py + eval_proxy.py for a list of (arm, seed) on an H100.
 
-NOT RUN by the author. Nothing here executes until someone runs `modal run` / `modal deploy` on it.
+Run on Modal: the probe of 29 Nov (H100: 146k tokens/s compute only, the cuDNN masked-attention self-test passed) and full 100M-token
+runs (about $0.98 each). Nothing executes until someone runs `modal run` / `modal deploy` on it.
 
 Money safety (this app starts paid GPUs):
 * every function has a hard timeout (probe 20 min; a full run 75 min by default, `--timeout-min` overrides), `retries=0`,
@@ -19,7 +20,9 @@ Layout of the Modal Volume `g1-d6-proxy` (mounted at /vol):
     /vol/shards/<anything>/...   train and validation shard-v1 files (.bin .idx.npy .docs.parquet .json), searched recursively
     /vol/heldout/                heldout_v1.jsonl, heldout_v1_sources.jsonl, SHA256SUMS (teams/05-architecture/heldout_v1/data)
     /vol/tokenizer/tokenizer.json   the frozen p1536 (sha256 e6b93a93...)
+    /vol/doc_weights/<name>      per-document weight files (csv or parquet, columns doc_id,weight) for `--doc-weights <name>`
     /vol/runs/<arm>/s<seed>/     model.pt, run_manifest.json, metrics.jsonl, composition.jsonl, eval/ (h1_*, h2_*)
+                                 (with a doc-weights file: /vol/runs/<arm>+<file stem>-<sha8 of the file>/s<seed>/, its own arm)
     /vol/probe/<UTC stamp>-<id>/ one folder per probe: probe_result.json, selftest.json, run/ (metrics.jsonl, run_manifest.json, eval/)
 
 Inside a job the needed shards and heldout_v1 are first copied from the Volume to the container's local disk, and the run is
@@ -29,12 +32,14 @@ Commands (from teams/01-data-a/mix/proxy):
     modal run modal_app.py::upload --shards-dir <the shards folder of d6-sample33-noh3> --heldout-dir <heldout_v1/data> --tokenizer <tokenizer.json>
     modal run modal_app.py::probe                       # 300 steps of B0 + H1 eval + device self-test; writes a fresh probe folder
     modal run --detach modal_app.py::main               # 8 arms x seeds 1234,1235 x 100M tokens, after the cost guard
+    modal run modal_app.py::upload_doc_weights --file <doc_weights.csv>   # then: main --arms B0 --doc-weights <doc_weights.csv>
     modal volume get g1-d6-proxy /runs ./runs           # (only eval/ and manifests are needed locally, see README)
 
 The image pins torch to the version of the local environment (PROXY_TORCH_VERSION overrides it).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -54,7 +59,7 @@ REPO = HERE.parents[3] if modal.is_local() else Path(REMOTE_REPO)
 REMOTE_PROXY = f"{REMOTE_REPO}/teams/01-data-a/mix/proxy"
 VOL_PATH = "/vol"
 VOLUME_NAME = "g1-d6-proxy"
-FALLBACK_TORCH = "2.15.0"  # the version of ~/Workspace/era-v5-lab/.venv when this was written
+FALLBACK_TORCH = "2.15.0"  # the torch of the lab venv when this was written
 LOCAL = Path("/tmp/d6")  # container-local disk
 
 # money limits
@@ -180,9 +185,10 @@ def shard_pack_id(name, splits):
     return None
 
 
-def stage(src_root, dst_root, splits, exclude_packs=()):
+def stage(src_root, dst_root, splits, exclude_packs=(), train_docs=False):
     """Copy files from the Volume to local disk. `splits` None: every file (heldout_v1). Else the shard files of those splits:
-    train needs .bin .idx.npy .json; validation also .docs.parquet. Packs in `exclude_packs` are skipped (exact pack ids).
+    train needs .bin .idx.npy .json; validation also .docs.parquet (train too with `train_docs`: --doc-weights reads its doc_id column).
+    Packs in `exclude_packs` are skipped (exact pack ids).
     Returns {files, gb, seconds}."""
     t0, n, nbytes = time.time(), 0, 0
     src_root, dst_root = Path(src_root), Path(dst_root)
@@ -195,7 +201,7 @@ def stage(src_root, dst_root, splits, exclude_packs=()):
             keep = True
         else:
             keep = any(f"-{sp}-" in name for sp in splits) and not name.endswith((".quality_report.json", ".dump.md"))
-            if keep and name.endswith(".docs.parquet") and "-validation-" not in name:
+            if keep and name.endswith(".docs.parquet") and "-validation-" not in name and not train_docs:
                 keep = False
             if keep and shard_pack_id(name, splits) in set(exclude_packs):
                 keep = False
@@ -226,12 +232,53 @@ def _publish(local_dir: Path, final: Path, skip=()):
     volume.commit()
 
 
-def _prepare(weights, with_validation):
+def doc_weights_label(arm, doc_weights="", sha256=""):
+    """Name of the run folder: the arm, or `<arm>+<file stem>-<first 8 hex of the file's sha256>` with a doc-weights file: its own arm, never
+    mixed with the plain one, and a changed file under the same name is another arm. Same format as common.doc_weights_arm (train_proxy's
+    manifest arm; a test checks they agree)."""
+    if not doc_weights:
+        return arm
+    if len(sha256) < 8:
+        raise ValueError("doc_weights_label: the sha256 of the weight file is needed for the run label")
+    return f"{arm}+{Path(doc_weights).stem}-{sha256[:8]}"
+
+
+def _sha256_of_chunks(chunks):
+    h = hashlib.sha256()
+    for c in chunks:
+        h.update(c)
+    return h.hexdigest()
+
+
+def _sha256_of_file(path):
+    with open(path, "rb") as f:
+        return _sha256_of_chunks(iter(lambda: f.read(1 << 20), b""))
+
+
+def check_doc_weights_name(name):
+    """The doc-weights argument is a plain file name inside /vol/doc_weights/ (no folders, no '..')."""
+    if name and (Path(name).name != name or name in (".", "..") or not name.lower().endswith((".csv", ".parquet"))):
+        raise SystemExit(f"--doc-weights {name!r}: give the file name of a .csv or .parquet in /vol/doc_weights/ (upload it with ::upload_doc_weights)")
+    return name
+
+
+def _stage_doc_weights(name):
+    """Copy /vol/doc_weights/<name> to local disk; returns its local path."""
+    src = Path(VOL_PATH, "doc_weights", name)
+    if not src.is_file():
+        raise FileNotFoundError(f"{src} is not on the Volume (upload it with `modal run modal_app.py::upload_doc_weights --file ...`)")
+    dst = LOCAL / "doc_weights"
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst / name)
+    return dst / name
+
+
+def _prepare(weights, with_validation, train_docs=False):
     """Local copies of the train shards (minus the mix's excluded packs), validation shards if asked, and heldout_v1."""
     for d in (LOCAL / "shards", LOCAL / "heldout"):
         if d.exists():
             shutil.rmtree(d)
-    info = {"train": stage(f"{VOL_PATH}/shards", LOCAL / "shards", ["train"], _excluded_packs(weights))}
+    info = {"train": stage(f"{VOL_PATH}/shards", LOCAL / "shards", ["train"], _excluded_packs(weights), train_docs=train_docs)}
     if with_validation:
         info["validation"] = stage(f"{VOL_PATH}/shards", LOCAL / "shards", ["validation"])
     info["heldout"] = stage(f"{VOL_PATH}/heldout", LOCAL / "heldout", None)
@@ -240,24 +287,36 @@ def _prepare(weights, with_validation):
 
 @app.function(image=image, gpu="H100", cpu=4, volumes={VOL_PATH: volume}, timeout=DEFAULT_RUN_TIMEOUT_MIN * 60, startup_timeout=STARTUP_TIMEOUT_S, retries=0,
               max_containers=DEFAULT_MAX_CONTAINERS)
-def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: int = 0) -> dict:
-    """Train one (arm, seed) then score it on heldout_v1 (H1) and the validation shards (H2). Idempotent: a finished run is returned as is."""
+def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: int = 0, doc_weights: str = "") -> dict:
+    """Train one (arm, seed) then score it on heldout_v1 (H1) and the validation shards (H2). Idempotent: a finished run is returned as is.
+    `doc_weights`: name of a per-document weight file in /vol/doc_weights/ (passed to train_proxy as --doc-weights; the run folder is then
+    /vol/runs/<arm>+<file stem>-<sha8 of the file>/s<seed>, the same arm label train_proxy writes in the manifest)."""
+    check_doc_weights_name(doc_weights)
     volume.reload()
-    final = Path(VOL_PATH, "runs", arm, f"s{seed}")
+    sha = ""
+    if doc_weights:
+        src = Path(VOL_PATH, "doc_weights", doc_weights)
+        if not src.is_file():
+            raise FileNotFoundError(f"{src} is not on the Volume (upload it with `modal run modal_app.py::upload_doc_weights --file ...`)")
+        sha = _sha256_of_file(src)
+    label = doc_weights_label(arm, doc_weights, sha)
+    final = Path(VOL_PATH, "runs", label, f"s{seed}")
     present = {str(f.relative_to(final)) for f in final.rglob("*") if f.is_file()} if final.exists() else set()
     if run_is_complete(present, eval_h2):
         h1 = json.loads((final / "eval" / "h1_summary.json").read_text())
-        return {"arm": arm, "seed": seed, "h1_bpb": h1["pooled"]["bpb"], "cached": True}
+        return {"arm": label, "seed": seed, "h1_bpb": h1["pooled"]["bpb"], "cached": True}
     py = sys.executable
     weights = f"{REMOTE_REPO}/teams/01-data-a/mix/weights/{arm}.yaml"
-    prep = _prepare(weights, eval_h2)
-    out = LOCAL / "out" / arm / f"s{seed}"
+    prep = _prepare(weights, eval_h2, train_docs=bool(doc_weights))
+    out = LOCAL / "out" / label / f"s{seed}"
     if out.exists():
         shutil.rmtree(out)
     cmd = [py, "train_proxy.py", "--weights", weights, "--shards", str(LOCAL / "shards"), "--seed", str(seed),
            "--tokens", str(tokens), "--device", "cuda", "--out", str(out)]
     if eval_every:
         cmd += ["--eval-every", str(eval_every), "--heldout", str(LOCAL / "heldout")]
+    if doc_weights:
+        cmd += ["--doc-weights", str(_stage_doc_weights(doc_weights))]
     _run(cmd)
     cmd = [py, "eval_proxy.py", "--checkpoint", str(out / "model.pt"), "--out", str(out / "eval"), "--device", "cuda",
            "--heldout", str(LOCAL / "heldout")]
@@ -266,7 +325,7 @@ def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: 
     _run(cmd)
     _publish(out, final)
     h1 = json.loads((out / "eval" / "h1_summary.json").read_text())
-    return {"arm": arm, "seed": seed, "h1_bpb": h1["pooled"]["bpb"], "staging": prep}
+    return {"arm": label, "seed": seed, "h1_bpb": h1["pooled"]["bpb"], "staging": prep}
 
 
 @app.function(image=image, gpu="H100", cpu=4, volumes={VOL_PATH: volume}, timeout=PROBE_TIMEOUT_S, startup_timeout=STARTUP_TIMEOUT_S, retries=0,
@@ -336,6 +395,18 @@ def _latest_probe_tok_s():
     return None
 
 
+def _volume_doc_weights_sha(name):
+    """sha256 of /doc_weights/<name> on the Volume, or None if the file is not there. A listing that fails for another reason than
+    "not found" raises (the callers must not take an unreadable Volume for an empty one)."""
+    try:
+        present = any(e.path.rstrip("/").split("/")[-1] == name for e in volume.listdir("/doc_weights"))
+    except Exception as e:  # noqa: BLE001
+        if isinstance(e, FileNotFoundError) or type(e).__name__ == "NotFoundError":  # no /doc_weights folder yet
+            return None
+        raise
+    return _sha256_of_chunks(volume.read_file(f"/doc_weights/{name}")) if present else None
+
+
 def _volume_run_files(arm, seed):
     """File paths (relative to the run folder) of /runs/<arm>/s<seed> on the Volume; empty if it does not exist or cannot be listed."""
     base = f"runs/{arm}/s{seed}/"
@@ -360,18 +431,27 @@ def probe(arm: str = "B0", steps: int = PROBE_STEPS):
 def main(arms: str = DEFAULT_ARMS, seeds: str = DEFAULT_SEEDS, tokens: int = DEFAULT_TOKENS, tok_s: float = 0.0,
          max_usd: float = DEFAULT_MAX_USD, h100_usd_h: float = H100_USD_PER_HOUR, timeout_min: int = DEFAULT_RUN_TIMEOUT_MIN,
          max_containers: int = DEFAULT_MAX_CONTAINERS, no_h2: bool = False, eval_every: int = 0, dry_run: bool = False,
-         max_worst_usd: float = DEFAULT_MAX_WORST_USD):
-    """One H100 job per (arm, seed) not yet finished on the Volume, after the cost guard. Launch with `modal run --detach modal_app.py::main`."""
+         max_worst_usd: float = DEFAULT_MAX_WORST_USD, doc_weights: str = ""):
+    """One H100 job per (arm, seed) not yet finished on the Volume, after the cost guard. Launch with `modal run --detach modal_app.py::main`.
+    `--doc-weights <name>`: every job trains with /vol/doc_weights/<name> (per-document weights); the runs are filed as <arm>+<name stem>-<sha8 of the file>."""
+    check_doc_weights_name(doc_weights)
     arm_list, seed_list = [a for a in arms.split(",") if a], [int(s) for s in seeds.split(",") if s]
     if tokens <= 0:
         raise SystemExit("--tokens must be positive (total training tokens per run, the same for every arm)")
+    sha = ""
+    if doc_weights:
+        sha = _volume_doc_weights_sha(doc_weights)
+        if not sha:
+            raise SystemExit(f"--doc-weights: /doc_weights/{doc_weights} is not on the Volume. Upload it first: "
+                             f"modal run modal_app.py::upload_doc_weights --file <{doc_weights}>. Nothing was launched.")
+        print(f"doc weights {doc_weights}: sha256 {sha[:16]}, runs are filed as <arm>+{Path(doc_weights).stem}-{sha[:8]}")
     jobs, skipped = [], []
     for a in arm_list:
         for s in seed_list:
-            if run_is_complete(_volume_run_files(a, s), not no_h2):
-                skipped.append((a, s))
+            if run_is_complete(_volume_run_files(doc_weights_label(a, doc_weights, sha), s), not no_h2):
+                skipped.append((doc_weights_label(a, doc_weights, sha), s))
             else:
-                jobs.append((a, s, tokens, not no_h2, eval_every))
+                jobs.append((a, s, tokens, not no_h2, eval_every, doc_weights))
     if skipped:
         print(f"skipped, already complete on the Volume (run_manifest.json and eval outputs): {[f'{a} s{s}' for a, s in skipped]}")
     if not jobs:
@@ -389,12 +469,36 @@ def main(arms: str = DEFAULT_ARMS, seeds: str = DEFAULT_SEEDS, tokens: int = DEF
     for job, r in zip(jobs, results):
         if isinstance(r, BaseException):
             failed.append(job)
-            print(f"FAILED {job[0]} seed {job[1]}: {type(r).__name__}: {r}")
+            print(f"FAILED {doc_weights_label(job[0], job[5], sha)} seed {job[1]}: {type(r).__name__}: {r}")
         else:
             print(json.dumps(r))
-    print(f"{len(jobs) - len(failed)} of {len(jobs)} jobs finished; failed: {[(j[0], j[1]) for j in failed] or 'none'}")
+    print(f"{len(jobs) - len(failed)} of {len(jobs)} jobs finished; failed: {[(doc_weights_label(j[0], j[5], sha), j[1]) for j in failed] or 'none'}")
     if failed:
         raise SystemExit(1)
+
+
+@app.local_entrypoint()
+def upload_doc_weights(file: str, force: bool = False):
+    """Copy one per-document weight file (csv or parquet, columns doc_id,weight) to /doc_weights/<its name> on the Volume.
+    Refuses to overwrite a file of the same name whose content differs (runs filed under the old content keep their own label, but the name
+    would then mean two files): rename the new file, or pass --force."""
+    p = Path(file).expanduser()
+    check_doc_weights_name(p.name)
+    if not p.is_file():
+        raise SystemExit(f"{p} is not a file")
+    local_sha = _sha256_of_file(p)
+    on_volume = _volume_doc_weights_sha(p.name)
+    if on_volume == local_sha:
+        print(f"{p.name} is already on the Volume with the same content (sha256 {local_sha[:16]}): nothing uploaded")
+        return
+    if on_volume and not force:
+        raise SystemExit(f"REFUSED: /doc_weights/{p.name} is already on the Volume with different content (Volume sha256 {on_volume[:16]}, "
+                         f"yours {local_sha[:16]}). Give the new file another name, or pass --force to overwrite it. Nothing was uploaded.")
+    if on_volume:
+        print(f"--force: overwriting /doc_weights/{p.name} (sha256 {on_volume[:16]} -> {local_sha[:16]}); runs of the old content stay under their own label")
+    with volume.batch_upload(force=True) as b:
+        b.put_file(str(p), f"/doc_weights/{p.name}")
+    print("uploaded", p.name, "sha256", local_sha[:16])
 
 
 @app.local_entrypoint()

@@ -3,7 +3,7 @@
     python analyze.py --runs-dir <runs> --baseline B0 --out <dir> [--caps caps.yaml] [--bootstrap 10000]
 
 A run is a folder holding eval/h1_docs.csv (+ eval/h2_docs.csv.gz) written by eval_proxy.py, and run_manifest.json
-(arm, seed, lane weights) written by train_proxy.py. Everything is pooled bits over pooled bytes, never a mean of
+(arm, seed, lane weights, mix_name, doc_weights) written by train_proxy.py; without a manifest the arm is read from h1_summary.json. Everything is pooled bits over pooled bytes, never a mean of
 ratios (only `indic_mean` is a mean: of the 11 Indic slices, Team 5's `indic_mean_bpb`).
 
 What it reports, for every slice, lane and pack:
@@ -14,7 +14,8 @@ What it reports, for every slice, lane and pack:
   bits over pooled bytes of the resampled slices. 95% interval = 2.5 and 97.5 percentile of the arm-minus-baseline delta;
 * a verdict: a difference counts only if |delta| > the larger seed spread (max - min over seeds, the rule of Team 5's
   scoring.compare_arms, of the arm and of the baseline) AND the interval excludes 0.
-Then a fit per target, bpb = alpha + sum_l beta_l ln w_l over all runs (lanes with a constant weight, Indic, fall into alpha):
+Then a fit per target, bpb = alpha + sum_l beta_l ln w_l over the runs of the plain mixes (lanes with a constant weight, Indic, fall into alpha;
+per-document-weights runs, arm `<mix>+<file>-<sha8>`, are compared with the baseline but kept out of the fit, the best mix and the tried ranges, and listed):
 the 15 H1 slices and, when every run has H2 scores, the H2 code-adjacent lane (heldout_v1 has no code-adjacent slice).
 Lack of fit is the between-mix residual against the within-mix seed variance: F = (SS_lack_of_fit / df_lof) / (SS_pure_error /
 df_pe) with df_lof = distinct mixes - parameters, df_pe = runs - distinct mixes (not r2 over replicated seeds).
@@ -50,8 +51,11 @@ DEFAULT_CAPS = HERE.parent / "weights" / "caps.yaml"
 
 # ----------------------------------------------------------------------------------------------------- loading
 class Run:
-    def __init__(self, arm, seed, lanes, h1, h2, path):
-        self.arm, self.seed, self.lanes, self.h1, self.h2, self.path = arm, seed, lanes, h1, h2, path
+    """One (arm, seed). `in_fit` is False for a per-document-weights run (a `B0+d5...` arm): it has its mix's lane weights, so the
+    log-weight fit, the best mix and the tried ranges would count it as an extra seed of that mix. It is still compared against the baseline."""
+
+    def __init__(self, arm, seed, lanes, h1, h2, path, in_fit=True):
+        self.arm, self.seed, self.lanes, self.h1, self.h2, self.path, self.in_fit = arm, seed, lanes, h1, h2, path, in_fit
 
 
 def load_runs(runs_dir, weights_dir=None, eval_subdir="eval"):
@@ -64,15 +68,22 @@ def load_runs(runs_dir, weights_dir=None, eval_subdir="eval"):
         if man.exists():
             m = json.loads(man.read_text())
             arm, seed, lanes = m["arm"], int(m["seed"]), m.get("lane_weights")
-        else:
+            doc_w = m.get("doc_weights") is not None or arm != m.get("mix_name", arm)
+            mix = m.get("mix_name") or (arm.split("+", 1)[0] if doc_w else arm)
+        else:  # no manifest: the arm is the eval's `weights_name`; `<mix>+<file>...` is a doc-weights run (its mix's weights file gives the lanes)
             s = json.loads((ev / "h1_summary.json").read_text())
             arm, seed, lanes = s["weights_name"], int(s["seed"]), None
+            doc_w = "+" in arm
+            mix = arm.split("+", 1)[0]
         if lanes is None:
-            lanes = yaml.safe_load((weights_dir / f"{arm}.yaml").read_text())["lanes"]
+            wf = weights_dir / f"{mix}.yaml"
+            if not wf.exists():
+                raise SystemExit(f"{base}: no run_manifest.json and no mix file {wf} to take the lane weights of arm {arm} from")
+            lanes = yaml.safe_load(wf.read_text())["lanes"]
         d1 = pd.read_csv(h1)
         h2p = ev / "h2_docs.csv.gz"
         runs.append(Run(arm, seed, {k: float(v) for k, v in lanes.items()}, d1,
-                        pd.read_csv(h2p) if h2p.exists() else None, str(base)))
+                        pd.read_csv(h2p) if h2p.exists() else None, str(base), in_fit=not doc_w))
     if not runs:
         raise SystemExit(f"no runs (eval/h1_docs.csv) under {runs_dir}")
     seen = set()
@@ -254,10 +265,23 @@ def lack_of_fit(y, mix_id, res, n_params, rank):
     return out
 
 
+def fit_runs_of(runs):
+    """The runs the fit, the best mix and the tried ranges use: not the per-document-weights runs (`Run.in_fit` False)."""
+    return [r for r in runs if getattr(r, "in_fit", True)]
+
+
+def n_distinct_mixes(runs):
+    return len({tuple(np.round([r.lanes[l] for l in LANES], 9)) for r in runs})
+
+
 def fit_slices(runs, lanes=LANES):
-    """Per target: bpb = alpha + sum_l beta_l ln w_l over all runs (lanes with a constant weight are folded into alpha).
+    """Per target: bpb = alpha + sum_l beta_l ln w_l over the runs of the plain mixes (lanes with a constant weight are folded into alpha).
+    Per-document-weights runs (`in_fit` False) are left out: they carry their mix's lane weights, so they would count as extra seeds of it.
 
     lstsq gives the minimum-norm solution when there are fewer distinct mixes than parameters."""
+    runs = fit_runs_of(runs)
+    if not runs:
+        raise SystemExit("no run of a plain mix to fit (every run has per-document weights)")
     W, vary = design(runs, lanes)
     X = np.column_stack([np.ones(len(runs))] + [np.log(W[:, i]) for i in vary])
     rank = int(np.linalg.matrix_rank(X))
@@ -421,19 +445,29 @@ def main(argv=None):
         rows += compare_level(runs, "h2", a.baseline, a.bootstrap, a.seed, "pack")
     pd.DataFrame(rows).to_csv(out / "analysis_summary.csv", index=False)
 
-    n_arms = len({r.arm for r in runs})
-    if n_arms < 2:
-        print(f"WARNING: only {n_arms} arm in {a.runs_dir}: no delta, and the fit / best mix below are not meaningful", file=sys.stderr)
+    fit_runs = fit_runs_of(runs)
+    excluded = sorted({(r.arm, r.seed) for r in runs if not r.in_fit})
+    if excluded:
+        print(f"excluded from the fit, the best mix and the tried ranges (per-document-weights runs; still compared against {a.baseline}): "
+              + ", ".join(f"{arm} s{sd}" for arm, sd in excluded))
+    if not fit_runs:
+        raise SystemExit("no run of a plain mix: nothing to fit")
+    if a.baseline not in {r.arm for r in fit_runs}:
+        print(f"WARNING: baseline {a.baseline} is itself a per-document-weights arm and is not in the fit", file=sys.stderr)
+    n_mix = n_distinct_mixes(fit_runs)
+    if n_mix < 2:
+        print(f"WARNING: only {n_mix} distinct mix in {a.runs_dir}: no delta between mixes, and the fit / best mix below are not meaningful", file=sys.stderr)
     res = {"baseline": a.baseline, "arms": sorted({r.arm for r in runs}), "seeds": sorted({r.seed for r in runs}),
-           "bootstrap": a.bootstrap, "rows": rows}
+           "bootstrap": a.bootstrap, "rows": rows,
+           "excluded_from_fit": [{"arm": arm, "seed": sd} for arm, sd in excluded]}
     cfg = yaml.safe_load(Path(a.caps).read_text()) if (a.caps and not a.no_caps) else {}
-    fit = fit_slices(runs)
+    fit = fit_slices(fit_runs)
     res["fit"] = fit
     floor = float(cfg.get("floor", 0.02))
     fixed = cfg.get("fixed") or {"indic": 0.08}
     caps = cfg.get("caps") or {}
     objective = cfg.get("objective")
-    tried = {l: [min(r.lanes[l] for r in runs), max(r.lanes[l] for r in runs)] for l in LANES}
+    tried = {l: [min(r.lanes[l] for r in fit_runs), max(r.lanes[l] for r in fit_runs)] for l in LANES}
     res["tried_weight_range"] = tried
     res["supply_caps"] = caps
     obj = objective_lanes(fit, objective)

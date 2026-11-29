@@ -129,3 +129,45 @@ def test_code_provenance_hashes_other_team_files_under_any_repo_root_and_marks_m
     assert c["teams/05-architecture/harness/week2/optim.py"] == hashlib.sha256(b"opt").hexdigest()
     assert c["teams/06-performance/dataio/loader.py"] == hashlib.sha256(b"loader").hexdigest()
     assert c["teams/05-architecture/harness/week2/__init__.py"] == "missing" and "mixture.py" in c
+
+
+def test_doc_weights_run_records_the_file_the_counts_and_the_arm(tmp_path, shards, synth_tokenizer, capsys):
+    f = tmp_path / "d5_drop.csv"
+    f.write_text("doc_id,weight\n" + "".join(f"en-a-{i},{0 if i % 3 == 0 else 1}\n" for i in range(60)) + "ghost-1,0\n")
+    out = tmp_path / "r"
+    man = run(shards, out, synth_tokenizer, steps=4, extra=["--doc-weights", str(f), "--allow-unmatched-doc-ids"])
+    dw = man["doc_weights"]
+    assert dw["sha256"] == sha256_file(f) and dw["rows"] == 61 and dw["weight_0"] == 21 and dw["weight_1"] == 40 and dw["doc_ids_unmatched"] == 1
+    assert man["arm"] == f"B0+d5_drop-{sha256_file(f)[:8]}" and man["mix_name"] == "B0" and man["args"]["doc_weights"] == str(f)
+    assert dw["report"]["packs"]["en-a"]["docs_dropped"] == 20
+    summ = json.loads((out / "sampler_summary.json").read_text())
+    assert summ["doc_weights"]["packs"]["en-a"]["docs_full"] == 40
+    text = capsys.readouterr().out
+    assert "doc weights" in text and "lane english" in text and "pack en-a" in text
+    assert torch.load(out / "model.pt", weights_only=False)["weights_name"] == man["arm"]
+    plain = run(shards, tmp_path / "plain", synth_tokenizer, steps=4)
+    assert plain["doc_weights"] is None and plain["arm"] == "B0"
+
+
+def test_doc_weights_refusals_in_a_run(tmp_path, shards, synth_tokenizer):
+    f = tmp_path / "up.csv"
+    f.write_text("doc_id,weight\nen-a-1,2.0\n")
+    with pytest.raises(ValueError, match="above 1"):
+        run(shards, tmp_path / "a", synth_tokenizer, steps=2, extra=["--doc-weights", str(f)])
+    f.write_text("doc_id,weight\n" + "".join(f"nope-{i},0\n" for i in range(50)))
+    with pytest.raises(ValueError, match="match no document"):
+        run(shards, tmp_path / "b", synth_tokenizer, steps=2, extra=["--doc-weights", str(f)])
+
+
+def test_a_changed_weight_file_of_the_same_name_is_another_arm(tmp_path, shards, synth_tokenizer):
+    f = tmp_path / "d5.csv"
+    f.write_text("doc_id,weight\n" + "".join(f"en-a-{i},0\n" for i in range(5)))
+    a = run(shards, tmp_path / "a", synth_tokenizer, steps=2, extra=["--doc-weights", str(f)])
+    f.write_text("doc_id,weight\n" + "".join(f"en-a-{i},0\n" for i in range(6)))
+    b = run(shards, tmp_path / "b", synth_tokenizer, steps=2, extra=["--doc-weights", str(f)])
+    assert a["arm"] != b["arm"] and a["arm"].startswith("B0+d5-") and b["arm"].startswith("B0+d5-") and a["mix_name"] == b["mix_name"] == "B0"
+
+
+def test_allow_unmatched_without_a_file_warns(tmp_path, shards, synth_tokenizer, capsys):
+    man = run(shards, tmp_path / "r", synth_tokenizer, steps=2, extra=["--allow-unmatched-doc-ids"])
+    assert man["arm"] == "B0" and "--allow-unmatched-doc-ids has no effect without --doc-weights" in capsys.readouterr().err

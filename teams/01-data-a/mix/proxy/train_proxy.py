@@ -3,6 +3,8 @@
     python train_proxy.py --weights ../weights/B0.yaml --shards <dir with train shards> --seed 1234 \
         --tokens 100000000 --device cuda --out /data/runs/B0/s1234
 
+Optional --doc-weights <csv|parquet doc_id,weight>: per-document weights (0 drops, 0 < w < 1 keeps with probability w per epoch by a
+seeded hash, 1 or absent keeps, > 1 refused); lane shares stay those of --weights (mixture.py, README "Per-document weights").
 Every arm and seed takes the same number of steps: steps = tokens // (seq_len * rows). The seed sets the model
 initialisation (drawn on the CPU, so it is the same on every device) and the data order (mixture.py).
 Optimizer and schedule are Team 5's (teams/05-architecture/harness/week2/optim.py): Muon on every 2D matrix, AdamW on
@@ -27,8 +29,8 @@ sys.path.insert(0, str(HERE))
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from common import P1536_SHA256, REPO, TEAMS, code_provenance, discover_shards, git_info, load_tokenizer_info, sha256_file, shard_set_sha256  # noqa: E402
-from mixture import MixtureSampler, load_weights  # noqa: E402
+from common import P1536_SHA256, REPO, TEAMS, code_provenance, discover_shards, doc_weights_arm, git_info, load_tokenizer_info, sha256_file, shard_set_sha256  # noqa: E402
+from mixture import MixtureSampler, load_doc_weights, load_weights  # noqa: E402
 from model import ModelConfig, ProxyLM, autocast_ctx  # noqa: E402
 
 # Team 5's optimizer: add its harness dir to the path (nothing is vendored).
@@ -79,11 +81,38 @@ class Prefetcher:
         return b
 
 
+def print_doc_weights_report(dw, rep, arm):
+    """Log what a --doc-weights file does: per lane and per pack the documents dropped / fractional / kept, the tokens available after the
+    weights, and the lanes that would repeat. Warnings are printed last."""
+    print(f"[{arm}] doc weights {dw.path} sha256 {dw.sha256[:16]}: {dw.rows:,} rows = {dw.n_zero:,} dropped (0), {dw.n_fractional:,} fractional, "
+          f"{dw.n_one:,} kept (1); {rep['doc_ids_unmatched']:,} doc_ids match no train document", flush=True)
+    for lane, r in rep["lanes"].items():
+        print(f"  lane {lane:13s} docs {r['docs']:>9,} dropped {r['docs_dropped']:>8,} fractional {r['docs_fractional']:>8,} kept {r['docs_full']:>9,} | "
+              f"tokens {r['tokens_total']:>12,} -> available {r['tokens_available_expected']:>14,.0f} (epoch 0: {r['tokens_available_epoch0']:,}), "
+              f"asked {r['asked_tokens']:>13,.0f}{'  REPEATS' if r['repeats'] else ''}", flush=True)
+    quiet = 0
+    for k, r in rep["packs"].items():
+        if not (r["docs_dropped"] or r["docs_fractional"] or r["repeats"]):
+            quiet += 1  # untouched and not repeating: only counted (the full table is in run_manifest.json / sampler_summary.json)
+            continue
+        print(f"    pack {k:28s} docs {r['docs']:>8,} dropped {r['docs_dropped']:>7,} fractional {r['docs_fractional']:>7,} kept {r['docs_full']:>8,} | "
+              f"available {r['tokens_available_expected']:>13,.0f} of {r['tokens_total']:>12,}, asked {r['asked_tokens']:>12,.0f}{'  REPEATS' if r['repeats'] else ''}", flush=True)
+    if quiet:
+        print(f"    ({quiet} packs untouched by the file and not repeating are not listed)", flush=True)
+    for w in rep["warnings"]:
+        print(w, flush=True)
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--weights", required=True, help="mix yaml (teams/01-data-a/mix/weights/*.yaml)")
     p.add_argument("--shards", required=True, help="folder holding the train shard-v1 files (searched recursively)")
     p.add_argument("--seed", type=int, required=True)
+    p.add_argument("--doc-weights", default=None, help="per-document weights, csv or parquet with columns doc_id,weight: 0 drops the "
+                   "document, 0 < w < 1 keeps it with probability w in each epoch of its pack (seeded hash), 1 or absent keeps it, > 1 is refused. "
+                   "Needs <shard>.docs.parquet beside the train shards. The lane shares stay those of --weights.")
+    p.add_argument("--allow-unmatched-doc-ids", action="store_true",
+                   help="with --doc-weights: do not refuse when more than 1%% of its doc_ids match no train-shard document")
     p.add_argument("--tokens", type=int, required=True, help="total training tokens (rounded down to whole steps)")
     p.add_argument("--seq-len", type=int, default=1024)
     p.add_argument("--rows", type=int, default=16, help="rows per optimizer step")
@@ -128,7 +157,19 @@ def main(argv=None):
     shards = discover_shards(a.shards, "train", tokenizer_sha=None if a.allow_other_tokenizer else tok.sha256)
     if not shards:
         raise SystemExit(f"no train shard-v1 manifests under {a.shards}")
-    sampler = MixtureSampler(shards, mix, seed=a.seed, rows=a.rows, seq_len=a.seq_len, bos_id=tok.bos_id, eos_id=tok.eos_id)
+    if a.allow_unmatched_doc_ids and not a.doc_weights:
+        print("WARNING: --allow-unmatched-doc-ids has no effect without --doc-weights", file=sys.stderr, flush=True)
+    dw = load_doc_weights(a.doc_weights) if a.doc_weights else None
+    sampler = MixtureSampler(shards, mix, seed=a.seed, rows=a.rows, seq_len=a.seq_len, bos_id=tok.bos_id, eos_id=tok.eos_id,
+                             doc_weights=dw, max_unmatched_frac=1.0 if a.allow_unmatched_doc_ids else 0.01)
+    arm = mix.name
+    dw_report = None
+    if dw is not None:
+        # its own arm, never the plain mix: `<mix>+<file stem>-<sha8 of the file>`. analyze.py compares such an arm with the baseline but keeps it out
+        # of the log-weight fit (its lane weights are the mix's); the hash keeps a changed file of the same name apart (and from the Modal skip).
+        arm = doc_weights_arm(mix.name, dw.path, dw.sha256)
+        dw_report = sampler.doc_weights_report(steps * step_tokens)
+        print_doc_weights_report(dw, dw_report, arm)
 
     cfg = ModelConfig(vocab_size=tok.vocab_size, n_layer=a.n_layer, d_model=a.d_model, n_head=a.n_head, ffn_hidden=a.ffn_hidden)
     torch.manual_seed(a.seed)
@@ -137,7 +178,7 @@ def main(argv=None):
     model.to(a.device)
     opt = build_optimizer(model, OPTIM)
     opt_desc = describe(model, OPTIM)
-    print(f"[{mix.name} seed {a.seed}] {params['total']/1e6:.1f}M params ({params['non_embedding']/1e6:.1f}M non-embedding), "
+    print(f"[{arm} seed {a.seed}] {params['total']/1e6:.1f}M params ({params['non_embedding']/1e6:.1f}M non-embedding), "
           f"{steps} steps x {step_tokens} tokens, device {a.device}", flush=True)
 
     ev = None
@@ -208,13 +249,18 @@ def main(argv=None):
 
     sync(a.device)
     torch.save({"config": cfg.as_dict(), "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
-                "step": steps, "seed": a.seed, "weights_name": mix.name}, out / "model.pt")
-    (out / "sampler_summary.json").write_text(json.dumps(sampler.summary(), indent=1))
+                "step": steps, "seed": a.seed, "weights_name": arm}, out / "model.pt")
+    summary = sampler.summary()
+    if dw_report is not None:
+        summary["doc_weights"] = dw_report
+    (out / "sampler_summary.json").write_text(json.dumps(summary, indent=1))
     manifest = {
-        "arm": mix.name, "seed": a.seed, "git": git_info(), "args": vars(a), "steps": steps,
+        "arm": arm, "mix_name": mix.name, "seed": a.seed, "git": git_info(), "args": vars(a), "steps": steps,
         "step_tokens": step_tokens, "total_tokens": steps * step_tokens,
         "weights_file": mix.path, "weights_sha256": mix.sha256, "lane_weights": mix.lanes,
         "exclude_packs": list(mix.exclude_packs), **code_provenance(a.weights),
+        "doc_weights": None if dw is None else {"path": dw.path, "sha256": dw.sha256, **dw.counts(), "doc_ids_unmatched": sampler.unmatched_ids,
+                                                "allow_unmatched": a.allow_unmatched_doc_ids, "report": dw_report},
         "train_shards": len(shards), "train_shard_manifests_sha256": {s.shard_id: s.manifest_sha256 for s in shards},
         "train_shard_set_sha256": shard_set_sha256(shards),
         "tokenizer_sha256": tok.sha256, "vocab_size": tok.vocab_size, "bos_id": tok.bos_id, "eos_id": tok.eos_id,
