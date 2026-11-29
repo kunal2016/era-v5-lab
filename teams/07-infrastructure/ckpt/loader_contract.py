@@ -8,7 +8,8 @@ A loader must offer:
     state_dict()        -> JSON-serialisable dict: ONE global ledger offset, the skip list and "manifest" (sha256 of
                            the shard list), the same on every rank (no per-rank or per-worker positions)
     load_state_dict(d)  -> continue from that state; raise ValueError if d["manifest"] is not this loader's data
-    next_batch_id()     -> {"position": ..., "sha256": <hash of the next batch's content>}, without consuming it
+    next_batch_id()     -> {"position": ..., "sha256": <hash of the next GLOBAL batch's content>}, without consuming
+                           it, the same on every rank (the Checkpointer saves rank 0's and every rank checks it)
     next()              -> the next batch (tensor or anything hashable via bytes)
     add_skip(n)         -> skip the next n batches (rollback)
 
@@ -36,7 +37,7 @@ def _bytes(b):
 
 def check(factory, steps=20, cut=7, world=2) -> list:
     """Returns a list of problems; empty means the loader passes."""
-    problems, states = [], []
+    problems, states, ids = [], [], []
     for r in range(world):
         a = factory(r, world)
         straight = [hashlib.sha256(_bytes(a.next())).hexdigest() for _ in range(steps)]
@@ -50,6 +51,7 @@ def check(factory, steps=20, cut=7, world=2) -> list:
             problems.append(f"rank {r}: state_dict is not JSON-serialisable: {e}")
             continue
         peek = b.next_batch_id()
+        ids.append(json.dumps(peek, sort_keys=True, default=str))
         if b.next_batch_id() != peek:
             problems.append(f"rank {r}: next_batch_id() changes when called twice (it must not consume)")
         c = factory(r, world)
@@ -75,6 +77,10 @@ def check(factory, steps=20, cut=7, world=2) -> list:
             except ValueError:
                 pass
         states.append(json.dumps(st, sort_keys=True))
+    if len(set(ids)) > 1:
+        problems.append("next_batch_id() differs between ranks at the same step: it must name the global batch "
+                        "(hash all its rows), since the Checkpointer saves rank 0's and every rank compares its own "
+                        "to it, so any restore on more than one rank fails")
     if len(set(states)) > 1:
         problems.append("state_dict differs between ranks at the same step: it must be one global ledger "
                         "offset, or a restore at another world size repeats or skips data")

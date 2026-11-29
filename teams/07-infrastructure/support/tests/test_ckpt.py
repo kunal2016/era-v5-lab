@@ -312,6 +312,37 @@ def test_t15_loader_with_per_rank_state_fails_the_contract():
     assert any("global ledger offset" in p for p in probs)
 
 
+def test_t15b_loader_with_per_rank_batch_id_fails_the_contract(tmp_path, monkeypatch):
+    """A loader whose next_batch_id() hashes only its own rank's rows (Team 06's #991 at c2f0729a, 29 Nov) passes
+    every per-rank check, but the Checkpointer saves rank 0's id and every rank compares its own to it, so rank 1
+    refuses every checkpoint (RestoreCheckError "next batch saved=..."). The contract must refuse such a loader."""
+    import hashlib
+    from ckpt.ckpt import CheckpointError
+    from ckpt.loader_contract import check
+
+    class PerRankId(SyntheticLoader):
+        def next_batch_id(self):
+            p = self._next_pos(self.position)
+            return {"position": p, "sha256": hashlib.sha256(
+                self._global(p)[self.rank::self.world].numpy().tobytes()).hexdigest()}
+
+    probs = check(lambda r, w: PerRankId(SEED, 8, r, w))
+    assert any("next_batch_id() differs between ranks" in p for p in probs), probs
+    assert check(lambda r, w: PerRankId(SEED, 8, r, w), world=1) == []     # one rank cannot show it
+    monkeypatch.setenv("V5_ASYNC_SAVE", "0")
+    monkeypatch.setenv("V5_EVENTS_DIR", str(tmp_path / "ev"))
+    probe = make_probe_fn(SEED)
+    model = TinyLM(SEED)
+    ck = Checkpointer("pr", str(tmp_path / "l"), str(tmp_path / "r"), seed=SEED)
+    assert ck.save(1, model, torch.optim.AdamW(model.parameters()), PerRankId(SEED, 8, 0, 2), probe) and ck.wait()
+    m2 = TinyLM(SEED)                                   # rank 1 restores: its own id is not rank 0's
+    with pytest.raises(CheckpointError, match="every committed checkpoint failed"):
+        Checkpointer("pr", str(tmp_path / "l2"), str(tmp_path / "r"), seed=SEED).restore(
+            m2, torch.optim.AdamW(m2.parameters()), PerRankId(SEED, 8, 1, 2), probe)
+    failed = [e for e in read_all(str(tmp_path / "ev")) if e["event"] == "restore.failed"]
+    assert failed and all(e["cause"] == "RestoreCheckError" and "next batch saved" in e["detail"] for e in failed)
+
+
 def test_t13_loader_contract():
     """The synthetic loader passes the contract that Teams 01/02's real loader must pass."""
     from ckpt.loader_contract import check
