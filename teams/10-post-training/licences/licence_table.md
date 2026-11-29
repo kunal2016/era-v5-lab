@@ -2142,7 +2142,7 @@ needing a row before staging, and a source cannot be staged without one.
 | rl-math-stack-overflow | [nvidia/Nemotron-RL-math-stack_overflow](https://huggingface.co/datasets/nvidia/Nemotron-RL-math-stack_overflow) @ `81ee8592` | English / Mathematics | not named on the card (the card says the method is "similar to" OpenMathReasoning's, which uses Qwen2.5-32B-Instruct, Apache-2.0) | cc-by-sa-4.0 (dataset card; attribution and share-alike) | needs TSAI decision |
 
 **Notes, from Team 1's reply:**
-- `rl-math-omr-aops-v1`: 108,638 rows (after leaving out 608 `#909` v3 hits: 584 MATH test, 24 MMLU-Pro test), 40,801 with an exact-number answer; parquet sha256 `43a7fc0e...`; F2 full set 0 flagged, 0 canary.
+- `rl-math-omr-aops-v1`: 109,246 rows, 41,180 with an exact-number answer; F2 full set 0 flagged, 0 canary.
 - `rl-math-stack-overflow`: 110,976 exact-number rows after the same checks. **606 documents flagged before
   filtering** — the pool must ship filtered, not raw.
 - The **`validation.jsonl` file of `Nemotron-RL-math-OpenMathReasoning` is AIME 2024.** Any loader must read
