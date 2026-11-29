@@ -13,6 +13,8 @@ behind `design_units.md`; compare trends, not exact values. Run on Google Colab 
 
 ## Headline
 
+*Table: public stand-in, not sample v0.*
+
 | | p1536 (frozen) | plain 100MB 100k | plain 1GB 100k | SuperBPE 100MB t80k→100k | SuperBPE 100MB t180k→200k |
 |---|---:|---:|---:|---:|---:|
 | Ids | 131,072 | 100,256 | 100,256 | 100,256 | 200,256 |
@@ -61,15 +63,23 @@ behind `design_units.md`; compare trends, not exact values. Run on Google Colab 
   With that, **plain BPE on 1 GB finished: 300,000 merges in 685 s on 2 CPUs**. 100 MB: 85 s.
 - Only the first 100k merges (plain) or 180k (SuperBPE stage 1) are used, so training stops at 300k merges
   (`--max-merges`); a prefix of a BPE is a BPE.
-- SuperBPE on 1 GB (stage 2) is not in these tables: `train_super` slices a list and stage 2 needs more memory still.
+- **Limit: SuperBPE on 1 GB (stage 2) is not in these tables.** `train_super` still holds the training text as one
+  list, and stage 2 needs more than 12 GB of RAM, so it could not run on the stand-in. The proposed dictionary below
+  comes from sample v0 (`design_units.md`), not from this run.
 
 ## Proposed unit dictionary to name as frozen (for TSAI to decide)
 
 - **Keep p1536 as the frozen tokenizer of the run.** None of these lists can replace it: they have no code or
   non-Indic, non-English text, and they would change the token ids.
-- **For the design track and Task 00 with Team 4, name one unit dictionary: SuperBPE, marks rule, t80k→100k, trained on
-  1 GB of sample v0** (`super_1GB_t80k_100k_marks`, already built in `design_units.md`, 6.60 mean bytes/token). It keeps
-  the 100k id budget, beats plain BPE on both sample v0 and here (FLORES Indic −10.5% vs −9.1% for plain on 1 GB), and
-  needs only the marks fix to the released split rule. Its file should be published with its sha256 before it is named.
+- **Proposed to TSAI (only TSAI freezes): for the design track and Task 00 with Team 4, one unit dictionary: SuperBPE,
+  marks rule, t80k→100k, trained on 1 GB of sample v0** (`super_1GB_t80k_100k_marks`, already built in `design_units.md`,
+  6.60 mean bytes/token). It keeps the 100k id budget, beats plain BPE on both sample v0 and here (FLORES Indic −10.5% vs
+  −9.1% for plain on 1 GB), and needs only the marks fix to the released split rule. Who publishes the file: Soham
+  (Team 3), who built it on sample v0. It is built from private data, so he shares the tokenizer.json privately and
+  records its sha256 in the repo, as #977 does for its frozen candidates (`results/design_units_*_frozen.json`; those
+  use the "names" rule). TSAI then decides whether to freeze it.
+- **Limit behind this proposal:** SuperBPE on 1 GB (stage 2) did not run on the stand-in (`train_super` holds a list and
+  needs more than 12 GB of RAM), so there is no stand-in check of the 1 GB SuperBPE list itself; the stand-in only
+  supports the 100 MB SuperBPE and the plain 1 GB lists.
 - Reasons not to pick the 200k list yet: twice the embedding rows for −12 more points on FLORES, and 1.1% of its ids are
   never produced on its own training text.
