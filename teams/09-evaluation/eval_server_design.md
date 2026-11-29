@@ -15,8 +15,8 @@ that gives it.
 
 - **Fact (planning assumption, not a decision):** one node, 8 GPUs with 80 GB each (Lab 5 briefing, Teams 5 and 7). The
   model is a mixture of experts, so the parameters active per token are a fraction of the total. This design states no
-  model size (Lab rule 5, 28 Nov): its numbers are per 1B parameters, total or active, to be multiplied at the
-  production scale TSAI sets.
+  model size (TSAI's lab rules of 28 Nov: no production model size in plans): its numbers are per 1B parameters, total
+  or active, to be multiplied at the production scale TSAI sets.
 - **Fact:** the checkpoint interval rule gives "10 min at 64 to 256 GPUs and up to 30 min on a single 8-GPU node"
   (`../07-infrastructure/docs/checkpoint_interval.md`, summary). Dry run 2 saved every 600 s: its interval commits are
   660 s to 697 s apart, and the final commit came 340 s after the one before
