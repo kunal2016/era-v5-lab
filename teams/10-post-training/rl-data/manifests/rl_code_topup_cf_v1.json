@@ -1,0 +1,155 @@
+{
+ "name": "rl-code-topup-cf-v1",
+ "status": "proposed: not to be trained on until the team lead lifts the v1 Codeforces exclusion and Team 9 has checked the pool file",
+ "dataset": "deepmind/code_contests",
+ "revision": "802411c3010cb00d1b05bad57ca77365a3c699d6",
+ "split": "train",
+ "licence_table_set": "rl-code-code-contests",
+ "screen": {
+  "codeforces_rows": 7819,
+  "refused_by_v1_builder": 188,
+  "read_list_ids": 26,
+  "read_list_sha256": "24d29c45b6de206bfbc385b00fe633ff112ef65190b6cbf113f4ace2ba255950",
+  "records": 7631,
+  "candidates": 2313,
+  "removed": {
+   "several_right_answers": 1559,
+   "no_python3_reference": 1525,
+   "needs_an_image": 1481,
+   "duplicate_in_candidates": 269,
+   "interactive": 109,
+   "unscorable_outputs": 91,
+   "damaged_formula": 82,
+   "needs_numeric_tolerance": 57,
+   "sft_heldout_rule": 41,
+   "any_letter_case": 33,
+   "excluded_after_reading": 26,
+   "statement_less": 25,
+   "free_reward_constant": 9,
+   "fewer_than_5_tests": 6,
+   "free_reward_after_examples": 4,
+   "free_reward_trivial_program": 1
+  },
+  "candidates_sha256": "48a154f644ddb8c23252b2739bf677b94cdef7dfa2e1c741647b0fa2202ab1c3",
+  "seconds": 23.0
+ },
+ "dedup": {
+  "candidates": 2313,
+  "candidates_sha256": "48a154f644ddb8c23252b2739bf677b94cdef7dfa2e1c741647b0fa2202ab1c3",
+  "compared_without_judges": [
+   "codeforces"
+  ],
+  "code_contests": {
+   "files": 39,
+   "rows": 5509,
+   "tests": 110694
+  },
+  "removed": 3,
+  "removed_by_signals": {
+   "statement:possible": 2,
+   "shared_tests": 1
+  },
+  "removed_by_matched_judges": {
+   "hackerearth": 3
+  },
+  "near_misses_kept": {
+   "near_0.10_to_0.20": 4
+  },
+  "kept": 2310,
+  "deduped_sha256": "965ea1fc0378b7cd7d962003e4688703ba1e02de7ddc9b3306c77d7d82af9149",
+  "seconds": 11.0
+ },
+ "decontam": {
+  "fingerprints": "v2",
+  "set_sha256": "2826a3b883210c653979103c09ce1c79e40fc4f7034b54027f2836482370d22a",
+  "scope": "full set",
+  "benchmarks": [
+   "aime_2024",
+   "aime_2025",
+   "bfcl_v3",
+   "codeforces",
+   "flores200",
+   "gaia",
+   "gpqa_diamond",
+   "gsm8k",
+   "heldout_g5_v1",
+   "hle",
+   "in22_conv",
+   "in22_gen",
+   "livecodebench",
+   "longbench_v2",
+   "milu",
+   "mmlu",
+   "swe_bench_live",
+   "swe_bench_pro",
+   "swe_bench_verified",
+   "terminal_bench_2"
+  ],
+  "tools": {
+   "files": {
+    "decontam_check.py": "62a269a25123543b5470c4956ba1be530ea257c597bc2be2eab19201cb62df8f",
+    "canary_scan.py": "938558979ea5ac284c39ab7b53bb55ebdf386c6b1a9f34957bf9337e2f703fd1",
+    "fpset.py": "7beb6d741580e55d8d9a518c7930b1c1ea154c883c52e45b9ac489f0d81ef06b",
+    "normalize.py": "570dcb820ac2ae6c667b1abc5ea1d781a6795aa42a7735aa94377e756d7d70e9",
+    "lab_canary.py": "373536a777c9f16367cf6affcc2cc6243755ac23e75850a2624eadf65918ea09"
+   },
+   "git_commit": "b1ae1ac08f61f70a6cc8c40b9fed89fbb9bbb175"
+  },
+  "rows_in": 2310,
+  "flagged": 296,
+  "flagged_by_benchmark": {
+   "hle": 11,
+   "codeforces": 269,
+   "livecodebench": 153,
+   "gaia": 1
+  },
+  "canary": 0,
+  "kept": 2014,
+  "clean_sha256": "3ecd3381b1069b7fd354a19369b3c5efbbf872926c0bfad9b76f0aaebdd0adcc"
+ },
+ "verify": {
+  "checked": 1033,
+  "kept": 1000,
+  "skipped": {
+   "references disagree": 19,
+   "wrong answer on a test": 11,
+   "error on a test": 2,
+   "timeout on a test": 1
+  },
+  "target": 1000,
+  "workers": 8,
+  "image": "python@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea",
+  "max_tests": 20,
+  "reference_time_margin": 0.5,
+  "seconds": 592.8
+ },
+ "selected": {
+  "by_rating": {
+   "800": 184,
+   "900": 109,
+   "1000": 118,
+   "1100": 111,
+   "1200": 127,
+   "1300": 121,
+   "1400": 107,
+   "1500": 118,
+   "1600": 5
+  },
+  "statement_chars": {
+   "median": 1541,
+   "p95": 2627,
+   "max": 4224
+  },
+  "contest_ids": {
+   "min": 2,
+   "max": 1550,
+   "tasks_without_one": 0
+  }
+ },
+ "tasks": 1000,
+ "ids_sha256": "5f0b9aa2c4f8ddd17113dd42d6e8a6791966f6ff52df0bdb40c8f83289402faf",
+ "outputs": {
+  "rl-code-topup-cf-v1.tasks.jsonl": "8d88dc6d090cca1ea1101a230ed50daacfc6b7529da09f0fdc921539ecd98cef",
+  "rl-code-topup-cf-v1.pool.jsonl": "1adfdbc860bf68f3d2e3c899f86d30b0e71c77719074467bd9b5ec670bf26f20"
+ }
+}
