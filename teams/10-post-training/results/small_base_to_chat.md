@@ -1,0 +1,61 @@
+# Small base-to-chat run: SmolLM2-360M, Dolly SFT then GRPO on GSM8K (Lab 5, 28-29 Nov 2026)
+
+**Status: draft.** The SFT half is final. The GRPO half of run v5 is **invalid** (stop-token bug, below) and is being
+re-run; its numbers are kept here only as the record of the bug.
+
+**Evidence level: surrogate, one seed.** SmolLM2-360M base (dense, tied head, its own tokenizer) continues E9
+(`e9_sft_before_rl.md`): E9 screened SFT models for RL signal but never ran RL. What transfers to the capstone is the
+order of the stages and the AdamW / Muon comparison, not the numbers.
+
+## Setup
+
+- Code: `capstone/kaggle_e2e/stage.py` (stages), `push.py` (one private Kaggle kernel, 2 x T4). Run v5 = commit
+  `a3d2c03e`, 35,361 s, every stage exit 0. Pinned sources: SmolLM2-360M `f8027fd0`, databricks-dolly-15k `bdd27f4d`,
+  allenai/RLVR-GSM `b1488451`.
+- SFT data: Dolly (human-written, CC-BY-SA), G10 ChatML v0 via `sft/convert.py`, effort tier 1k. Decontamination (Team 9
+  fingerprints v2 + canary scan): 4 of 15,011 rows flagged and dropped; 14,768 train / 200 test rows (hash split).
+- RL data: GSM8K train problems from RLVR-GSM (human-written; no added instruction text): 4 of 7,473 flagged against
+  GSM8K test and dropped; 7,213 train / 256 held-out. Evaluation: 300 fixed GSM8K test problems. RLVR-GSM licence is
+  "TSAI reserves" in the licence table: to be confirmed with Tanmay before any wider use.
+- Prompt parity: RL prompts (`apply_chat_template`, G10 template, effort 1k) equal the SFT rows' prompt ids on 300 / 300
+  rows, before and after SFT.
+- SFT recipe: E9 arm A1 (full fine-tune, FP32, lr 1e-4, 150 updates x 8,000 supervised tokens, packing, gradient
+  checkpointing); Hybrid Muon arm: 2-D weights on Muon (lr 0.002, 361.76M parameters incl. the tied embedding), the rest
+  (62.4K) on AdamW.
+
+## SFT results (valid)
+
+| model | GSM8K acc (300, greedy) | closed turn | Dolly test bpb | format valid (200) | forgetting bpb (G5 held-out v1) |
+|---|---|---|---|---|---|
+| base | 2.7% | 0% | 0.781 | 0 | 0.985 |
+| SFT AdamW | 3.0% | 95% | 0.650 | 166 | 0.995 (+0.010) |
+| SFT Hybrid Muon | 2.7% | 92% | 0.654 | 166 | 1.025 (+0.040) |
+
+| SFT arm | train s (T4) | real tok/s | optimizer share of step | last loss | mean loss last 20 | CUDA peak |
+|---|---|---|---|---|---|---|
+| AdamW | 6,007 | 492 | 0.28% | 1.779 | 1.885 | 7.6 GB |
+| Hybrid Muon | 7,086 | 417 | 7.0% | 1.599 | 1.881 | 8.3 GB |
+
+Reading: Dolly SFT at 360M closes 95% of turns (E9 A1: 96%) and leaves GSM8K where the base is (one seed, 300 problems:
+a 1-point gap is within noise). Hybrid Muon is 18% slower, ends with a lower last-batch loss but the same mean loss over
+the last 20 updates, slightly worse test bpb and four times the forgetting (+0.040 vs +0.010; english, code and Indic
+groups all worse). At E9's recipe, Muon gives no SFT gain here and forgets more.
+
+## GRPO in run v5: invalid (stop-token bug)
+
+The RL loop ended rollouts on the tokenizer's eos (`<|endoftext|>`), but a G10 ChatML turn ends with `<|im_end|>`.
+Rollouts therefore ran past the answer into invented turns: 99.4% of screen samples and 98.8% of held-out samples hit the
+384-token cap (mean 383 tokens), against 95% closed turns in ~44 tokens for the same model under greedy evaluation with
+the right stop token. Rewards were scored on that text, so the screen (16 of 128 mixed) and both GRPO runs (AdamW 100
+steps, Hybrid Muon 97 steps, no held-out trend) measure the bug, not GRPO or Muon. Fix: `model.stop_token` in the RL loop,
+and a screen check that stops a run whose samples mostly hit the cap.
+
+## Weights
+
+Kept as private Kaggle kernel output of `g10-e2e-full` version 5 (not in the repository). sha256:
+SFT AdamW `5707a0413fb82dcccb8fe66d4b354ac66ae02a2b1543e21348b0db7a2852e8d1`, SFT Hybrid Muon
+`3913bbd2b053e9a77ba2ab33294c0ddba7eefc6a7c3c1ef2f39e71fd2ca9e2cd`.
+
+## Cost
+
+Kaggle GPU: 10.82 h used of the 20 h plan (v1-v4 1.00 h of failed attempts, v5 9.82 h).
