@@ -59,6 +59,7 @@ The script starts its own processes (no `torchrun`). Run A and run B always use 
 | `--stop-at` | 150 | where run B's first launch stops |
 | `--out` | `out/` next to this script (git-ignored) | the only folder the script writes to |
 | `--config`, `--tiny` | Team 05's files | model and data settings |
+| `--run-id`, `--max-time-min` | none | job mode (queue rules v1): from `teams/07-infrastructure`, everything goes to `./out/<run_id>/` (`logs/job.log`, `logs/events.jsonl`, `ckpt/a b c/`, `rows/`, `result.json` last); check with `python queue/queue_rules.py check-out ./out --run-id <run_id>`. Job request: `jobs/2026-11-29-reshard-drill.md` |
 | `--loader-factory` | none (Team 05's stream) | `module:function`, `factory(rank, world)` of another team's loader that passes `ckpt/loader_contract.py` |
 
 **Another team's loader** (`--loader-factory`, 29 Nov, for Team 06's #991). The Checkpointer saves and restores

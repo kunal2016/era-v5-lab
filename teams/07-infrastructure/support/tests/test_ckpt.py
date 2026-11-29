@@ -820,6 +820,26 @@ def test_restore_job_with_loader_factory(tmp_path, nproc):
     assert res["run_b"][10]["batch_id"] == want.next_batch_id()   # step 11 reads global batch 10 of that loader
 
 
+@needs(2)
+def test_restore_job_mode_follows_queue_rules(tmp_path):
+    """--run-id (job mode, jobs/2026-11-29-reshard-drill.md): a 2 -> 1 restore writes only ./out/<run_id>/ and the
+    output passes queue_rules.py check-out (job.log, events.jsonl, ckpt/<arm>/ COMPLETE, result.json last)."""
+    pytest.importorskip("kronecker_embeddings")
+    rid = "g7-reshard-drill-20261129-01"
+    cmd = [sys.executable, os.path.join(SUB, "jobs", "restore_test", "restore_test.py"), "--run-id", rid,
+           "--device", DEVICE, "--nproc", "2", "--resume-nproc", "1", "--steps", "20", "--save-at", "10",
+           "--stop-at", "15", "--max-time-min", "5"]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=tmp_path)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert sorted(os.listdir(tmp_path)) == ["out"] and os.listdir(tmp_path / "out") == [rid]
+    q = subprocess.run([sys.executable, os.path.join(SUB, "queue", "queue_rules.py"), "check-out",
+                        str(tmp_path / "out"), "--run-id", rid], capture_output=True, text=True)
+    assert q.returncode == 0 and "PASS" in q.stdout, q.stdout + q.stderr
+    res = json.loads((tmp_path / "out" / rid / "result.json").read_text())
+    assert res["status"] == "pass" and res["numbers"]["resume_nproc"] == 1 and res["numbers"]["pass"]
+    assert sorted(os.listdir(tmp_path / "out" / rid / "ckpt")) == ["a", "b", "c"]
+
+
 def test_restart_job_with_loader_factory(tmp_path):
     """--loader-factory through restart_test: SIGKILL at a drawn step, the supervisor restarts, the trainer
     restores that loader's state from the newest COMPLETE checkpoint, and steps 1-40 are bit-equal."""
