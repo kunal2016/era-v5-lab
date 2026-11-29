@@ -21,7 +21,8 @@ and other text and context. On the one comparison both make against the same Tea
 What this pilot adds:
 - **Why, at the router.** Under `Q4_K_M` the top-8 expert choice already changes at layer 0 for 37% of tokens,
   against 5% for the three files with 8-bit embedding and attention (Section 3). This is the twin forward’s
-  `router_agree`, which was not checked against llama.cpp.
+  `router_agree`. It, `hidden_rel_err` and `act_rel_err` were never checked against llama.cpp: Section 5 checks the
+  output logits only. So this finding rests on a measure that is not validated.
 - **Where, per tensor and per layer.** Weight error per tensor (Section 1), hidden-state error and router agreement
   per layer (Section 3), and error on real activations per module (Section 4).
 - **A check against llama.cpp.** On the same 40,800 positions the twin forward and llama.cpp agree: for `Q4_K_M`,
@@ -161,9 +162,12 @@ Both are within 1.3% of the team's rows, on a newer llama.cpp build (b12359 agai
 
 ## 7. Cost on this Mac (`summary.json`, `/usr/bin/time -l`)
 
+Every wall time and memory cell below, except the download, is the `/usr/bin/time -l` record of that step in
+[`time/`](time/) (the counters only, one file per step; the `quant_error.py all` step times are also in `summary.json`).
+
 | Step | Wall time | Peak memory |
 |---|---|---|
-| Download of the HF model (13 GB) | about 11 min | n/a |
+| Download of the HF model (13 GB) | about 11 min (clock time, not recorded) | n/a |
 | Convert to bf16 GGUF | 41 s | 2.5 GB max resident |
 | `llama-quantize` Q8_0 / Q4_K_M / experts-only / MXFP4_MOE | 4.8 / 24.5 / 24.7 / 4.0 s | 1.6 GB max resident each |
 | `kl_eval.py` (bf16 base pass + 2 formats) | 43 s | 14.5 GB max resident |
