@@ -19,7 +19,7 @@ teams, and each team owns one part of the work. The work is in a public reposito
 
 The model is a mixture-of-experts language model. A token is a piece of text that the model reads or predicts, such
 as part of a word or a punctuation mark. The model has many small parts, called experts, and uses only a few of them
-for each token. The last part of the model is the KE2 output head, which scores each token as the next token. KE2 is
+for each token. KE2 is
 the lab team that tests its embedding method on the lab's tokenizer.
 
 The exact size of the model is still open. Architecture proposes it, and TSAI decides it.
@@ -82,7 +82,7 @@ for that approval before it adds any number.
 - [ ] No number that TSAI has not approved
 - [ ] The text names teams only, and no person
 - [ ] Nothing from the internal list in `public_internal.md`
-- [ ] No `waiting for` placeholder left in the page text
+- [ ] No `waiting for` placeholder left in the page text (at publication)
 - [ ] A team member commented on this pull request
 - [ ] TSAI approved on: [DD Mon YYYY]
 - [ ] Merged after TSAI approved
