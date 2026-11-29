@@ -2177,6 +2177,7 @@ rows are in `teams/09-evaluation/decontam/benchmarks.toml` (fingerprints v3).
 | MBPP+ | [`evalplus/mbppplus`](https://huggingface.co/datasets/evalplus/mbppplus) @ `b2d74c91` | EvalPlus | **Apache-2.0** | allowed (evaluation only) |
 | BBH | [`lukaemon/bbh`](https://huggingface.co/datasets/lukaemon/bbh) @ `982bb89f` | Suzgun et al. (mirror has no licence tag) | **MIT** per the original release; the Hub mirror declares none | needs TSAI decision |
 | MATH-500 | derived from [`hendrycks/competition_math`](https://huggingface.co/datasets/hendrycks/competition_math) @ `71b758ec` | Hendrycks et al. | **MIT** (the derived `HuggingFaceH4/MATH-500` carries no Hub tag) | allowed (evaluation only; cite the original) |
+| HellaSwag | `github.com/rowanz/hellaswag` (blocked, HTTP 451) / `Rowan/hellaswag` | Zellers et al. (wikiHow contexts) | Card says MIT; wikiHow DMCA takedown `2026-09-14` (`HTTP 451`); **TSAI ruling: 28 Nov 2026** | excluded |
 
 **Excluded — HellaSwag, `status = excluded` (TSAI ruling: 28 Nov 2026).** Do not fingerprint it, score it as a diagnostic only, and ask TSAI
 before quoting it in a release. **wikiHow, Inc. filed a DMCA takedown on 2026-09-14** naming
