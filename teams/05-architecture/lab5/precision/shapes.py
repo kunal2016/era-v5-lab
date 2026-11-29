@@ -16,7 +16,7 @@ shape comes from bench_expert_fp8.py.
 Sources of the dimensions:
   dryrun2     jobs/2026-11-22-dryrun2.md and configs/arms/t2.yaml: width 512, 8 layers, 16 routed + 1 shared, top-2,
               batch 8 x context 2,048, expert width 768, one GPU.
-  A1, B3      PR #906 (provisional): A1 3072 / 32 L / 128 experts / top-8 / 768;
+  A1, B3      design examples from PR #906, not the production scale: A1 3072 / 32 L / 128 experts / top-8 / 768;
               B3 4096 / 40 L / 256 experts / top-6 / 768.
   qwen3_30b   Qwen3-30B-A3B reference shape: 2048 / 48 L / 128 / top-8 / 768.
   dsv3        DeepSeek-V3 reference shape: 7168 / 61 L / 256 / top-8 / 2048.
@@ -31,8 +31,8 @@ import sys
 DESIGNS = {
     # name: (d_model, expert_width, experts, top_k, layers, note)
     "dryrun2": (512, 768, 16, 2, 8, "dry run 2 / T2, #869"),
-    "A1": (3072, 768, 128, 8, 32, "PR #906, ~30B, provisional"),
-    "B3": (4096, 768, 256, 6, 40, "PR #906, ~100B, provisional"),
+    "A1": (3072, 768, 128, 8, 32, "design example, PR #906"),
+    "B3": (4096, 768, 256, 6, 40, "design example, PR #906"),
     "qwen3_30b": (2048, 768, 128, 8, 48, "Qwen3-30B-A3B reference"),
     "dsv3": (7168, 2048, 256, 8, 61, "DeepSeek-V3 reference"),
 }

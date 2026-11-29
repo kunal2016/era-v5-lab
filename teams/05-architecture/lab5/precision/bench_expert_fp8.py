@@ -708,7 +708,7 @@ def main(argv=None) -> int:
     ap.add_argument("--smoke-cpu", action="store_true",
                     help="CPU only, tiny shapes, bf16 timing + simulated rounding")
     ap.add_argument("--accuracy-only", action="store_true",
-                    help="CPU, no timing: simulated fp8 rounding error per recipe at the real design shapes, 2 seeds")
+                    help="CPU, no timing: simulated fp8 rounding error per recipe at each design's expert shape, 2 seeds")
     ap.add_argument("--merge", nargs="+", metavar="DIR",
                     help="no run: combine earlier --out directories (same device and settings) into one summary")
     ap.add_argument("--preflight", action="store_true",

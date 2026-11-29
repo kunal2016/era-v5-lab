@@ -10,7 +10,10 @@ The kernel-level measurement on an H100 (torchao 0.18, eight expert shapes, both
 
 1. what fp8 would mean for **this trainer** as it is configured today (read from `harness/`);
 2. a second GPU, an **NVIDIA L4**, timed end to end with the L2 cache flushed, including an eager control;
-3. the scale-granularity **rounding error** (per-tensor, rowwise, block) on the design shapes.
+3. the scale-granularity **rounding error** (per-tensor, rowwise, block) on the same expert shapes.
+
+A1 and B3 are the design examples from #906, used here for their expert shapes; they are not the production scale.
+Qwen3-30B-A3B and DeepSeek-V3 are published reference shapes.
 
 Every number below is marked **measured**, **simulated** or **estimate**, with the command that produced it.
 
@@ -23,8 +26,8 @@ every larger M measured, one whole expert, forward + backward, every cast counte
 |---|---:|---:|
 | dry run 2 (512 x 768) | none up to 16,384 (1.01x there) | none up to 16,384 |
 | Qwen3-30B-A3B (2,048 x 768) | 4,096 | none up to 16,384 |
-| A1 (3,072 x 768) | 4,096 | none up to 16,384 |
-| B3 (4,096 x 768) | 4,096 | none up to 16,384 |
+| design example A1 (3,072 x 768) | 4,096 | none up to 16,384 |
+| design example B3 (4,096 x 768) | 4,096 | none up to 16,384 |
 | MiniMax-M2 (3,072 x 1,536) | not measured | 16,384 |
 | Qwen3-235B-A22B (4,096 x 1,536) | not measured | 8,192 (borderline) |
 | DeepSeek-V3 (7,168 x 2,048) | 4,096 | 4,096 |
@@ -40,7 +43,8 @@ also finds A1 winning at 16,384 (1.10x), so the difference comes from the GPU, n
   (measured, `results/2026-11-28-l4/eager/`), because nothing fuses the casts.
 - **With a static compile**, fp8 can win, but only for large expert GEMMs: on the L4 from about 4,096 tokens per
   expert at model widths 2,048 to 7,168 (below). On the H100 (#1015), only experts 1,536 to 2,048 wide win; 768-wide
-  experts, as in A1 and B3, do not. The training GPUs decide, so for A1 and B3 the H100 result is the one to plan with.
+  experts, as in the #906 design examples A1 and B3, do not. The training GPUs decide, so for experts 768 wide the H100
+  result is the one to plan with: bf16.
 - **Compiled per-tensor fp8 on the L4 sometimes returns non-finite gradients** (below), so any fp8 trial needs a
   non-finite check on every step.
 - Using fp8 for the experts would therefore need, in this order: a verified compiled backend, a routed or grouped
@@ -73,8 +77,8 @@ tokens per expert = micro-batch tokens per GPU x GPUs in the expert-parallel gro
 | design | d | expert width | experts | top-k | 1 GPU, 16,384 tokens | EP = 8, 8,192 tokens per GPU |
 |---|---:|---:|---:|---:|---:|---:|
 | dry run 2 (#869) | 512 | 768 | 16 | 2 | 2,048 | 8,192 |
-| A1 (#906, provisional) | 3,072 | 768 | 128 | 8 | 1,024 | 4,096 |
-| B3 (#906, provisional) | 4,096 | 768 | 256 | 6 | 384 | 1,536 |
+| design example A1 (#906) | 3,072 | 768 | 128 | 8 | 1,024 | 4,096 |
+| design example B3 (#906) | 4,096 | 768 | 256 | 6 | 384 | 1,536 |
 | Qwen3-30B-A3B (reference) | 2,048 | 768 | 128 | 8 | 1,024 | 4,096 |
 | DeepSeek-V3 (reference) | 7,168 | 2,048 | 256 | 8 | 512 | 2,048 |
 
