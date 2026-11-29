@@ -413,7 +413,8 @@ The log, with the inputs' sha256 and the pack's output, is `teams/01-data-a/jobs
 ### Scoring the readers' answers
 
 `h3_e5d_labels.py` joins the readers' answer files (`<pair>-reader<k>-<name>.csv`, as the viewer writes them) to the
-key, item by item, and applies E5d's decision rules (revised 29 Nov). It refuses a key whose sha256 is not the one
+key, item by item, and applies rules 1 to 7 of E5d's decision rules (`h3_design_v1.md`, "E5d decision rules";
+proposed, revised 29 Nov). It refuses a key whose sha256 is not the one
 `e5d_summary.json` recorded, and it reads a sheet's answers only once all its readers have sent theirs. Per language
 pair it gives:
 
@@ -481,8 +482,8 @@ coverage drawn for it. The full log, with the commands that made the test reader
 ### The readers' answers (29 Nov)
 
 All six answer files, scored from a cold start with the command above: 0.57 s wall (0.313 s inside the script), peak
-memory 67 MB; 105 items. The rules were proposed on 25 Nov and revised on 29 Nov after the answers were read; they are
-not yet agreed, and TSAI decides E5d's outcome at the gate after Gate 4.
+memory 67 MB; 105 items. The rules (`h3_design_v1.md`, "E5d decision rules") were proposed on 25 Nov and revised on
+29 Nov after the answers were read; they are not yet agreed, and TSAI decides E5d's outcome at the gate after Gate 4.
 
 | Language pair | Kappa (yes or no only; candidates) | Reader check | Agreed translations | Outcome |
 |---|---|---|---|---|
