@@ -14,12 +14,8 @@ tags: "[text: waiting for Release]"
 The ERA V5 lab of The School of AI (TSAI) builds and trains its own language model. Students of the lab work in
 teams, and each team owns one part of the work. The work is in a public repository, so anyone can follow it.
 
-The model is a mixture-of-experts language model. A token is a piece of text that the model reads or predicts, such
-as part of a word or a punctuation mark. The model has many small parts, called experts, and uses only a few of them
-for each token. Each token goes to two of its 16 routed experts, and to one shared expert. The last part of the model
-is the KE2 output head, which scores each token as the next token. KE2 is the lab team that tests its embedding
-method on the lab's tokenizer. Architecture proposes the exact size of the model once the lab knows the real token
-count of its first full corpus. TSAI decides it.
+A token is a piece of text that the model reads or predicts, such as part of a word or a punctuation mark.
+[text: waiting for TSAI. The design and the size of the model go here once TSAI publishes them]
 
 ## Intended use
 
@@ -207,9 +203,7 @@ What the cleaner could not check:
 
 ## KE2
 
-The model uses the KE2 output head, the last part of the model, which scores each token as the next token. TSAI
-chose this head on 21 Nov 2026, in place of the dense untied head, the standard output head. Architecture added the
-head to the training code on 24 Nov 2026.
+[text: waiting for TSAI. This section describes part of the model design, so it waits until TSAI publishes it]
 
 ## Architecture
 
@@ -248,8 +242,8 @@ The full-precision reference is bf16, which stores 16 bits per weight. The Quant
 bits per weight, as the default version. Q6_K, about 6 bits per weight, is the candidate for a smaller file. TSAI
 decides which versions the lab releases. [text: waiting for TSAI, the formats chosen at Gate 4]
 
-Each quantized file keeps two parts at higher precision. The router, which picks the experts for each token, stays
-at 32 bits. The output layer, which scores each token as the next token, stays at 8 bits.
+Each quantized file keeps two parts of the model at higher precision. [text: waiting for TSAI, which parts, once TSAI
+publishes the model design]
 
 The team scores each quantized version against the bf16 version of the same file. It compares the scores on a fixed
 set of test items, and the greedy outputs on a fixed set of prompts. A version that has not been scored against its
@@ -263,10 +257,8 @@ own bf16 is not released.
 
 What every GGUF version loses, at every bit width:
 
-- The model has a bias that helps the router pick experts. The standard format has no place for it, so the export
-  drops it. Some tokens then go to different experts. [number: waiting for TSAI]
-- The output head adds a bias for each token. The standard format has no place for it either, so the export drops it.
-  [number: waiting for TSAI]
+- The standard format has no place for two parts of the model, so the export drops them. [text: waiting for TSAI,
+  which parts, once TSAI publishes the model design] [number: waiting for TSAI]
 - The lab's tokenizer changes some letters before it splits a text. A GGUF file carries only part of that step. For
   Gurmukhi, the Punjabi script, the export changes how the token strings are written. The token ids stay the same.
   Bengali and Malayalam text typed in some forms gives other token ids. [number: waiting for TSAI]
@@ -278,10 +270,11 @@ steps from download to chat after the export of the lab's model]
 
 The Quantization team checks each file in three steps before release:
 
-1. The exported model must give the same next-token scores as the lab's model, with the two biases above set to zero.
+1. The exported model must give the same next-token scores as the lab's model, with the two dropped parts above set
+   to zero.
    This check finds a wiring error in the export.
-2. The bf16 GGUF file, run in llama.cpp, must give next-token scores close to the lab's model, with the two biases
-   set to zero.
+2. The bf16 GGUF file, run in llama.cpp, must give next-token scores close to the lab's model, with the two dropped
+   parts set to zero.
 3. Each Ollama file must give the same greedy text in Ollama as in llama.cpp, on a fixed set of prompts.
 
 The team ran these steps on a random model with the shape of the second dry run. They have not yet run on a trained
@@ -385,7 +378,7 @@ These teams of the ERA V5 lab do the work. TSAI approves each decision before th
 - **Data B** reads Indian-language and code-adjacent text with native readers, and proposes how much of each kind
   goes into training.
 - **Tokenizer** builds the tokenizer, which splits text into the pieces that the model reads.
-- **KE2** tests its embedding method on the lab's tokenizer.
+- **KE2** [text: waiting for KE2 and TSAI. The line can describe the model only after TSAI publishes its design]
 - **Architecture** sets the shape of the model and its training settings.
 - **Performance** makes each training step faster, and tests that each fast part matches a high-precision
   reference.
@@ -454,7 +447,7 @@ How to fill it:
 | Section | Owner team | Text in this draft | Source | Lead OK |
 |---|---|---|---|---|
 | Metadata header | Release, TSAI | the header that Hugging Face reads, at the top of the card. The packager in [#1014](https://github.com/theschoolofai/era-v5-lab/pull/1014) refuses a card without it. Its values wait: the licence for TSAI, the languages for Data A, Data B and Tokenizer, and the tags for Release | `release/publish_plan.md` (One model card for Hugging Face and Ollama); [#1014](https://github.com/theschoolofai/era-v5-lab/pull/1014) | Release: yes. TSAI decides the licence |
-| Overview | Release | who made the model: yes. What the model is: yes, from the Gate 2 and Gate 3 updates and the launch announcement. The short forms KE2 and token: yes, from the Gate 3 update and the dashboard glossary. The size sentence describes work that is not done (style rule 6), so TSAI approves its wording in this pull request. Before publishing, it changes to the size that TSAI approves | `launch/launch_announcement_v0.md` ([#600](https://github.com/theschoolofai/era-v5-lab/pull/600), [#603](https://github.com/theschoolofai/era-v5-lab/pull/603), [#753](https://github.com/theschoolofai/era-v5-lab/pull/753)). What the model is: `updates/gate2.md` (first model configuration), `updates/gate3.md` (attention and experts, model layout and size, the output head, short forms), `dashboard/glossary.md` (token) | Release: yes (the Release lead wrote this draft); Architecture: yes, and Architecture sent the sentence on the size ([comment on #791](https://github.com/theschoolofai/era-v5-lab/pull/791#issuecomment-7135447264)) |
+| Overview | Release | who made the model: yes. The short form token: yes, from the dashboard glossary. The design and the size of the model: a placeholder for TSAI. No public draft states model design detail before TSAI publishes it ([TSAI review on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7257191448)) | `launch/launch_announcement_v0.md` ([#600](https://github.com/theschoolofai/era-v5-lab/pull/600), [#603](https://github.com/theschoolofai/era-v5-lab/pull/603), [#753](https://github.com/theschoolofai/era-v5-lab/pull/753)); `dashboard/glossary.md` (token) | Release: yes (the Release lead wrote this draft). TSAI: the design and the size |
 | Training data: the Indian-language and code-adjacent text | Data B | yes, with no edit, and the problems in the code-adjacent text, with no edit. One open point waits for TSAI: whether the notebooks and the posts are cleaned before training. Two pieces said twice now stay only in Data cleaning: the sentence on joiners, and the open point on the notebooks and the posts. The Data B lead asked for this ([comment on #866](https://github.com/theschoolofai/era-v5-lab/pull/866#issuecomment-7241405764)). Data B drops the same two pieces from `training_data.md` in its next pull request. Open for TSAI: HPLT is not in `staged_packs_33.json`, so if corpus v1 leaves it out, its credit goes (the same comment) | `teams/02-data-b/model_card/training_data.md` ([#525](https://github.com/theschoolofai/era-v5-lab/pull/525); the code-adjacent problems: [#782](https://github.com/theschoolofai/era-v5-lab/pull/782), from the Data B lead). Its source table gives the TSAI approval of each number and the source of each problem | Data B: yes for the first part ([comment on #759](https://github.com/theschoolofai/era-v5-lab/pull/759#issuecomment-7108567909)); the code-adjacent problems: yes ([comment on #705](https://github.com/theschoolofai/era-v5-lab/pull/705#issuecomment-7223729241)) |
 | Training data: the general text and code | Data A | yes, from the Data A lead, with no edit. The explanation of corpus-v1 at its first use: from the Data A lead, with one spelling edit, "tokenisation" (style rule 12) ([comment on #859](https://github.com/theschoolofai/era-v5-lab/pull/859#issuecomment-7218298050)). Data A OK on the edit ([comment on #859](https://github.com/theschoolofai/era-v5-lab/pull/859#issuecomment-7219352760)) | Reading findings: [`teams/01-data-a/spec_v1_1/results/reading/summary.md`](https://github.com/theschoolofai/era-v5-lab/blob/main/teams/01-data-a/spec_v1_1/results/reading/summary.md). Current input selection: [`staged_packs_33.json`](https://github.com/theschoolofai/era-v5-lab/blob/main/teams/01-data-a/jobs/2026-11-19-first-training/staged_packs_33.json). Pipeline and cleaner updates: [#767](https://github.com/theschoolofai/era-v5-lab/pull/767) | Data A: yes ([comment on #811](https://github.com/theschoolofai/era-v5-lab/pull/811#issuecomment-7169583801)) |
 | Data cleaning | Data A, Data B | the Data A part: yes, from the Data A lead, with no edit. The sentence on cross-language duplicates: the Data A lead's new words, with no edit ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7246341769)). The Data B part: yes, from the Data B lead's `teams/02-data-b/model_card/data_cleaning.md` ([#866](https://github.com/theschoolofai/era-v5-lab/pull/866)), with no edit | Cleaner tests and their limits: [`harm_tests.md`](https://github.com/theschoolofai/era-v5-lab/blob/main/teams/01-data-a/spec_v1_1/results/cleaner/harm_tests.md). Pipeline and cleaner updates: [#767](https://github.com/theschoolofai/era-v5-lab/pull/767). Sample rehearsal: [`README.md`](https://github.com/theschoolofai/era-v5-lab/blob/main/teams/01-data-a/jobs/logs/2026-11-19-first-training-rehearsal-38packs/README.md). Duplicate check: [`dedup_design_v1.md`](https://github.com/theschoolofai/era-v5-lab/blob/main/teams/01-data-a/dedup/dedup_design_v1.md). Benchmark check: [`f2/README.md`](https://github.com/theschoolofai/era-v5-lab/blob/main/teams/01-data-a/results/spec_v1/f2/README.md). Shard format: [`shard_format_v1.md`](https://github.com/theschoolofai/era-v5-lab/blob/main/teams/01-data-a/shards/shard_format_v1.md) | Data A: yes ([comment on #811](https://github.com/theschoolofai/era-v5-lab/pull/811#issuecomment-7169583801)). The new cross-language sentence: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7247129176)). Data B: no, waiting for the OK on the paste |
@@ -462,9 +455,9 @@ How to fill it:
 | Evaluation | Evaluation | what Evaluation does: yes, from text that TSAI approved. The benchmarks, the table rows and the check of the training text: yes, from the Evaluation lead, with no edit. The scores: no, TSAI approves each score. Before a score from an early step goes in, check with Evaluation, because early scores can be above a random guess without any learning. The MMLU line in Licence and attribution: from the Evaluation lead, with no edit ([comment on #852](https://github.com/theschoolofai/era-v5-lab/pull/852#issuecomment-7210510570)). The link to the MMLU paper: the Evaluation lead asked for it ([comment on #921](https://github.com/theschoolofai/era-v5-lab/pull/921#issuecomment-7243631618)) | the Evaluation line of `launch/launch_announcement_v0.md` ([#753](https://github.com/theschoolofai/era-v5-lab/pull/753)); the Eval-Mini panel text in `dashboard/dashboard_text_new_panels.md` and the format in `dashboard/score_text_format.md` ([#760](https://github.com/theschoolofai/era-v5-lab/pull/760)). Benchmarks and table rows: [comment on #770](https://github.com/theschoolofai/era-v5-lab/pull/770#issuecomment-7123142597). Plan: `teams/09-evaluation/eval_schedule.md` | Evaluation: yes ([comment on #770](https://github.com/theschoolofai/era-v5-lab/pull/770#issuecomment-7121407240)); the Evaluation lead sent the benchmark text and confirmed the paste ([comment on #784](https://github.com/theschoolofai/era-v5-lab/pull/784#issuecomment-7129730898)). The sentence on the size of the question sets: from the Evaluation lead, with no edit ([comment on #811](https://github.com/theschoolofai/era-v5-lab/pull/811#issuecomment-7182428058)) |
 | Contributors | Release | yes | `launch/launch_announcement_v0.md` ([#600](https://github.com/theschoolofai/era-v5-lab/pull/600), [#603](https://github.com/theschoolofai/era-v5-lab/pull/603)) | yes (the Release lead wrote this draft) |
 | How to find more | Release | yes | the public lab repository | yes (the Release lead wrote this draft) |
-| KE2 | KE2 | the output head: yes, from text that TSAI approved. The dates now have the year, and the text no longer says Gate 3 (style rules 10 and 11). The placeholder on how the lab tested its embedding method is gone: it was wider than the scope in `model_card_outline.md` | `updates/gate3.md` (the output head, short forms; [#701](https://github.com/theschoolofai/era-v5-lab/pull/701)), the KE2 line of `launch/launch_announcement_v0.md` ([#753](https://github.com/theschoolofai/era-v5-lab/pull/753)), the training code: [#717](https://github.com/theschoolofai/era-v5-lab/pull/717), merged 24 Nov | KE2: yes for the text before the date edit ([comment on #791](https://github.com/theschoolofai/era-v5-lab/pull/791#issuecomment-7142627011)); the date edit: yes ([comment on #705](https://github.com/theschoolofai/era-v5-lab/pull/705#issuecomment-7230047772)) |
+| KE2 | KE2 | a placeholder for TSAI. The section and the KE2 line in Contributors describe the model design ([TSAI review on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7257191448)) | `teams/04-ke2/gate3.md` | KE2: no. TSAI: no |
 | Personal data | Data A, Data B | yes, drafted by Release from the cleaner on main, and sent to both leads in [#878](https://github.com/theschoolofai/era-v5-lab/pull/878). The last line of What the cleaner could not check: from the Data A lead, with no edit. It records the limitation accepted with [#948](https://github.com/theschoolofai/era-v5-lab/pull/948) ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7246341769)) | `teams/01-data-a/spec_v1_1/clean.py`, `teams/01-data-a/spec_v1_1/build/f1_rule.py`, [#948](https://github.com/theschoolofai/era-v5-lab/pull/948) | Data A: yes for the scope ([comment on #878](https://github.com/theschoolofai/era-v5-lab/pull/878#issuecomment-7246346566)) and for the wording ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7247129176)). Data B: no |
-| Quantized versions, and Serving | Quantization | yes, from the Quantization file `teams/12-quantization/model_card/quantized_versions_and_serving.md` ([#905](https://github.com/theschoolofai/era-v5-lab/pull/905)), with no edit. Every number waits for TSAI. Open for TSAI and Quantization: the router bias may be kept with the ERNIE export ([#838](https://github.com/theschoolofai/era-v5-lab/pull/838); job request [#907](https://github.com/theschoolofai/era-v5-lab/pull/907)). If TSAI chooses that route, the first bullet under "What every GGUF version loses" goes. Open for the KE2 lead and TSAI: the line that says the output head adds a bias for each token. KE2's design is not yet published, so this line needs their OK to stay | the source table in the Quantization file | Quantization: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7243018988)). The numbers wait for TSAI |
+| Quantized versions, and Serving | Quantization | yes, from the Quantization file `teams/12-quantization/model_card/quantized_versions_and_serving.md` ([#905](https://github.com/theschoolofai/era-v5-lab/pull/905)), with no edit. Every number waits for TSAI. Lines that name parts of the model are now placeholders for TSAI ([TSAI review on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7257191448)). They cover the two parts kept at higher precision, and the two parts that the export drops. The two checks in Serving now say "the two dropped parts" | the source table in the Quantization file | Quantization: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7243018988)). The numbers wait for TSAI |
 | Intended use | Post-training, Release | the Release part: yes, drafted by Release. That the base model does not follow chat prompts is from the Evaluation lead ([comment on #878](https://github.com/theschoolofai/era-v5-lab/pull/878#issuecomment-7236006708)). The Post-training part: no | `publish_plan.md`, the Evaluation lead's comment | Post-training: no. Release: yes (the Release lead wrote this draft) |
 | Limitations and risks, and What this card does not claim | Evaluation, Release | the Release part: yes, drafted by Release from the sections of this card. The Evaluation part: the last two items of What this card does not claim are the Evaluation lead's text, word for word ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7254919464)). What the model gets wrong stays a placeholder. It needs the main run's evaluation | the sections named in brackets; `updates/gate4.md` for the dry run. The 20 benchmarks: `teams/09-evaluation/fingerprints/v2/MANIFEST.json` | Evaluation: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7254919464)). Release: yes (the Release lead wrote this draft) |
 | Safety evaluation | Evaluation | a placeholder only. Its dates are from the Evaluation lead, and the sentence on the results is in the lead's words ([comment on #878](https://github.com/theschoolofai/era-v5-lab/pull/878#issuecomment-7236006708)) | the Evaluation lead's comment | Evaluation: yes for the scope ([comment on #878](https://github.com/theschoolofai/era-v5-lab/pull/878#issuecomment-7236006708)). It stays a placeholder for now ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7254919464)) |
