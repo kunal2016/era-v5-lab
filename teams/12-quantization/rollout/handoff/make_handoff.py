@@ -54,6 +54,11 @@ def note(r: dict, gguf: dict | None, files: list[tuple[str, int, str]], kaggle_u
         "# Private handoff: Qwen2.5-Coder-1.5B W8A16 and Q8_0 GGUF (Team 12 to Team 10)", "",
         "**Status: private. Lab tests only. Not for any public hub or repository; releasing a model file is TSAI's decision (29 Nov 2026).** "
         "The weights are not committed to era-v5-lab; only this note and `manifest.sha256` are.", "",
+    ]
+    if gguf:
+        lines += [f"**Read first: the Q8_0 GGUF in `gguf/` is a rebuild.** Its size ({gguf['bytes']:,} bytes) equals that of the Q8_0 file the rollout run scored (k3 0.0018), but that file was deleted after use and never hashed, so no hash of the scored original exists. "
+                  "This file was built from the same revision with the same steps" + (f", twice, with the same sha256 (`{first_sha}`)" if first_sha else "") + ". Details below.", ""]
+    lines += [
         "## Base model", "",
         f"- `{MODEL}` at revision `{REV}`, from Hugging Face. Licence: **Apache-2.0** (model card metadata); the base model's `LICENSE` file is in `w8a16/` and `gguf/`.", "",
         "## W8A16 folder (`w8a16/`, loads in vLLM as compressed-tensors)", "",

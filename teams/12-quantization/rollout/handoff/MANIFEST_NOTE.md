@@ -2,6 +2,8 @@
 
 **Status: private. Lab tests only. Not for any public hub or repository; releasing a model file is TSAI's decision (29 Nov 2026).** The weights are not committed to era-v5-lab; only this note and `manifest.sha256` are.
 
+**Read first: the Q8_0 GGUF in `gguf/` is a rebuild.** Its size (1,646,572,512 bytes) equals that of the Q8_0 file the rollout run scored (k3 0.0018), but that file was deleted after use and never hashed, so no hash of the scored original exists. This file was built from the same revision with the same steps, twice, with the same sha256 (`408b008bce23ad9279c66194a6872d055400f3ad2138ccfac117edff8779f37f`). Details below.
+
 ## Base model
 
 - `Qwen/Qwen2.5-Coder-1.5B` at revision `df3ce67c0e24480f20468b6ef2894622d69eb73b`, from Hugging Face. Licence: **Apache-2.0** (model card metadata); the base model's `LICENSE` file is in `w8a16/` and `gguf/`.
