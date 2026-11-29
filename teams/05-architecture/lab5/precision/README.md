@@ -29,7 +29,8 @@ every larger M measured, one whole expert, forward + backward, every cast counte
 | Qwen3-235B-A22B (4,096 x 1,536) | not measured | 8,192 (borderline) |
 | DeepSeek-V3 (7,168 x 2,048) | 4,096 | 4,096 |
 
-The two GPUs agree for the widest expert and disagree for the 768-wide ones; see
+The two GPUs agree for the widest expert and disagree for the 768-wide ones. #1015's own script run on the same L4
+also finds A1 winning at 16,384 (1.10x), so the difference comes from the GPU, not the benchmark; see
 [Against the H100 result](#against-the-h100-result-in-1015). In the trainer as configured, no shape wins (below).
 
 ## Answer for the trainer
@@ -39,7 +40,9 @@ The two GPUs agree for the widest expert and disagree for the 768-wide ones; see
   (measured, `results/2026-11-28-l4/eager/`), because nothing fuses the casts.
 - **With a static compile**, fp8 can win, but only for large expert GEMMs: on the L4 from about 4,096 tokens per
   expert at model widths 2,048 to 7,168 (below). On the H100 (#1015), only experts 1,536 to 2,048 wide win; 768-wide
-  experts, as in A1 and B3, do not.
+  experts, as in A1 and B3, do not. The training GPUs decide, so for A1 and B3 the H100 result is the one to plan with.
+- **Compiled per-tensor fp8 on the L4 sometimes returns non-finite gradients** (below), so any fp8 trial needs a
+  non-finite check on every step.
 - Using fp8 for the experts would therefore need, in this order: a verified compiled backend, a routed or grouped
   expert path (the einsum fast path is not a linear layer torchao can convert), enough tokens per expert per call, and
   a training-stability check. None of these is tested here.
@@ -103,11 +106,11 @@ Speedup of `fp8_tensorwise` over `bf16`, one SwiGLU expert, forward + backward (
 - **Memory (transient, per step):** at widths 2,048 and above with 4,096 tokens or more, fp8 uses 0.87x to 1.00x of
   bf16; at 1,024 tokens 1.5x to 1.7x (under 25 MiB); at width 512 1.31x to 1.35x.
 - **Non-finite values:** the first compiled fp8 case of the process (dry run 2, M = 256) returned 258,048 non-finite
-  values and a NaN weight gradient. The row is marked `invalid_nonfinite` and excluded; later cases were finite. #1015
-  reports the same symptom on an L4 and could not reproduce it on demand; the cause is not known.
-- **Not measured on this run:** `fp8_rowwise` and `fp8_rowwise_gw_hp` failed to compile (no `sm_89` target in this
-  torch build; torchao 0.10.0 is older than the torch release); `fp8_blockwise` is not in torchao 0.10.0; the grouped
-  family needs compute capability 9.0. #1015 measures rowwise and blockwise on an H100.
+  values and a NaN weight gradient. The row is marked `invalid_nonfinite` and excluded; later cases were finite. It
+  came back in the ablation run with torchao 0.18.0 (below), so it is not specific to the older torchao.
+- **Not measured on this run:** `fp8_rowwise` and `fp8_rowwise_gw_hp` failed to compile with torchao 0.10.0; with
+  torchao 0.18.0 they compile on the L4 (`results/2026-11-29-l4-ablation/preflight.json`) but have not been swept.
+  `fp8_blockwise` and the grouped family need compute capability 9.0. #1015 measures rowwise and blockwise on an H100.
 - `env.json` records the commit the run used, on an earlier branch of this work. The script has since gained
   `--preflight`, the failed-arm cache and per-pass non-finite detail; the timed step is unchanged.
 
@@ -124,19 +127,43 @@ Per-tensor fp8 over bf16 at 16,384 tokens per expert, whole expert, static compi
 | DeepSeek-V3 | 1.41 | 1.32 |
 
 Both find that fp8 needs thousands of tokens per expert and that DeepSeek-V3's width wins. They disagree on the
-768-wide experts. The cause is not established; the two benchmarks differ in more than the GPU:
+768-wide experts. The two benchmarks also differ in method:
 
 | | this folder | #1015 |
 |---|---|---|
-| GPU, torchao | L4, 0.10.0 | H100, 0.18.0 |
+| GPU, torchao | L4, 0.10.0 (sweep), 0.18.0 (ablation) | H100, 0.18.0 |
 | unit compiled and timed | the whole SwiGLU expert as one compiled graph, so `x` may be cast to fp8 once for gate and up | each linear compiled and timed alone, `x` cast twice; the SwiGLU product not included |
 | weights | fp32 master weights cast inside the step, in both arms, as in the trainer | bf16 weights |
 | timer | CUDA events, L2 flushed, one process for all token counts | CUDA graphs, operands left in L2, fresh process per token count |
 
-#1015 estimates that casting `x` once would bring 768-wide experts to about parity on the H100. To separate the method
-from the hardware, `colab_fp8_sweep.ipynb` runs on one L4: this script as is, with `--per-linear-compile`, with
-`--bf16-weights`, with both, and #1015's `fp8_bench.py` (pinned commit, static compile, plus its GEMM-only level), for
-A1 and DeepSeek-V3 at 4,096 and 16,384 tokens per expert. Results pending.
+**Ablation on one L4** (`results/2026-11-29-l4-ablation/`, torchao 0.18.0, measured). Per-tensor fp8 over bf16, whole
+expert. Columns 1 to 4 are this script with the method changes named; `#1015 script` is #1015's `fp8_bench.py` (pinned
+commit, static compile); `GEMMs only` is its GEMM level with operands already in fp8, the most any cast fusion could
+reach:
+
+| expert | M | whole expert, fp32 weights | per linear, fp32 weights | whole expert, bf16 weights | per linear, bf16 weights | #1015 script | GEMMs only |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A1 | 4,096 | 1.07 | 1.01 | 1.12 | 1.04 | non-finite | 1.69 |
+| A1 | 16,384 | 1.16 | 1.05 | 1.20 | 1.08 | 1.10 | 2.01 |
+| DeepSeek-V3 | 4,096 | 1.40 | non-finite | 1.52 | non-finite | 1.44 | 2.14 |
+| DeepSeek-V3 | 16,384 | 1.42 | 1.27 | 1.43 | 1.31 | 1.37 | 1.66 |
+
+- **The GPU explains the disagreement.** On the same L4, #1015's script gives A1 1.10x at 16,384, where it gives 0.89x
+  on the H100; this script with #1015's setup (per linear, bf16 weights) gives 1.08x. The method moves the result by
+  about 0.1x, the GPU by about 0.2x.
+- **Why the GPU matters** (from the measured rows; the bandwidth is the datasheet value): the fp8 GEMMs gain more over
+  bf16 on the L4 (A1 at 16,384: 2.01x, against 1.67x on the H100), and the L4 has more memory bandwidth per FLOP
+  actually reached (300 GB/s at about 50 bf16 TFLOP/s, against 3.35 TB/s at about 730 TFLOP/s on the H100, about
+  1.3x), so the memory-bound casts cost less next to the GEMMs.
+- **Compiling the whole expert helps:** one graph for gate, up and down beats per-linear compiles by 0.06x to 0.15x;
+  a whole-expert graph lets the compiler share and fuse casts, the direction of #1015's fused gate/up estimate.
+- **fp32 master weights cost fp8 a little:** 0.01x to 0.12x against bf16 weights, since their cast to bf16 is in both
+  arms and does not shrink with fp8.
+- **Non-finite gradients came back.** With per-linear compiles, DeepSeek-V3 at 4,096 returned non-finite values in the
+  gate weight gradient in all three checking passes (372,736 to 609,280 of 14.7 million), with fp32 and with bf16
+  weights; the whole-expert compile at the same shape was finite. #1015's script on the same L4 also returned
+  non-finite values for A1 at 4,096 (gate/up linear; its row still reads `status: ok`). Both are excluded. The cause
+  is not known; every occurrence so far is compiled per-tensor fp8 on the L4, and bf16 was finite in every row.
 
 ## How this compares with the state of the art
 
@@ -154,8 +181,9 @@ A1 and DeepSeek-V3 at 4,096 and 16,384 tokens per expert. Results pending.
      disappear;
   3. **fp8 token dispatch** over the expert-parallel all-to-all (DeepSeek-V3, DeepEP).
 - **So the crossover measured here is an upper bound on M:** it is where unfused, per-linear casts start to pay. A
-  fused implementation should cross earlier. The L4 ablation's `gemm_only_ceiling` column (fp8 GEMMs with operands
-  already in fp8) bounds what any cast fusion could reach on this GPU.
+  fused implementation should cross earlier. On the L4 the fp8 GEMMs alone reach 1.69x to 2.14x over bf16 where the
+  full step reaches 1.07x to 1.52x: between half (DeepSeek-V3) and most (A1) of the GEMM gain goes to casts that
+  fusion could recover.
 
 ## Simulated fp8 rounding error (simulated, CPU)
 
@@ -251,6 +279,7 @@ git commit, settings) and `summary.md`.
 | `bench_expert_fp8.py` | the benchmark; `--preflight`, `--smoke-cpu`, `--accuracy-only` and `--merge` modes |
 | `colab_fp8_sweep.ipynb` | the L4 ablation against #1015's method on a Colab GPU; optionally the full sweep |
 | `results/2026-11-28-l4/` | L4 results: merged compiled runs, plus `eager/`, `smoke_cpu/` and `accuracy/` |
+| `results/2026-11-29-l4-ablation/` | L4 ablation: four variants of this script, #1015's script, `summary.md`, `preflight.json` |
 | `../../tests/test_lab5_precision.py` | CPU tests |
 
 ## References
