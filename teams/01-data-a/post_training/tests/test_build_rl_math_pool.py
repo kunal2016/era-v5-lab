@@ -191,3 +191,47 @@ def test_main_drops_a_doc_id_on_the_committed_list(tmp_path, monkeypatch):
     kept = pq.read_table(tmp_path / "o" / "rl_math_pool_v1.parquet").column("doc_id").to_pylist()
     assert f"omr_rl:{first}" not in kept and len(kept) == first + 1
     assert json.loads((tmp_path / "o" / "summary.json").read_text())["counts"]["drop_list"] == 1
+
+
+# --- the v3 drop list (Team 9's set in review, #909; TSAI / Team 9 29 Nov) ---
+
+def test_the_default_v3_drop_list_is_the_committed_file_and_matches_its_pins():
+    ids, sha = B.load_v3_drop_list(B.DROP_LIST_V3["path"])
+    assert sha == B.DROP_LIST_V3["sha256"] and len(ids) > 0
+    d = json.loads(B.DROP_LIST_V3["path"].read_text())
+    assert d["fingerprints"]["set_sha256"] == B.DROP_LIST_V3["set_sha256"] and d["flagged"] == len(ids)
+
+
+def test_a_missing_or_other_v3_drop_list_is_refused(tmp_path):
+    with pytest.raises(SystemExit, match="the v3 drop list is required"):
+        B.load_v3_drop_list(tmp_path / "nope.json")
+    f = tmp_path / "v3.json"
+    f.write_text(json.dumps({"fingerprints": {"set_sha256": B.DROP_LIST_V3["set_sha256"]}, "flagged_docs": []}))
+    with pytest.raises(SystemExit, match="is not the pinned v3 drop list"):
+        B.load_v3_drop_list(f)
+
+
+def test_v3_ids_are_dropped_and_counted_on_their_own():
+    kept, c = B.build(iter([(0, "Q a", "1"), (1, "Q b", "2"), (2, "Q c", "3")]), lambda t: False, {"omr_rl:0"}, MV,
+                      lambda qs: [1] * len(qs), drop_v3={"omr_rl:1"})
+    assert [r["doc_id"] for r in kept] == ["omr_rl:2"] and (c["drop_list"], c["drop_list_v3"]) == (1, 1)
+
+
+def test_main_drops_a_doc_id_on_the_v3_list(tmp_path, monkeypatch):
+    ids, _ = B.load_v3_drop_list(B.DROP_LIST_V3["path"])
+    kaggle, _ = B.load_drop_list(B.DROP_LIST["path"])
+    first = min(int(i.split(":")[1]) for i in ids if i not in kaggle)
+    lines = [{"question": f"Find {n} apples.", "expected_answer": str(n)} for n in range(first + 1)]
+    assert main_with_stand_ins(tmp_path, monkeypatch, B.F2_SET_SHA256, lines=lines) == 0
+    kept = pq.read_table(tmp_path / "o" / "rl_math_pool_v1.parquet").column("doc_id").to_pylist()
+    assert f"omr_rl:{first}" not in kept
+    s = json.loads((tmp_path / "o" / "summary.json").read_text())
+    assert s["counts"]["drop_list_v3"] >= 1 and s["drop_list_v3_sha256"] == B.DROP_LIST_V3["sha256"]
+
+
+def test_a_v3_drop_list_made_with_another_set_is_refused(tmp_path, monkeypatch):
+    f = tmp_path / "v3.json"
+    f.write_text(json.dumps({"fingerprints": {"set_sha256": "0" * 64}, "flagged_docs": [{"doc_id": "omr_rl:1"}]}))
+    monkeypatch.setitem(B.DROP_LIST_V3, "sha256", hashlib.sha256(f.read_bytes()).hexdigest())
+    with pytest.raises(SystemExit, match="not v3"):
+        B.load_v3_drop_list(f)

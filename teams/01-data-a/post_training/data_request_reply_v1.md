@@ -22,8 +22,10 @@ Two rules, as TSAI answered them in G1 on 28 Nov (08:02 UTC), after Aneesha aske
 ## 0. Summary
 
 **Delivery boundaries (v1).**
-- **RL math:** 109,246 rows are built, of which **41,180** have an exact-number answer that Team 10's verifier can
-  score today; the 68,066 symbolic rows need further verifier work before RL can use them.
+- **RL math:** 108,638 rows are built, of which **40,801** have an exact-number answer that Team 10's verifier can
+  score today; the 67,837 symbolic rows need further verifier work before RL can use them. The pool is checked
+  against fingerprints v2 (the pinned F2 set, 20 benchmarks) and also against v3 (in review, #909, 32 benchmarks),
+  whose hits are left out; Team 9 asks for a recheck with v3 once #909 merges.
 - **SFT:** the figures are availability estimates from 500-row samples per source (plus the full oasst2 profile in
   [§3.1](#31-oasst2-conversation-level-profile)); staging, the SFT pack_table rows and their acceptance checks come
   after Team 10 freezes its subsets and weights (Team 10: by Mon 30 Nov).
@@ -36,7 +38,7 @@ Two rules, as TSAI answered them in G1 on 28 Nov (08:02 UTC), after Aneesha aske
 
 | Request row | Status | What Team 1 can hand over | Rows | p1536 tokens | Licence | Generator | F2 |
 |---|---|---|---:|---:|---|---|---|
-| RL math (§3 row 2) | **available** (needs its row in Team 10's licence table) | `rl-math-omr-aops-v1`, built from `nvidia/Nemotron-RL-math-OpenMathReasoning` @219bf017 | 109,246 (41,180 with an exact-number answer) | 7,017,379 (prompts) | CC BY 4.0 | none for the problem text (AoPS forum posts); problems refined and answers extracted with Qwen2.5-32B-Instruct (Apache-2.0) | 0 flagged, 0 canary (full set) |
+| RL math (§3 row 2) | **available** (needs its row in Team 10's licence table) | `rl-math-omr-aops-v1`, built from `nvidia/Nemotron-RL-math-OpenMathReasoning` @219bf017 | 108,638 (40,801 with an exact-number answer) | 6,967,669 (prompts) | CC BY 4.0 | none for the problem text (AoPS forum posts); problems refined and answers extracted with Qwen2.5-32B-Instruct (Apache-2.0) | 0 flagged, 0 canary (v2 full set); 0 with v3 after its 608 hits are left out |
 | RL math, more | partial | `nvidia/Nemotron-RL-math-stack_overflow` @81ee8592: 110,976 exact-number rows after the same checks | 436,307 | 39,644,606 (q + a, before filters) | CC BY-SA 4.0 | not named on the card ("similar to" OpenMathReasoning's method) | 606 flagged before filtering |
 | RL math, more | partial | `open-r1/OpenR1-Math-220k` default @e4e141ec, the human-curated sources only (`cn_contest`, `inequalities`, `number_theory`, `olympiads_ref`), not MCQ: 4,809 exact-number rows | 93,733 | 9,320,319 (q + a, before filters) | Apache-2.0 | problems: NuminaMath-1.5 (the card names LLM parsing for `olympiads` and translation by an unnamed model); answers from the source | 316 flagged before filtering |
 | RL math, others checked | not available | see [§2](#2-other-rl-math-candidates-checked) | | | | | |
@@ -44,7 +46,7 @@ Two rules, as TSAI answered them in G1 on 28 Nov (08:02 UTC), after Aneesha aske
 | SFT code (§2 row 1) | **available**; OpenCodeReasoning-2 partial until its question text is rebuilt (Team 10's #565 recipe) | OpenCodeReasoning-2 (allowed), Nemotron-SFT-OpenCode-v1, OpenCodeInstruct, codeforces-cots, commitpackft | 2,572,641 + 383,000 + 5,000,000 + 40,665 + ≈158,024 | ≈27.5B after F2 (est.; OCR-2 without its questions) | cc-by-4.0 / mit | open models only (table in [§3](#3-sft-rows)) | sample F2: 0% to 47% (codeforces-cots) |
 | SFT agentic (§2 row 2) | **available** | SWE-Zero, Nemotron-Cascade-SFT-SWE, Nemotron-Terminal-Corpus, SWE-rebench-openhands | 318,115 + 162,262 + 366,154 + 67,074 | ≈16.5B after F2 (est.) | cc-by-4.0 | Qwen3-Coder-480B, DeepSeek-R1-0528, DeepSeek-V3.2 | sample F2: 0.4% to 20% (SWE-bench Live) |
 | SFT tool calling (§2 row 3) | **available** | Nemotron-Agentic-v1 `tool_calling`, Nemotron-SFT-Agentic-v2 `tool_calling`; xlam-60k: allowed by TSAI on 29 Nov and in Team 10's required v1 list, not sampled yet (gated: our Hub account has to accept its terms first) | 316,094 + 707,052 (+ 60,000 xlam) | ≈5.4B after F2 (est., without xlam) | cc-by-4.0 (+ apache-2.0, mit) | Qwen3 family, gpt-oss-120b, DeepSeek-V3.2, GLM-4.6; xlam: mixed generators, Mixtral-8x22B-Instruct (Apache-2.0) and DeepSeek-V2-Chat (DeepSeek Model License), no per-row column | sample F2: 0.4% to 1.0% |
-| SFT math / general (§2 row 5) | **available** | OpenThoughts3 (needs a subset: 17.5B tokens), Nemotron-Science-v1, dolly-15k, Nemotron-SFT-Math-v4 problems ([§1.3](#13-overlap-with-the-sft-math-candidates)); oasst2 profiled in full ([§3.1](#31-oasst2-conversation-level-profile)) | 1,200,000 + 226,334 + 15,011 + 545,431 + 13,159 (oasst2 train conversations) | ≈18.4B after F2 (est., without SFT-Math-v4) + 5.4M (oasst2) | apache-2.0 / cc-by-4.0 / cc-by-sa-3.0 | QwQ-32B, gpt-oss-120b, none (dolly; oasst2, checked per turn) | sample F2: 0% to 1.6%; oasst2 (all): 8 of 13,851 conversations |
+| SFT math / general (§2 row 5) | **available** | OpenThoughts3 (needs a subset: 17.5B tokens), Nemotron-Science-v1, dolly-15k, Nemotron-SFT-Math-v4 problems ([§1.3](#13-overlap-with-the-sft-math-candidates)); oasst2 profiled in full ([§3.1](#31-oasst2-conversation-level-profile)) | 1,200,000 + 226,334 + 15,011 + 545,431 + 13,159 (oasst2 train conversations) | ≈18.4B after F2 (est., without SFT-Math-v4) + 5.4M (oasst2) | apache-2.0 / cc-by-4.0 / cc-by-sa-3.0 | QwQ-32B, gpt-oss-120b, none (dolly; oasst2, checked per turn) | sample F2: 0% to 1.6%; oasst2 (all): 8 of 13,851 conversations (11 with v3) |
 | SFT long context (§2 row 6) | **available** | rows of 8k to 32k p1536 tokens in the sources above | ≥50,000 asked; OpenThoughts3 ≈1.14M, OpenCodeReasoning-2 ≈1.02M, OpenCode ≈349k, Terminal ≈304k, SWE-Zero ≈225k (after F2, est.) | | | | see [§4](#4-long-context-8k-to-32k-tokens) |
 
 ## 1. RL math pool v1: `rl-math-omr-aops-v1`
@@ -70,23 +72,25 @@ RL release. It needs its own licence row before staging.
 | exact duplicate (question lowercased, spaces collapsed) | 38 | 112,829 |
 | F2, G9 fingerprints v2 full set (`2826a3b8…`), on question + answer | 733 | 112,096 |
 | MATH (train, test), MATH-500, GSM8K (train, test), Omni-MATH: equal or one shared 13-word run (Kaggle, [§1.2](#12-math-gsm8k-and-omni-math-check-on-kaggle)) | 860 | 111,236 |
-| answer guessable (one letter A-E, yes/no, true/false) | 315 | 110,921 |
-| answer longer than the verifier's `MAX_ANSWER_CHARS` (200) | 1,675 | **109,246** |
+| v3 check ([§1.2](#12-math-gsm8k-and-omni-math-check-on-kaggle)): Team 9's fingerprint set v3 (in review, #909) flags MATH test (584) and MMLU-Pro test (24) | 608 | 110,628 |
+| answer guessable (one letter A-E, yes/no, true/false) | 315 | 110,313 |
+| answer longer than the verifier's `MAX_ANSWER_CHARS` (200) | 1,675 | **108,638** |
 
-Of the 109,246: **41,180** answers are read as exact numbers by Team 10's `rl/math/math_verifier.py`
-(`parse_number`, unchanged, so the current verifier can score them today) and **68,066** are symbolic (a root, an
+Of the 108,638: **40,801** answers are read as exact numbers by Team 10's `rl/math/math_verifier.py`
+(`parse_number`, unchanged, so the current verifier can score them today) and **67,837** are symbolic (a root, an
 expression, an interval), which the verifier would only string-match. Team 10's target is 10,000 to 40,000 prompts, so
 the number-answer rows alone cover it; the symbolic rows need a symbolic checker first (not built here).
 
-- Prompt tokens (frozen p1536, `add_special_tokens=False`): 7,017,379 in all; question median 58, p95 130.
-- Output: `rl_math_pool_v1.parquet` sha256 `56394b30eb2aff0d2b18d320fe9a88f66f7c55ec1dc67df1e22406dc483e48cd`, and
+- Prompt tokens (frozen p1536, `add_special_tokens=False`): 6,967,669 in all; question median 57, p95 128.
+- Output: `rl_math_pool_v1.parquet` sha256 `43a7fc0e304ca105ef9486ea8f3ab36a4d349063244a1778de3c7d6464481c88`, and
   beside it the audit projection `rl_math_pool_v1_text.parquet` (`doc_id`, `text` = question + "\n\n" + answer, the
-  text F2 checks; sha256 `bf562d285c25f0a5588d7f75848a36affab846e31d9a4329e80359b4d5d568ce`). Two runs on the same input
+  text F2 checks; sha256 `53bc84016b7ac83efd95a75abcf3f7c620606e944c29d9ba4963ba38597d8da5`). Two runs on the same input
   gave byte-identical files (both parquets, `summary.json`, `pack_table_row.json`).
 - **Required inputs.** The builder stops unless the drop list is the committed `rl_math_pool_v1_drop_list.json`
-  (its default; sha256 `6162be20…`) and the fingerprint set is the agreed v2 full set (`2826a3b8…`); tests check both
-  refusals.
-- **Formal F2 on the built file**, on the audit projection: `decontam_check.py` full set, 0 of 109,246 flagged;
+  (its default; sha256 `6162be20…`), the v3 drop list is the committed `rl_math_pool_v1_v3_drop_list.json` (sha256
+  `d164efa2…`, made with v3 `3f14c40a…`) and the fingerprint set is the agreed v2 full set (`2826a3b8…`); tests check
+  each refusal.
+- **Formal F2 on the built file**, on the audit projection: `decontam_check.py` full set, 0 of 108,638 flagged;
   `canary_scan.py`, 0 hits. The count-only evidence, tied to the parquet's sha256, with the exact commands and the
   tools' sha256: [`evidence/rl_math_pool_v1_f2_evidence.json`](evidence/rl_math_pool_v1_f2_evidence.json)
   (`tools/f2_evidence.py`).
@@ -123,6 +127,19 @@ the dev machine) with Team 10's `math500_guard.py` method: exact match of the no
 `HuggingFaceH4/MATH-500` @6e4ed1a2, `openai/gsm8k` @740312ad (7,473 train, 1,319 test), `KbsdJames/Omni-MATH` @40ba231d
 (4,428). Output: counts and doc_ids only ([`rl_math_pool_v1_drop_list.json`](rl_math_pool_v1_drop_list.json)).
 
+**v3 check.** Team 9's fingerprint set v3 (in review, #909 at `c2b8e4e7`, set `3f14c40a…`, 32 benchmarks, 12 of
+them not in v2) fingerprints MATH test with its solutions, and MMLU-Pro. On the pool built without this check
+(`56394b30…`, 109,246 rows, built by the previous commit's builder, `d75b6a20`) it flags 608 rows: 584 MATH test and
+24 MMLU-Pro test; about half (326) share only one or two runs, and in most of them (at least 574) the runs lie in the
+question text. The Kaggle check above compared questions with MATH problems only, as whitespace-split 13-word runs;
+v3 also fingerprints MATH's solutions, splits words at punctuation, symbols and LaTeX, and covers MMLU-Pro, so it
+sees runs the Kaggle check could not.
+Their doc_ids are [`rl_math_pool_v1_v3_drop_list.json`](rl_math_pool_v1_v3_drop_list.json) (sha256 `d164efa2…`,
+`tools/v3_check.py`, which runs #909's own `decontam_check.py` with the v3 set, unchanged), and the builder leaves
+them out. On the rebuilt pool v3 flags 0 ([`evidence/rl_math_pool_v1_v3_check.json`](evidence/rl_math_pool_v1_v3_check.json)).
+F2's pin stays v2 (`spec_v1/f2_rule.py`); Team 9 (#909, 29 Nov) asks for a recheck with v3 once #909 merges, before
+Team 10 trains, and its set hash is not expected to change.
+
 Rows flagged (exact / shared run / either), per candidate:
 
 | Candidate | Rows | MATH train | MATH test | MATH-500 | GSM8K train | GSM8K test | Omni-MATH | Any |
@@ -139,13 +156,13 @@ hosts the same contest problems).
 
 ### 1.3 Overlap with the SFT math candidates
 
-Exact (normalised) question matches between the built pool and the SFT math sets Team 10 lists: 8,526 of the 109,246
-rows (1,882 of the 41,180 number-answer rows) are also problems in `nvidia/Nemotron-SFT-Math-v4`; 126 in OpenR1-Math,
+Exact (normalised) question matches between the built pool and the SFT math sets Team 10 lists: 8,504 of the 108,638
+rows (1,877 of the 40,801 number-answer rows) are also problems in `nvidia/Nemotron-SFT-Math-v4`; 126 in OpenR1-Math,
 27 in DeepMath (a question matches when it is the same after lowercasing, collapsing runs of whitespace and trimming
-the ends). If Team 10 runs SFT on Nemotron-SFT-Math-v4, it may want to drop those 8,526 from RL (RL on problems
-seen in SFT teaches less). The 8,526 doc_ids are in
+the ends). If Team 10 runs SFT on Nemotron-SFT-Math-v4, it may want to drop those 8,504 from RL (RL on problems
+seen in SFT teaches less). The 8,504 doc_ids are in
 [`rl_math_pool_v1_sft_math_v4_overlap.json`](rl_math_pool_v1_sft_math_v4_overlap.json) (sha256
-`4d55db3f2062c5a1ac89bc8873c5842f38879dd2126bb7c48c3b211a0d18165c`), with the
+`2ae9b359c1622deb8ea2de6a97a9a6a7515c94e658aef27be39d6e7336df14bd`), with the
 pool's sha256 and both sources' revisions (Nemotron-RL-math-OpenMathReasoning @219bf017, Nemotron-SFT-Math-v4
 @84d42ad0, its 12 train files; `tools/sft_overlap_ids.py`). This is a lower bound (exact text only).
 
@@ -245,8 +262,9 @@ Notes:
 - **Languages** (by the first turn): 26 in train; English 5,125 (2.07M tokens), Spanish 4,047, Russian 1,186, Chinese
   681, German 543. **No Hindi and no Bengali conversation:** the release has 0 Hindi messages and 1 Bengali message.
 - **F2 and canaries, all 13,851 usable conversations** (turns joined with "\n\n"): 8 flagged (SWE-bench Live 3, MILU
-  2, MMLU 1, HLE 1, IN22-Conv 1; their message-tree ids and item ids are in the profile), 0 canary hits. Drop the 8 if
-  oasst2 is staged.
+  2, MMLU 1, HLE 1, IN22-Conv 1; their message-tree ids and item ids are in the profile), 0 canary hits. With v3 (in
+  review, #909) 11 are flagged, the 8 and 3 more (MATH, MBPP, TruthfulQA;
+  [`evidence/oasst2_v3_check.json`](evidence/oasst2_v3_check.json)). Drop the 11 if oasst2 is staged.
 
 ## 4. Long context (8k to 32k tokens)
 
@@ -293,7 +311,12 @@ instruction, chat or RL data, so none answers a Team 10 row as it stands.
 7. `sft-oasst2`: Team 10's row expects "sparse Hindi/Bengali" and possible synthetic nodes. In the 2023-11-05 release
    (`data/` parquet @179dd21f) there are no Hindi messages, one Bengali message and no conversation in either, and no
    synthetic node (`synthetic` false, `model_name` empty in all 135,174 messages); 8 conversations share runs with
-   test items (SWE-bench Live, MILU, MMLU, HLE, IN22-Conv) ([§3.1](#31-oasst2-conversation-level-profile)).
+   test items (SWE-bench Live, MILU, MMLU, HLE, IN22-Conv), 11 with v3 (#909)
+   ([§3.1](#31-oasst2-conversation-level-profile)).
+8. Fingerprints v2 has no MATH; v3 (#909) has MATH test with its solutions, and flags 608 rows of the pool built
+   without it (584 MATH test, 24 MMLU-Pro test), none of which the Kaggle check had flagged: it matched questions
+   with MATH problems as whitespace-split 13-word runs, while v3 splits at punctuation and symbols
+   ([§1.2](#12-math-gsm8k-and-omni-math-check-on-kaggle)).
 
 ## 7. How to reproduce
 
@@ -318,15 +341,21 @@ python -I $T/overlap.py omr_rl so_rl rlmath_v2 deepmath openr1 sftmath_v4
 # MATH / MATH-500 / GSM8K / Omni-MATH check: on Kaggle only (CPU kernel, internet on), never on the dev machine
 #   kaggle kernels push -p <folder with kaggle_math_overlap.py and its kernel-metadata.json>
 # build the RL math pool (twice: the files must be byte-identical), then the formal F2 on the built file
-# (the committed drop list and the v2 set are required and checked by sha256)
+# (the committed drop list, the committed v3 drop list and the v2 set are required and checked by sha256)
 python -s $P/build_rl_math_pool.py --jsonl <train.jsonl> --out <out>
 python -s $P/build_rl_math_pool.py --jsonl <train.jsonl> --out <out2>
 # formal F2 and canary on the audit projection, count-only evidence tied to the parquet's sha256
 python -s $T/f2_evidence.py <out> $P/evidence/rl_math_pool_v1_f2_evidence.json
-# the 8,526 doc_ids shared with Nemotron-SFT-Math-v4 (needs prepare_pool.py's omr_rl and sftmath_v4)
+# the 8,504 doc_ids shared with Nemotron-SFT-Math-v4 (needs prepare_pool.py's omr_rl and sftmath_v4)
 python -I $T/sft_overlap_ids.py <out>/rl_math_pool_v1.parquet $P/rl_math_pool_v1_sft_math_v4_overlap.json
 # oasst2: conversation-level profile with F2 and canaries
 python -s $T/oasst2_profile.py <work dir> $P/evidence/oasst2_profile_v1.json
+# v3 check (#909, in review), on an export of #909:
+#   git fetch upstream pull/909/head:pr-909 && git archive c2b8e4e7 teams/09-evaluation | tar -x -C <export>
+# the v3 drop list is made on the pool built without it: the builder at d75b6a20 (parquet 56394b30…)
+python -s $T/v3_check.py <export> c2b8e4e77df801fdaa13664f907a1d2a07d78b9a <out of d75b6a20's builder>/rl_math_pool_v1_text.parquet $P/rl_math_pool_v1_v3_drop_list.json
+python -s $T/v3_check.py <export> c2b8e4e77df801fdaa13664f907a1d2a07d78b9a <out>/rl_math_pool_v1_text.parquet $P/evidence/rl_math_pool_v1_v3_check.json
+python -s $T/v3_check.py <export> c2b8e4e77df801fdaa13664f907a1d2a07d78b9a <work dir>/oasst2_conversations_text.parquet $P/evidence/oasst2_v3_check.json
 # SFT samples (500 rows each, seed 0), then F2 and canary on each sample
 python -I $T/sample_sft.py ocr2 cf_cots oci opencode compprog_v2 commitpackft agentic_v1_tool agentic_v1_inter \
     agentic_v2_tool ot3 science_v1 dolly swe_rebench_oh cascade_swe swe_zero terminal

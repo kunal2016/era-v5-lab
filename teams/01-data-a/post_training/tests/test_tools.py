@@ -14,7 +14,7 @@ def load(name):
     return mod
 
 
-OV, OA, FE = load("sft_overlap_ids"), load("oasst2_profile"), load("f2_evidence")
+OV, OA, FE, V3 = load("sft_overlap_ids"), load("oasst2_profile"), load("f2_evidence"), load("v3_check")
 
 
 def test_overlap_matches_pool_rows_through_their_source_key_sorted():
@@ -80,3 +80,22 @@ def test_run_refuses_an_unexpected_exit_code():
     with pytest.raises(SystemExit, match="failed"):
         FE.run([sys.executable, "-c", "import sys; sys.exit(1)"])
     assert FE.run([sys.executable, "-c", "import sys; sys.exit(1)"], ok=(0, 1)).returncode == 1
+
+
+V3_ERR = "fingerprints v3 set_sha256 " + "3f14c40a1505b1337a49bf4b4abe1e68ea4054bc43896f920931b6ce57e8da4b" + \
+    " (full set)\ndocs 3 flagged 1 (33.33%) by benchmark {'math': 1}\n"
+
+
+def test_v3_parse_keeps_ids_only_and_counts_docs_per_benchmark():
+    out = '{"doc_id": "d2", "flagged": true, "n_items": 2, "hits": [{"item": "math:test:7"}, {"item": "math:test:9"}]}\n'
+    r = V3.parse(V3_ERR, out)
+    assert (r["version"], r["scope"], r["docs"], r["flagged"]) == ("v3", "full set", 3, 1)
+    assert r["flagged_docs"] == [{"doc_id": "d2", "item_ids": ["math:test:7", "math:test:9"]}]
+    assert r["docs_per_benchmark"] == {"math": 1}
+
+
+def test_v3_parse_refuses_a_count_mismatch_or_a_missing_summary():
+    with pytest.raises(SystemExit, match="flagged lines"):
+        V3.parse(V3_ERR, "")
+    with pytest.raises(SystemExit, match="summary"):
+        V3.parse("nothing", "")

@@ -16,6 +16,11 @@ Steps, in order (each row is kept or dropped by the first step that drops it; su
      (those benchmarks are not in fingerprints v2, and TSAI's 21 Nov rule keeps benchmark data out). It is required:
      --drop-list defaults to the committed rl_math_pool_v1_drop_list.json, and the run stops unless the file's sha256
      is the pinned one (DROP_LIST).
+  4b. v3 drop list: doc_ids that Team 9's fingerprint set v3 (in review, #909, set_sha256 3f14c40a…) flags in the pool
+     built without this list (tools/v3_check.py on its audit projection): MATH test (v3 also fingerprints MATH's
+     solutions) and MMLU-Pro test. v3 is not the pinned F2 set (spec_v1/f2_rule.py keeps v2); this is a supplementary
+     exclusion like step 4. Required as well: --drop-list-v3 defaults to the committed rl_math_pool_v1_v3_drop_list.json,
+     pinned by sha256 and by the v3 set it was made with (DROP_LIST_V3).
   5. answer type, with Team 10's rl/math/math_verifier.py unchanged: "number" (parse_number reads an exact
      fraction), "guessable" (one letter A-E, yes/no, true/false), "too_long" (over MAX_ANSWER_CHARS), else "symbolic".
      Only "number" and "symbolic" rows are written; the pool's "number" rows are what the current verifier can score.
@@ -58,6 +63,9 @@ KEEP_TYPES = ("number", "symbolic")
 DROP_LIST = {"path": HERE / "rl_math_pool_v1_drop_list.json",
              "sha256": "6162be20d85af0610b7e9783e893fd0574e2a628bec0218d51f0409328edb6cf"}
 F2_SET_SHA256 = "2826a3b883210c653979103c09ce1c79e40fc4f7034b54027f2836482370d22a"  # fingerprints v2, full set
+DROP_LIST_V3 = {"path": HERE / "rl_math_pool_v1_v3_drop_list.json",
+                "sha256": "d164efa28454f93e2c834391539bdd233120c9d8a8cc9452005875ecef082838",
+                "set_sha256": "3f14c40a1505b1337a49bf4b4abe1e68ea4054bc43896f920931b6ce57e8da4b"}  # v3, #909
 
 
 def load_module(name, path):
@@ -103,6 +111,21 @@ def load_drop_list(path):
     return ids, sha
 
 
+def load_v3_drop_list(path):
+    """(doc_ids, sha256) of the v3 drop list (tools/v3_check.py on the pool built without it); stops unless the file
+    exists, its sha256 is the pinned one and it was made with the v3 set the pin names."""
+    path = Path(path)
+    if not path.is_file():
+        sys.exit(f"{path}: the v3 drop list is required (the committed one is {DROP_LIST_V3['path'].name})")
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    if sha != DROP_LIST_V3["sha256"]:
+        sys.exit(f"{path}: sha256 {sha} is not the pinned v3 drop list {DROP_LIST_V3['sha256']}")
+    d = json.loads(path.read_text())
+    if d["fingerprints"]["set_sha256"] != DROP_LIST_V3["set_sha256"]:
+        sys.exit(f"{path} was made with set {d['fingerprints']['set_sha256']}, not v3 {DROP_LIST_V3['set_sha256']}")
+    return {x["doc_id"] for x in d["flagged_docs"]}, sha
+
+
 def check_f2_set(set_sha256):
     """Stops unless the fingerprint set is the agreed one."""
     if set_sha256 != F2_SET_SHA256:
@@ -116,10 +139,11 @@ def read_rows(jsonl_path):
             yield i, r["question"], r["expected_answer"]
 
 
-def build(rows, f2_check, drop_ids, mv, count_tokens):
-    """rows: (line, question, answer). f2_check(text) -> bool. drop_ids: set of doc_ids. Returns (kept, counts)."""
+def build(rows, f2_check, drop_ids, mv, count_tokens, drop_v3=frozenset()):
+    """rows: (line, question, answer). f2_check(text) -> bool. drop_ids: doc_ids of the Kaggle drop list; drop_v3:
+    doc_ids of the v3 check. Returns (kept, counts)."""
     counts = {"read": 0, "cleaned_changed": 0, "empty_after_clean": 0, "duplicate": 0, "f2": 0, "drop_list": 0,
-              "guessable": 0, "too_long": 0, "kept_number": 0, "kept_symbolic": 0}
+              "drop_list_v3": 0, "guessable": 0, "too_long": 0, "kept_number": 0, "kept_symbolic": 0}
     seen, kept = set(), []
     for line, q_raw, a_raw in rows:
         counts["read"] += 1
@@ -139,6 +163,9 @@ def build(rows, f2_check, drop_ids, mv, count_tokens):
             continue
         if doc_id in drop_ids:
             counts["drop_list"] += 1
+            continue
+        if doc_id in drop_v3:
+            counts["drop_list_v3"] += 1
             continue
         t = answer_type(a, mv)
         if t not in KEEP_TYPES:
@@ -191,6 +218,8 @@ def main(argv=None):
     ap.add_argument("--jsonl", type=Path, help="local copy of train.jsonl (its sha256 must be the pinned one)")
     ap.add_argument("--drop-list", type=Path, default=DROP_LIST["path"],
                     help="the Kaggle check's drop list (doc_ids only); default and pin: the committed one")
+    ap.add_argument("--drop-list-v3", type=Path, default=DROP_LIST_V3["path"],
+                    help="the v3 check's drop list (doc_ids only); default and pin: the committed one")
     ap.add_argument("--tokenizer", type=Path, default=Path.home() / "Workspace" / "era-v5-data" / TOKENIZER["path"])
     ap.add_argument("--print-sha", action="store_true", help="print the input's sha256 and stop")
     a = ap.parse_args(argv)
@@ -216,11 +245,14 @@ def main(argv=None):
     check_f2_set(fp.set_sha256)
     mv = load_module("math_verifier", VERIFIER)
     drop, drop_sha = load_drop_list(a.drop_list)
+    drop_v3, drop_v3_sha = load_v3_drop_list(a.drop_list_v3)
 
     kept, counts = build(read_rows(a.jsonl), lambda t: fp.check(t, 1)[0], drop, mv,
-                         lambda qs: [len(e.ids) for e in tok.encode_batch(qs, add_special_tokens=False)])
+                         lambda qs: [len(e.ids) for e in tok.encode_batch(qs, add_special_tokens=False)], drop_v3)
     s = write(kept, counts, a.out, {**SOURCE, "input_sha256": sha},
-              {"f2_set_sha256": fp.set_sha256, "drop_list_ids": len(drop), "drop_list_sha256": drop_sha})
+              {"f2_set_sha256": fp.set_sha256, "drop_list_ids": len(drop), "drop_list_sha256": drop_sha,
+               "drop_list_v3_ids": len(drop_v3), "drop_list_v3_sha256": drop_v3_sha,
+               "v3_set_sha256": DROP_LIST_V3["set_sha256"]})
     print(json.dumps({k: s[k] for k in ("rows", "rows_number", "rows_symbolic", "q_tokens_p1536", "parquet_sha256")}))
     print(json.dumps(counts))
     return 0
