@@ -44,7 +44,8 @@ python -m json.tool /tmp/g6-review-proofs/proofs.json
 ## Run identification and evidence rules
 
 - **Loader commit tested:** PASS (target: `adb14dc784f8de05f7181963b434072807d22b1d`).
-- **Python and dependency versions:** Recorded in `~/Downloads/g6-w5-review-results/environment.txt`.
+- **Python and dependency versions:** Python 3.11.18; PyTorch 2.15.0; pytest 9.2.0; NumPy 1.26.4; PyYAML 6.0.3.
+- **Execution date:** 29 November 2026, 08:49:45 UTC.
 - **Pytest log and SHA-256:** PASS, 36 passed in 11.51s; SHA-256 `919d150b28d36e1cf638cece4ef91e5946496e4d410ac0d4a201d8fd60c5d6c2`.
 - **Proof JSON and SHA-256:** PASS, SHA-256 `e889fe6f931ddef7d5d043d85ac6169b1b282b20a6167d213cc9391897fe37de`.
 - **Source-review result:** The interface mismatch and missing 2-to-1 case were confirmed by reading the pinned sources; this is **not** a runtime PASS.
