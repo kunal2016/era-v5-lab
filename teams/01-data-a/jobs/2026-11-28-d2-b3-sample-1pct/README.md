@@ -20,16 +20,22 @@ python3 -I teams/01-data-a/shards/verify_shards.py --out out/pipeline/d2-1pct-ha
 - `RAYON_NUM_THREADS=1` keeps the tokenizer on one thread, so the shard writer's rate is a per-core rate.
 - The tokenizer is not G3's p1536: its sha256 is `01d968a7…`, p1536's is `e6b93a93…`. So the shards are marked `test`
   (`any_tokenizer`), and the rate is this tokenizer's.
-- Logs are in `jobs/logs/2026-11-28-d2-b3-sample-1pct/`.
+- The configs pin the approved cleaner `b9e78f73…` (#948): the baseline through `pipeline/clean.json`, the hash-only
+  run through `clean_text_hash.json`.
+- Logs, by cleaner:
+  - `d275556e…` (28 Nov, the first runs): `jobs/logs/2026-11-28-d2-b3-sample-1pct/`;
+  - `b9e78f73…` (29 Nov, the rerun): `jobs/logs/2026-11-29-d2-b3-sample-1pct-b9e78f73/`.
 
 ## Input
 
 The slice keeps 1% of the rows of every part, at least one row each, chosen by seed 20261128. That is all 86 parts (48
 train, 38 held-out), **14,450 of 1,444,766 rows**, 62.2 MB of text. The slice manifest's sha256 is `0b1a3e43…`.
 
-## Results
+## Results: cleaner d275556e (28 Nov)
 
-Commit `2d09b023`. Apple M4, 10 cores, 16 GiB RAM. Python 3.12, PyArrow 23.0.1, NumPy 2.4.3.
+Commit `2d09b023`, cleaner `d275556e…`, the pin before #948. These are the numbers D2 reports
+(`pipeline/passes_design_v1.md`). The logs in `jobs/logs/2026-11-28-d2-b3-sample-1pct/` are kept as they were run.
+Apple M4, 10 cores, 16 GiB RAM. Python 3.12, PyArrow 23.0.1, NumPy 2.4.3.
 
 | Stage | Baseline: seconds | Hash-only: seconds | Rows (both runs) |
 |---|---|---|---|
@@ -69,6 +75,52 @@ Commit `2d09b023`. Apple M4, 10 cores, 16 GiB RAM. Python 3.12, PyArrow 23.0.1, 
   | `cleaning_pipeline.json` | `181539587b61f38fc31900e470d7c54db7194ee572c997ae96b4e4ce3407cca5` | `79d5f7c084f34f23da49ff9b9196f06dbee96d0f09995c7aca1f938470393ea6` |
 
   The hash-only `pipeline_manifest.json` sha256 is the `manifest_sha256` that `provenance_hash.txt` records.
+
+## Rerun: cleaner b9e78f73 (29 Nov)
+
+Commit `1932baae` (this branch on main `aaa711b9`, which has #948), cleaner `b9e78f73…`, the configs as committed. The
+same machine, slice (manifest `0b1a3e43…`) and commands. Logs: `jobs/logs/2026-11-29-d2-b3-sample-1pct-b9e78f73/`.
+
+| Stage | Baseline: seconds | Hash-only: seconds |
+|---|---|---|
+| clean | 9.9 | 10.9 |
+| overlap | **16.9** (MinHash, 16 workers) | **0.8** (exact hash) |
+| dedup | 1.0 | 0.9 |
+| apply | 0.1 | 0.1 |
+| F2 | 32.6 | 30.5 |
+| survivor_loss | 0.4 | 0.3 |
+| ledger | 1.0 | 0.8 |
+| shards | 144.3 | 150.1 |
+| reconcile | 0.5 | 0.5 |
+| **total** | **206.7** | **194.9** |
+
+- **Checks:** 54 of 54 pipeline checks pass in each run. Each manifest records `git_commit 1932baae`.
+- **Rows:** the same at every stage as the first runs: 14,450 read → 344 dropped by clean → 0 removed by dedup → 14
+  dropped by F2 → 14,092 final, in 48 shards.
+- **Same shards:** the 48 shard `.bin` files are byte-identical between the baseline and the hash-only run.
+- **Against the first runs:** 46 of the 48 `.bin` files are byte-identical. The two that differ are
+  `math-finemath-train-000000.bin` and `math-megamath-train-000000.bin`, as expected: #948 changes math documents only.
+  11,987,680 tokens, 3 more.
+- **Overlap peak RSS:**
+  - MinHash: 270 MB in its largest worker, 101 MB in the main process;
+  - hash-only: 136 MB in one process. It read 14,106 hashes, all distinct.
+- **Provenance:** the chains of `train/code-go/part-00000` and `train/math-megamath/part-00000` pass. Each records
+  cleaner `b9e78f73…`, commit `1932baae` and `"method": "exact_hash"`.
+- **`verify_shards.py`:** 0 problems.
+- **Tokenizing rate, one thread:** 11,987,680 tokens in 141.0 s and 147.4 s of shard-writer time, that is **81,300–85,000
+  tokens per second per core**, with each part's process start-up and Parquet I/O.
+- **Logs:** `baseline.txt`, `hash.txt`, `provenance_hash.txt`, `provenance_hash_math-megamath.txt` and
+  `verify_shards_hash.txt`. The slice is the first runs' (`slice.txt` there).
+- **Summary files**, out of the repository as for the first runs. Their sha256:
+
+  | File (under `out/pipeline/<run>/`) | baseline (`d2-1pct-baseline`) | hash-only (`d2-1pct-hash`) |
+  |---|---|---|
+  | `pipeline_manifest.json` | `96f8d0f5a336006821c6694385e94e3ff5c90caa64825f5c0ea0086158cfc8de` | `bb8b6e92ad3095ebd53642d89f24b05ef22e0200ac4f22e6e97deacebd4a57d2` |
+  | `overlap/overlap_summary.json` | `ad610bcb32c622c4709f2d288d3fbd712a4fbf9e648cae89e6d6356ae071c191` | `92ca6ee815cc57a38f72bd257974722203f3c49b3d3d4893ab2ee9ccd9326168` |
+  | `shards/shards_summary.json` | `829ac25741af213ec88142e7dc3366c81394bf808a54d5a53270aee8cc468483` | `01f257b5e70f61362f5de77ad71c42b90671d4911743f05bbe42d7f8afc48fee` |
+  | `cleaning_pipeline.json` | `cdf399575c5235408fb68cce43483edd2ecfd4755361b730956fa7ef0e360872` | `3e2b30a9c38774ba569b349c441045659803b57fe379faa2a291807f4c775e2b` |
+
+  The hash-only `pipeline_manifest.json` sha256 is the `manifest_sha256` that both provenance logs record.
 
 ## Speed rule check (the changed code)
 
