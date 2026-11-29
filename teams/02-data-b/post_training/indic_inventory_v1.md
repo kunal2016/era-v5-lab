@@ -1,6 +1,6 @@
 # Indic post-training data: inventory v1 for te, ta, kn, mr, gu, ml, or, pa (and as)
 
-Data B Lab 5 task 8 and lead item 7 / Team 10 #882. By shankarpandala, 30 Nov 2026 (the Telugu line is to be
+Data B Lab 5 task 8 and lead item 7 / Team 10 #882. By shankarpandala, 29 Nov 2026 (the Telugu line is to be
 reviewed with ANkumar-ai).
 Same layout as `hindi_inventory_v1.md` (#938) and `bengali_inventory_v1.md` (#970; follow-up #1004 open).
 Hindi and Bengali are in those two files and are not repeated here.
@@ -121,20 +121,20 @@ licence table. Rows were not counted (Gap).
 
 ## 2. Math and code reasoning
 
-| Source | Languages (of the nine) | Size | Kind | Status for us |
-|---|---|---:|---|---|
-| `juletxara/mgsm` | te | 250 test + 8 exemplars | benchmark | **Excluded: benchmark** |
-| `CohereLabs/global-mgsm` | te, ta, kn, gu | 250 each | benchmark | **Excluded: benchmark** |
-| `ai4bharat/indic-gsm8k`, `indic-math-500`, `indic-jee-bench`, `indic-aime-2026`, `indic-frontier-math` | all nine | 1,319 / 500 / 515 / 30 / 12 | benchmarks, LLM-translated | **Excluded: benchmark** |
-| `ai4bharat/indic-humaneval`, `indic-mbpp` | all nine | 164 / 500 | code benchmarks | **Excluded: benchmark** |
-| `sarvamai/gsm8k-indic` | te, ta, kn, mr, gu, ml, or, pa | 1,319 each, `test` split only | GSM8K test (same size), translated; no card text | **Excluded: benchmark** |
-| `Vishal0407/GSM8K_TAMIL` | ta | 8,792 | all of GSM8K incl. test, translator not stated | **Exclude:** holds GSM8K test |
-| `tripathysagar/odia-gsm8k` | or | train 7,473 + test 1,319 | GSM8K, translated by Cursor Composer 2.5-fast (card) | Not RL (model text). Train split SFT only if TSAI agrees; test = benchmark |
-| `anirudhlakhotia/kannada-math-qa` | kn | 1,000 | MATH problems in English, Kannada answers | **Exclude:** MATH is a benchmark |
-| `Emulated-Inc/multilingual-grade-school-math-training-pool` | te | 1 row (card) | GSM8K translations | Effectively none |
-| `microsoft/Updesh_beta` `math` | all nine | about 200,000 each | Qwen3-235B-A22B | Excluded (licence). Not RL (model text) |
-| `CohereLabs/tiny-aya-l2-thinker-multilingual-reasoning` | te, ta, pa | 3,460 / 3,403 / 3,520 train | gpt-oss-120b traces, translated (command-a-translate, DeepSeek-V3) | Record only: machine-translated reasoning |
-| `sohamnilvaze/marathi_reasoning_benchmark`, `Piyushdash94/odia_reasoning_benchmark` | mr, or | 104 / 127 | benchmarks | **Excluded: benchmark** |
+| Source | Languages (of the nine) | Size | Kind | Licence (HF tag or card) | Status for us |
+|---|---|---:|---|---|---|
+| `juletxara/mgsm` | te | 250 test + 8 exemplars | benchmark | cc-by-sa-4.0 | **Excluded: benchmark** |
+| `CohereLabs/global-mgsm` | te, ta, kn, gu | 250 each | benchmark | per source | **Excluded: benchmark** |
+| `ai4bharat/indic-gsm8k`, `indic-math-500`, `indic-jee-bench`, `indic-aime-2026`, `indic-frontier-math` | all nine | 1,319 / 500 / 515 / 30 / 12 | benchmarks, LLM-translated | apache-2.0 / apache-2.0 / mit / cc-by-nc-sa-4.0 / apache-2.0 | **Excluded: benchmark** |
+| `ai4bharat/indic-humaneval`, `indic-mbpp` | all nine | 164 / 500 | code benchmarks | apache-2.0 | **Excluded: benchmark** |
+| `sarvamai/gsm8k-indic` | te, ta, kn, mr, gu, ml, or, pa | 1,319 each, `test` split only | GSM8K test (same size), translated; no card text | none stated | **Excluded: benchmark** |
+| `Vishal0407/GSM8K_TAMIL` | ta | 8,792 | all of GSM8K incl. test, translator not stated | mit | **Exclude:** holds GSM8K test |
+| `tripathysagar/odia-gsm8k` | or | train 7,473 + test 1,319 | GSM8K, translated by Cursor Composer 2.5-fast (card) | apache-2.0 | Not RL (model text). Train split SFT only if TSAI agrees; test = benchmark |
+| `anirudhlakhotia/kannada-math-qa` | kn | 1,000 | MATH problems in English, Kannada answers | none stated | **Exclude:** MATH is a benchmark |
+| `Emulated-Inc/multilingual-grade-school-math-training-pool` | te | 1 row (card) | GSM8K translations | cc-by-4.0 | Effectively none |
+| `microsoft/Updesh_beta` `math` | all nine | about 200,000 each | Qwen3-235B-A22B | Microsoft Research License (non-commercial, no redistribution) | Excluded (licence). Not RL (model text) |
+| `CohereLabs/tiny-aya-l2-thinker-multilingual-reasoning` | te, ta, pa | 3,460 / 3,403 / 3,520 train | gpt-oss-120b traces, translated (command-a-translate, DeepSeek-V3) | cc-by-nc-4.0 | Record only: machine-translated reasoning |
+| `sohamnilvaze/marathi_reasoning_benchmark`, `Piyushdash94/odia_reasoning_benchmark` | mr, or | 104 / 127 | benchmarks | cc-by-4.0 | **Excluded: benchmark** |
 
 **Gap (math and code):** nothing human-written and non-benchmark exists in these languages. Math word problems and
 worked solutions must be written in each language. Translating English solutions is the method Session 17 warns
@@ -220,7 +220,7 @@ Team 10 asks for Indic SFT at 15% of the SFT mix, about 150k–300k dialogues (a
 languages, and 2,000–10,000 RL prompts. Team 10 gives no per-language split. Below, an even split is our
 assumption: 15k–30k dialogues and 200–1,000 prompts per language.
 
-| Lang | Human-written (aya train) | Human-templated (#399) | Translated from human data (IndicTrans2) | Model-made or translated from model data | SFT | Human-written as share of 15k–30k | RL templates | RL | Native long docs 8k–32k |
+| Lang | Human-written (aya train; apache-2.0) | Human-templated (#399; apache-2.0) | Translated from human data (IndicTrans2; cc-by-4.0, Dolly_T also cc-by-sa-3.0) | Model-made or translated from model data (licences in §1) | SFT | Human-written as share of 15k–30k | RL templates | RL | Native long docs 8k–32k |
 |---|---:|---:|---:|---|---|---|---:|---|---:|
 | te | 8,439 | 474,419 (467,090 news) | 34,920 | large (Updesh, Rag-Suite, Alpaca/GPTeacher) | **Partial** | 28–56% | 0 (2 in writing) | **None** | 32 |
 | ta | 14,133 | 5,192 | 34,920 | large | **Partial** (best) | 47–94% (64–129% with templated) | 2 (F1) | **Partial** | 16 |
@@ -282,11 +282,28 @@ total not-staged: 58 docs, 717,585 tokens, 1 over 32,768
 total translated: 194 docs, 2,445,191 tokens, 6 over 32,768
 ```
 
-**Sections 1 to 4** come from the Hugging Face API and the datasets-server on 29 Nov 2026, 16:40–17:15 UTC (455
-requests, each logged with its time, status and sha256). Every row of `indic_inventory_v1.csv` gives the dataset id,
-revision, split, the count method (statistics, size, col-scan, footer or card) and the URL, so each number can be
-checked on the Hub directly. The fetch and count scripts (Python stdlib + pyarrow, counts only, no row text) are not
-in this PR; they come in a follow-up if TSAI or Team 10 wants to rerun them.
+**Sections 1 to 4** (scripts and inputs in `inventory_v1/`; Python stdlib, pyarrow for Parquet; counts only, no row
+text kept; no token sent). Run on 29 Nov 2026, 16:40–17:15 UTC:
+
+```bash
+cd teams/02-data-b/post_training/inventory_v1
+python3 -I make_list.py ids2.txt list2.tsv                       # Hub API, card, /size, /splits URL per dataset id
+python3 -I fetch.py list1.tsv downloads/                         # and list2.tsv to list4.tsv; logs to downloads/fetch_log.tsv
+python3 -I aya_ls_table.py downloads/ counts/ aya_ls_table.tsv   # aya_collection rows per language and subset
+ARROW_DEFAULT_MEMORY_POOL=system python3 -I remote_parquet.py crosstab <aya_dataset train parquet URL> language_code annotation_type
+ARROW_DEFAULT_MEMORY_POOL=system python3 -I remote_parquet.py meta <indic-align parquet URL>        # rows, nulls per column
+ARROW_DEFAULT_MEMORY_POOL=system python3 -I col_scripts.py <indic-align parquet URL> <column>      # Dolly_T rows; Anudesh by script
+ARROW_DEFAULT_MEMORY_POOL=system python3 -I aya_purity.py <aya_dataset train parquet URL> aya_dataset_script_snapshot.tsv
+python3 -I probe_rows.py downloads/ probe_spec1.tsv probe1.tsv   # and probe_spec2.tsv to probe2.tsv: first-rows script check
+python3 -I build_csv.py downloads/ ../indic_inventory_v1.csv     # 342 rows
+```
+
+- `fetch_log.tsv` is the log of the 29 Nov run: 455 requests, each with its UTC time, HTTP status, bytes, sha256 and URL.
+  The downloaded cards and API answers are third-party files, so they are not committed; the sha256 lets anyone check
+  a re-fetch.
+- `aya_ls_table.tsv`, `aya_dataset_script_snapshot.tsv`, `probe1.tsv` and `probe2.tsv` are the count outputs of that run.
+- `build_csv.py` writes one CSV row per `add()` call with the counts read from those outputs, so every number in the
+  CSV can be traced to its line. Rerun on 29 Nov: 342 rows, identical to the committed CSV.
 
 ## Checks
 
