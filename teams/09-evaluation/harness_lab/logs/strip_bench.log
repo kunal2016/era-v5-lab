@@ -16,7 +16,7 @@ Command:
   python teams/09-evaluation/harness_lab/tests/bench_strip.py --work /tmp/d1 --scale 1    (and --scale 2)
   ... --strip <the strip before streaming, commit 861e2b7e>, and --group-mb 256 / 64, for the comparisons below
 
-Checks in the same state: harness_lab/tests on Linux (test_strip_ckpt.py: 23, one of them on a commit saved by FSDP2
+Checks in the same state: harness_lab/tests on Linux (test_strip_ckpt.py: 24, one of them on a commit saved by FSDP2
 over 2 ranks). The real Team 5 model check is in check_strip_team5.log.
 
 == 1. The final strip (streaming, default --group-mb 256) against the export, and the scorer's side of --weights

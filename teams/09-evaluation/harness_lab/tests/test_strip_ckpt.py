@@ -345,6 +345,26 @@ def test_weights_score_the_same_as_the_export_and_check_the_probe(store, tmp_pat
     assert "probe loss bits equal the saved ones" in capsys.readouterr().out
 
 
+def score_doc(store, tmp_path, *extra) -> dict:
+    out = tmp_path / f"doc{len(list(tmp_path.glob('doc*.json')))}.json"
+    assert rl.main(["--run-dir", str(store), "--step", "10", "--scorer", "stub_scorer:make", "--out", str(out),
+                    *extra]) == 0
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def test_weights_and_the_export_write_the_same_v1_record(store, tmp_path):
+    """The same commit scored through the export and through --weights: the whole v1 document is the same, every
+    record field (model, model_revision, checkpoint, format, backend, dtype, value, seed, harness, hardware, run_date)
+    and the sources. So a score from a strip is the same evidence as a score from the export."""
+    via_export = score_doc(store, tmp_path)
+    sc.strip(store, 10, tmp_path / "s.safetensors")
+    via_strip = score_doc(store, tmp_path, "--weights", str(tmp_path / "s.safetensors"))
+    assert len(via_export["records"]) == len(via_strip["records"]) == 1
+    for k in sorted(set(via_export["records"][0]) | set(via_strip["records"][0])):
+        assert via_strip["records"][0].get(k) == via_export["records"][0].get(k), k
+    assert via_strip == via_export
+
+
 def test_weights_converted_to_bf16_are_refused(store, tmp_path):
     """A bf16 strip of an fp32 run scores differently (the stub: 29.4690 against 29.4698) but its records
     would carry the same model_revision, format and dtype: one v1 key for two scores. It is for Team 12 only."""

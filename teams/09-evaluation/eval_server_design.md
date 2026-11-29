@@ -165,7 +165,9 @@ all of it: norm weights and embeddings are used outside autocast. A bf16 strip i
   file, a file whose tensors differ from MANIFEST.json, a converted or unchecked strip given to the scorer, a file deleted
   during the strip (also inside dcp), a record that cannot be moved into place, a full disk, and two strips of one commit
   at once.
-- 23 tests in `tests/test_strip_ckpt.py`; the whole `harness_lab/tests` folder: 99 passed on Linux, 3 runs.
+- **The same v1 record:** one commit scored through the export and through `--weights` gives the same v1 document,
+  every record field and the sources (`test_weights_and_the_export_write_the_same_v1_record`).
+- 24 tests in `tests/test_strip_ckpt.py`; the whole `harness_lab/tests` folder: 100 passed on Linux, 3 runs.
 
 **Measured** (`logs/strip_bench.log`: a commit with dry run 2's parameter split, 176,398,881 parameters, 1,412 MB on
 disk, and twice that; Linux, 4 CPUs, torch 2.15.0 CPU, page cache warm; each path in a fresh process):

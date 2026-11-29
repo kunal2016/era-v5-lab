@@ -167,7 +167,7 @@ tensors. The design and the numbers per 1B parameters are in `../eval_server_des
 | `eval_watcher.py`: each new commit scored and loaded, restarts, retries, tiers, slot lock | Done; tests without GPU or ClickHouse. The store must be a local or mounted path, as for `run_lab_ckpt.py` |
 | Team 5 `checkpoint.pt` + `manifest.json` layout (section 6, last paragraph): dry run 1 | Done: `--team5-run <folder>` in `run_lab_ckpt.py` and `eval_watcher.py` (below). Tested on a stub model; the real run is the job request `../jobs/2026-11-15-eval-watcher-dry-run-1.md` |
 | `--run-name` for queue jobs (`<job_run_id>/<arm>`) | Done, not tested on a real queue job |
-| `strip_ckpt.py` and `run_lab_ckpt.py --weights` (one strip per commit) | Done, 23 tests (one on a 2-rank FSDP2 commit) and the real Team 5 model check, measured on a commit of dry run 2's split (`logs/strip_bench.log`). The watcher does not call it yet (after #896 and #902) |
+| `strip_ckpt.py` and `run_lab_ckpt.py --weights` (one strip per commit) | Done, 24 tests (one on a 2-rank FSDP2 commit, one that the export and `--weights` write the same v1 record) and the real Team 5 model check, measured on a commit of dry run 2's split (`logs/strip_bench.log`). The watcher does not call it yet (after #896 and #902) |
 
 ## Schema point to confirm
 
