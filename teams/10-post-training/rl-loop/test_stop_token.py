@@ -13,6 +13,7 @@ import train  # noqa: E402
 from test_objective_v1_trainer import _toy_cfg  # noqa: E402
 
 parametrize = pytest.mark.parametrize
+skipif = pytest.mark.skipif
 
 
 class Tok:
@@ -51,7 +52,7 @@ def test_stop_token_must_be_a_string(bad):
         train.stop_id(Tok(), {"stop_token": bad})
 
 
-@pytest.mark.skipif(not os.environ.get("G10_BENCH_TOKENIZER"), reason="needs the SmolLM2 tokenizer.json")
+@skipif(not os.environ.get("G10_BENCH_TOKENIZER"), reason="needs the SmolLM2 tokenizer.json")
 def test_smollm2_im_end_is_not_its_eos():
     from transformers import PreTrainedTokenizerFast  # noqa: PLC0415
 
