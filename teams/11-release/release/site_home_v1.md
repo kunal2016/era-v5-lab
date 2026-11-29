@@ -17,10 +17,7 @@ teams, and each team owns one part of the work. The work is in a public reposito
 
 ## The model
 
-The model is a mixture-of-experts language model. A token is a piece of text that the model reads or predicts, such
-as part of a word or a punctuation mark. The model has many small parts, called experts, and uses only a few of them
-for each token. KE2 is
-the lab team that tests its embedding method on the lab's tokenizer.
+Details of the model will be published with the release.
 
 The exact size of the model is still open. Architecture proposes it, and TSAI decides it.
 
@@ -64,7 +61,6 @@ This record is public, like the rest of the pull request. Put only public facts 
 | Release date | [text: waiting for TSAI] |
 | The lab, its teams and its public repository (first paragraph) | `model_card/model_card_v0.md` (Overview); `launch/launch_announcement_v0.md` |
 | A mixture-of-experts model; what a token is; experts, few used for each token | `model_card/model_card_v0.md` (Overview) |
-| The KE2 output head, and what KE2 is | `model_card/model_card_v0.md` (Overview). The launch announcement's review record asks Architecture to confirm that the main run's settings use the head before the text is published. |
 | The exact size is open; Architecture proposes it, TSAI decides it | `model_card/model_card_v0.md` (Overview) |
 | How the lab built it | `launch/launch_announcement_v0.md` (What the lab does) |
 | The pages of the site, what each shows, and when each is ready | `release/publish_plan.md` (The site) |
