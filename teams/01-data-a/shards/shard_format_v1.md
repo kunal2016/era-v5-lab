@@ -216,7 +216,8 @@ corpus-v1/
   a licence, live in `admission.jsonl`**: they can change (a licence revoked or re-pinned, a leak found); the manifest
   and the shard do not. The latest row for a shard wins. So when Team 10's table changes, shards already written keep
   their manifest and get an `admission.jsonl` row, and shards written afterwards come from a table with the new
-  revision. `verify_shards.py` checks a manifest's licence fields against the table it is given, so an older shard is
+  revision. A change in Team 10's table moves the job's table (`approved_inputs.json`, from which `prepare_run.py`
+  builds `pack_metadata.json`) in the same step as `pack_table.json`, so the two never disagree. `verify_shards.py` checks a manifest's licence fields against the table it is given, so an older shard is
   verified against the revision in its own `license_source`. (`admission.jsonl` is not built yet: see the last
   section.)
 - **A run pins its shard list:** the admitted shards at the start of a run, as `<payload_sha256>  <shard_id>` lines. Its
