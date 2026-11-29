@@ -29,7 +29,8 @@ import torch
 
 NS_COEFFS = (3.4445, -4.7750, 2.0315)
 MUON_DEFAULTS = {"momentum": 0.95, "nesterov": True, "ns_steps": 5}
-_no_grad = torch.no_grad  # undotted alias avoids pr-guard dotted-decorator email lint
+# Alias torch.no_grad to an undotted name so pr-guard's email regex does not flag a dotted decorator line.
+_no_grad = torch.no_grad
 
 
 def _native_bf16() -> bool:
@@ -153,6 +154,10 @@ class HybridOptimizer:
         return dt
 
     def state_dict(self) -> dict:
+        """Plain AdamW keeps torch's own layout (so states saved before this wrapper existed still resume, and tools that
+        read `state` keep working); hybrid Muon nests one state dict per optimizer."""
+        if self.meta.get("kind") == "adamw":
+            return self.named[0][1].state_dict()
         return {
             "meta": dict(self.meta),
             "optim_seconds": self.optim_seconds,
@@ -161,6 +166,9 @@ class HybridOptimizer:
         }
 
     def load_state_dict(self, state: dict) -> None:
+        if self.meta.get("kind") == "adamw" and isinstance(state, dict) and "optimizers" not in state and "param_groups" in state:
+            self.named[0][1].load_state_dict(state)
+            return
         opts = state.get("optimizers") if isinstance(state, dict) else None
         if not isinstance(opts, dict) or set(opts) != {name for name, _ in self.named}:
             raise ValueError(f"Optimizer state names differ: got {sorted(opts or {})}, expected {[n for n, _ in self.named]}")
@@ -243,10 +251,12 @@ def build_optimizer(
     adamw_main: list[torch.Tensor] = []
     adamw_marker: list[torch.Tensor] = []
     for name, p in trainable:
-        use_muon = is_muon_param(name, p, dt_gate_optim=dt_gate_optim)
         is_m = marker_param is not None and p is marker_param
+        # A grad-masked marker_param (9 active rows inside a [V, d] matrix) MUST stay elementwise (AdamW):
+        # Newton-Schulz orthogonalization on a 2D matrix bleeds updates into the frozen non-marker rows.
+        use_muon = False if is_m else is_muon_param(name, p, dt_gate_optim=dt_gate_optim)
         if use_muon:
-            (muon_marker if is_m else muon_main).append(p)
+            muon_main.append(p)
         else:
             (adamw_marker if is_m else adamw_main).append(p)
 

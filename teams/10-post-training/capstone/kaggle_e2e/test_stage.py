@@ -46,10 +46,7 @@ def test_install_template_without_config(tmp_path):
 
 
 @parametrize("optim", ["adamw", "hybrid_muon"])
-def test_grpo_config_is_accepted_by_the_rl_loop(tmp_path, optim):
-    sys.path.insert(0, str(stage.TEAM / "rl-loop"))
-    import train  # noqa: PLC0415
-
+def test_grpo_config_uses_the_rl_loop_keys(tmp_path, optim):
     cfg = stage.grpo_config(tmp_path, tmp_path / "m", tmp_path / "out", optim, 50, 3600)
     t = cfg["train"]
     assert cfg["task"]["chat_template_kwargs"] == {"effort": stage.EFFORT} and t["algo"] == "objective_v1"
@@ -58,8 +55,8 @@ def test_grpo_config_is_accepted_by_the_rl_loop(tmp_path, optim):
     assert cfg["model"]["dense"] is True and t["screen"]["n"] == 128 and t["sampler_max_rows"] == 64
     assert "state_dir" not in t  # each kept state is 4.3 GB of Kaggle's 20 GB working disk
     assert "screen" not in stage.grpo_config(tmp_path, tmp_path, tmp_path, optim, 2, None, screen=False)["train"]
-    _, info = train.build_optimizer(t, [("w", __import__("torch").nn.Parameter(__import__("torch").zeros(4, 4)))])
-    assert info["kind"] == optim
+    assert t.get("optimizer", "adamw") == optim and "optim" not in t
+    assert ("muon_lr" in t) is (optim == "hybrid_muon")
 
 
 def test_grpo_config_math_task_builds(tmp_path):

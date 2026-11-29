@@ -1,4 +1,4 @@
-"""Tests for `train.py --pack` and `--optim hybrid_muon` on a tiny random Llama (CPU).
+"""Tests for `train.py --pack` and `--optimizer hybrid_muon` on a tiny random Llama (CPU).
 
 Fixture rows are code-generated test input, never training data.
 
@@ -145,18 +145,18 @@ def run(d, out, extra=(), steps=6, seed=5):
 
 
 def test_hybrid_muon_run_puts_matrices_on_muon_and_reports_share(tiny):
-    rep = run(tiny, "hyb", ["--optim", "hybrid_muon", "--muon-lr", "2e-3"])
+    rep = run(tiny, "hyb", ["--optimizer", "hybrid_muon", "--muon-lr", "2e-3"])
     opt = rep["optimizer"]
     assert opt["kind"] == "hybrid_muon" and opt["muon_params"] > 0 and opt["adamw_params"] > 0
     assert opt["adamw_params"] == 32 * (2 * 2 + 1)  # only the norm gains (2 per layer + final) stay on AdamW
     assert 0 < opt["optim_step_share"] < 1
-    assert rep["checks"]["writeback_step1"]["tensor"].endswith("input_layernorm.weight")
+    assert "writeback_step1" not in rep["checks"]  # an AdamW replay: checked under adamw only
     assert all(c["pass"] for c in rep["checks"].values())
 
 
 def test_hybrid_muon_differs_from_adamw_and_is_deterministic(tiny):
-    a = run(tiny, "h1", ["--optim", "hybrid_muon", "--muon-lr", "2e-3"])
-    b = run(tiny, "h2", ["--optim", "hybrid_muon", "--muon-lr", "2e-3"])
+    a = run(tiny, "h1", ["--optimizer", "hybrid_muon", "--muon-lr", "2e-3"])
+    b = run(tiny, "h2", ["--optimizer", "hybrid_muon", "--muon-lr", "2e-3"])
     w = run(tiny, "w1")
     assert a["saved_state_sha256"] == b["saved_state_sha256"]
     assert a["saved_state_sha256"] != w["saved_state_sha256"]
@@ -164,7 +164,7 @@ def test_hybrid_muon_differs_from_adamw_and_is_deterministic(tiny):
 
 
 def test_hybrid_muon_crash_and_resume_restores_momentum(tiny, monkeypatch):
-    extra = ["--optim", "hybrid_muon", "--muon-lr", "2e-3", "--save-every", "2"]
+    extra = ["--optimizer", "hybrid_muon", "--muon-lr", "2e-3", "--save-every", "2"]
     whole = run(tiny, "hwhole", extra, steps=7)
     real = train.accumulate
     calls = {"n": 0}
@@ -195,7 +195,7 @@ def test_pack_run_matches_unpacked_first_loss(tiny):
     assert all(c["pass"] for c in p["checks"].values())
 
 
-@parametrize("optim", [[], ["--optim", "hybrid_muon", "--muon-lr", "2e-3"]], ids=["adamw", "hybrid_muon"])
+@parametrize("optim", [[], ["--optimizer", "hybrid_muon", "--muon-lr", "2e-3"]], ids=["adamw", "hybrid_muon"])
 def test_pack_with_grad_checkpointing_matches_pack(tiny, optim):
     """The Kaggle T4 run needs --grad-checkpointing: same losses with the block-diagonal mask and position ids."""
     a = run(tiny, "pk_gc", ["--pack", "--grad-checkpointing", *optim], steps=3)
@@ -205,38 +205,16 @@ def test_pack_with_grad_checkpointing_matches_pack(tiny, optim):
     assert all(c["pass"] for c in a["checks"].values())
 
 
-@parametrize("optim", [[], ["--optim", "hybrid_muon", "--muon-lr", "2e-3"]], ids=["adamw", "hybrid_muon"])
-def test_pack_with_grad_checkpointing_matches_pack(tiny, optim):
-    """The Kaggle T4 run needs --grad-checkpointing: same losses with the block-diagonal mask and position ids."""
-    a = run(tiny, "pk_gc", ["--pack", "--grad-checkpointing", *optim], steps=3)
-    b = run(tiny, "pk_nogc", ["--pack", *optim], steps=3)
-    for x, y in zip(a["log"], b["log"]):
-        assert abs(x["loss"] - y["loss"]) < 1e-5
-    assert all(c["pass"] for c in a["checks"].values())
-
-
-@parametrize("extra,msg", [
-    (["--optim", "hybrid_muon"], "needs --muon-lr"),
-    (["--optim", "hybrid_muon", "--muon-lr", "0"], "needs --muon-lr"),
-    (["--muon-lr", "1e-3"], "only used with --optim hybrid_muon"),
-    (["--pack", "--micro-tokens", "32"], "--micro-tokens >= --max-tokens"),
-])
-def test_bad_optimizer_flags_stop_with_a_clear_error(tiny, extra, msg):
-    with pytest.raises(SystemExit, match=msg):
-        run(tiny, "bad", extra, steps=1)
-
-
-def test_hybrid_muon_refuses_non_full_methods(tiny):
-    args = train.parse_args(["--train", str(tiny / "train.tok.jsonl"), "--model", str(tiny / "base"), "--method", "lora",
-                             "--optim", "hybrid_muon", "--muon-lr", "1e-3", "--out", str(tiny / "x")])
-    with pytest.raises(SystemExit, match="--method full only"):
-        train.train(args)
+def test_pack_needs_micro_tokens_at_least_max_tokens(tiny):
+    with pytest.raises(SystemExit, match="--micro-tokens >= --max-tokens"):
+        run(tiny, "bad", ["--pack", "--micro-tokens", "32"], steps=1)
 
 
 def test_resume_key_unchanged_when_new_flags_are_off():
     base = ["--train", "t", "--model", "m", "--out", "o"]
     key = train.resume_key(train.parse_args(base))
-    for k in ("optim", "muon_lr", "pack"):
+    for k in ("optimizer", "muon_lr", "dt_gate_optim", "pack"):
         assert f'"{k}"' not in key
     assert '"pack"' in train.resume_key(train.parse_args(base + ["--pack"]))
-    assert '"optim"' in train.resume_key(train.parse_args(base + ["--optim", "hybrid_muon", "--muon-lr", "1e-3"]))
+    assert '"optimizer"' in train.resume_key(train.parse_args(base + ["--optimizer", "hybrid_muon"]))
+    assert '"muon_lr"' in train.resume_key(train.parse_args(base + ["--optimizer", "hybrid_muon", "--muon-lr", "1e-3"]))

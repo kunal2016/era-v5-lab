@@ -242,7 +242,7 @@ def stage_sft(args, steps: int | None = None, tag: str | None = None) -> dict:
     if steps is not None:
         cmd[cmd.index("--steps") + 1] = str(steps)
     if args.arm == "hybrid_muon":
-        cmd += ["--optim", "hybrid_muon", "--muon-lr", args.muon_lr]
+        cmd += ["--optimizer", "hybrid_muon", "--muon-lr", args.muon_lr]
     if args.pack:
         cmd += ["--pack"]
     secs = run(cmd, sd / "train.log", env=gpu_env(args.gpu))
@@ -272,7 +272,7 @@ def grpo_config(work: Path, sft_model: Path, out: Path, optim: str, steps: int, 
     if not screen:
         del train["screen"]
     if optim == "hybrid_muon":
-        train.update(optim="hybrid_muon", muon_lr=2.0e-5)
+        train.update(optimizer="hybrid_muon", muon_lr=2.0e-5)
     if max_seconds:  # stops, evaluates and saves where training got to (a deadline would only pause)
         train["max_train_seconds"] = float(max_seconds)
     return {"seed": 1234, "device": "cuda", "out_dir": str(out),
@@ -432,11 +432,11 @@ def probe_run(model, optim: str, plen: int, max_new: int = GRPO_MAX_NEW, rows: i
 
     dev = next(model.parameters()).device
     cuda = dev.type == "cuda"
-    sys.path.insert(0, str(TEAM / "rl-loop"))
-    train_mod = load_module("g10_rl_train", TEAM / "rl-loop" / "train.py")
-    opt, opt_info = train_mod.build_optimizer({"optim": optim, "lr": 1e-6,
-                                               **({"muon_lr": 2e-5} if optim == "hybrid_muon" else {})},
-                                              [(n, p) for n, p in model.named_parameters() if p.requires_grad])
+    ho = load_module("g10_hybrid_optim", TEAM / "capstone" / "hybrid_optim.py")
+    opt = ho.build_optimizer([(n, p) for n, p in model.named_parameters() if p.requires_grad], kind=optim, lr=1e-6,
+                             muon_lr=2e-5, betas=(0.9, 0.999) if optim == "adamw" else (0.9, 0.95),
+                             dt_gate_optim="adamw", skip_zero_grad_muon=True)  # as rl-loop/train.py builds it
+    opt_info = dict(opt.meta)
     vocab = model.config.vocab_size
     g = torch.Generator(device=dev).manual_seed(0)
     model.train()

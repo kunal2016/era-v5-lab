@@ -1,7 +1,9 @@
 # Small base-to-chat run: SmolLM2-360M, Dolly SFT then GRPO on GSM8K (Lab 5, 28-29 Nov 2026)
 
-**Status: draft.** SFT (run v5) and GRPO (run k5, commit `e7ee38e6`) are final. The GRPO half of run v5 is **invalid**
-(stop-token bug, below); its numbers are kept only as the record of the bug.
+**Status: final.** SFT (run v5) and GRPO (run k5, commit `e7ee38e6`) are final. The GRPO half of run v5 is **invalid**
+(stop-token bug, below); its numbers are kept only as the record of the bug. Both runs used this branch's own optimizer
+switch (`optim`); after the merge with `g10-week5-post-training` the same configs use the shared `capstone/hybrid_optim.py`
+via `optimizer` (same Muon / AdamW split; resume and pause tests pass with both optimizers).
 
 **Evidence level: surrogate, one seed.** SmolLM2-360M base (dense, tied head, its own tokenizer) continues E9
 (`e9_sft_before_rl.md`): E9 screened SFT models for RL signal but never ran RL. What transfers to the capstone is the
@@ -82,6 +84,18 @@ and a screen check that stops a run whose samples mostly hit the cap.
 Kept as private Kaggle kernel output of `g10-e2e-full` version 5 (not in the repository). sha256:
 SFT AdamW `5707a0413fb82dcccb8fe66d4b354ac66ae02a2b1543e21348b0db7a2852e8d1`, SFT Hybrid Muon
 `3913bbd2b053e9a77ba2ab33294c0ddba7eefc6a7c3c1ef2f39e71fd2ca9e2cd`.
+
+## Performance
+
+| what | measured |
+|---|---|
+| `rl-data/build_gsm.py`, 7,473 RLVR-GSM rows | 1.44 s wall, 3 runs (~5,200 rows/s incl. Parquet load) |
+| GRPO memory probe on T4, `sampler_max_rows` 64 | peak 12.0 of 14.6 GB (limit 90%); run v4 without chunking ran out of memory |
+| `hf_batch` chunking cost, 128 rows x 64 new tokens, tiny Llama on CPU, 3 runs | one call 1.49 s; chunks of 64 1.74 s (+17%); chunks of 32 2.23 s |
+| SFT on T4 (150 updates x 8,000 tokens) | AdamW 492 tok/s, Hybrid Muon 417 tok/s |
+| GRPO step on T4 (16 x 8 rollouts, 384 max new tokens) | AdamW 112 s, Hybrid Muon 113 s |
+
+Chunking is off unless `train.sampler_max_rows` is set, so existing configs keep their speed.
 
 ## Cost
 

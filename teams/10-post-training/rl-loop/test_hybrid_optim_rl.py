@@ -1,4 +1,4 @@
-"""train.optim: hybrid_muon in the RL loop, and task.chat_template_kwargs for math prompts.
+"""train.optimizer: hybrid_muon in the RL loop (resume, identity), and task.chat_template_kwargs for math prompts.
 
 Toy task, tiny random OLMoE, CPU, real train.train. Fixtures, not training data.
 """
@@ -17,7 +17,7 @@ import tasks  # noqa: E402
 import train  # noqa: E402
 
 parametrize = pytest.mark.parametrize
-TIMING = {"times_s", "step_s", "seconds", "rollout_tokens_per_s", "peak_torch_gb", "gpu_used_gb", "gpu_total_gb"}
+TIMING = {"times_s", "step_s", "optim_step_s", "seconds", "rollout_tokens_per_s", "peak_torch_gb", "gpu_used_gb", "gpu_total_gb"}
 
 
 def cfg_for(out: Path, steps: int = 6, **train_kw) -> dict:
@@ -28,7 +28,7 @@ def cfg_for(out: Path, steps: int = 6, **train_kw) -> dict:
     return cfg
 
 
-HYBRID = {"optim": "hybrid_muon", "muon_lr": 0.02}
+HYBRID = {"optimizer": "hybrid_muon", "muon_lr": 0.02}
 
 
 def rows(out: Path) -> list[dict]:
@@ -56,12 +56,12 @@ def test_hybrid_run_reports_split_and_share(tmp_path):
     s = train.train(cfg_for(tmp_path / "h", **HYBRID))
     o = s["optimizer"]
     assert o["kind"] == "hybrid_muon" and o["muon_params"] > 0 and o["adamw_params"] > 0
-    assert 0 < o["optim_share_of_train_phase"] < 1 and 0 < o["optim_share_of_step"] < 1
+    assert 0 < o["optim_step_share"] < 1 and o["optim_steps"] > 0
 
 
 def test_adamw_default_reports_its_share(tmp_path):
     s = train.train(cfg_for(tmp_path / "a"))
-    assert s["optimizer"]["kind"] == "adamw" and 0 < s["optimizer"]["optim_share_of_step"] < 1
+    assert s["optimizer"]["kind"] == "adamw" and 0 < s["optimizer"]["optim_step_share"] < 1
 
 
 def test_hybrid_differs_from_adamw(tmp_path):
@@ -115,22 +115,15 @@ def test_identity_unchanged_without_the_option():
     cfg = cfg_for(Path("/nonexistent"), steps=4)
     named = [("w", torch.zeros(2, 2))]
     before = train.state_identity(cfg, named)
-    cfg["train"]["optim"] = "adamw"
+    cfg["train"]["optimizer"] = "adamw"
     assert train.state_identity(cfg, named) == before
     cfg["train"].update(HYBRID)
     assert train.state_identity(cfg, named) != before
 
 
-@parametrize("extra, msg", [
-    ({"optim": "sgd"}, "must be one of"),
-    ({"optim": "hybrid_muon"}, "needs train.muon_lr"),
-    ({"optim": "hybrid_muon", "muon_lr": 0}, "needs train.muon_lr"),
-    ({"optim": "hybrid_muon", "muon_lr": -1}, "needs train.muon_lr"),
-    ({"muon_lr": 0.02}, "only used with"),
-])
-def test_bad_optimizer_config_is_refused(tmp_path, extra, msg):
-    with pytest.raises(ValueError, match=msg):
-        train.train(cfg_for(tmp_path / "bad", steps=2, **extra))
+def test_unknown_optimizer_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="Unknown optimizer kind"):
+        train.train(cfg_for(tmp_path / "bad", steps=2, optimizer="sgd"))
 
 
 @parametrize("dtype", ["float32", "bfloat16"])
@@ -151,11 +144,6 @@ def test_bad_save_dtype_refused_before_training(tmp_path, bad):
     with pytest.raises(ValueError, match="save_trainable_dtype"):
         train.train(cfg_for(tmp_path / "s", steps=2, save_trainable=str(tmp_path / "w.pt"), save_trainable_dtype=bad))
     assert not (tmp_path / "s" / "metrics.jsonl").exists()
-
-
-def test_hybrid_refused_with_deletion_tuning():
-    with pytest.raises(ValueError, match="Deletion Tuning"):
-        train.build_optimizer({"lr": 1e-3, **HYBRID}, [("w", torch.nn.Parameter(torch.zeros(2, 2)))], dt=True)
 
 
 class RecordingTokenizer:
