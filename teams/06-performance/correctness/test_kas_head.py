@@ -154,12 +154,23 @@ def test_chunked_ce_train_mode_recompute_reuses_each_chunks_mask():
         torch.testing.assert_close(ckpt[n], p.grad, msg=n)
 
 
+def test_config_rejects_kas_head_with_reversible_stack():
+    """TSAI review of #967: kas_v2 + reversible is not supported yet (issue #856 is open for a full run)."""
+    with pytest.raises(AssertionError, match="not supported yet"):
+        ModelConfig(**{**SMALL, "reversible": True})
+
+
 def test_reversible_stack_with_kas_head_trains():
-    """Team 6 runs a reversible stack; the KAS head sits after it (after ln_f), so it is never recomputed by the
-    reversible backward. Every parameter, head included, gets a finite non-zero gradient with reversible on."""
+    """Test only, not support: the config rejects kas_v2 + reversible (see the test above), so this builds a valid
+    config and then switches reversible on. The KAS head sits after the reversible stack (after ln_f), so it is never
+    recomputed by the reversible backward; every parameter, head included, gets a finite non-zero gradient."""
     idx = torch.randint(0, VOCAB, (2, 16))
     for impl in ("two_pass", "one_pass"):
-        model = small_gpt(reversible=True, rev_impl=impl).train()
+        cfg = ModelConfig(**{**SMALL, "rev_impl": impl})
+        cfg.reversible = True                       # bypasses the __post_init__ guard on purpose
+        torch.manual_seed(0)
+        model = GPT(cfg, head_bytes=random_table()).train()
+        assert model.cfg.reversible
         _, loss = model(idx, idx)
         loss.backward()
         for n, p in model.named_parameters():
