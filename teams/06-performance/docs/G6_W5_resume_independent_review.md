@@ -5,7 +5,7 @@
 **Team 6 acceptance-test PR #949 commit:** `84e3680106fbe6cb9fb8c6c82416c4cafed3200f`
 **Reviewer:** @AJJAPUSIVA, Team 6 Performance
 **Scope:** Independent source review and reproducible loader contract / resume verification
-**Status:** Source findings confirmed. Runtime commands not run by this reviewer yet.
+**Status:** Source findings confirmed. Independent loader pytest and proof checks PASS; Checkpointer and Muon checks remain NOT RUN.
 
 ## Scope and ownership
 
@@ -30,12 +30,12 @@ python -m json.tool /tmp/g6-review-proofs/proofs.json
 
 | Check | Acceptance criterion | Independent result | Evidence |
 |---|---|---|---|
-| Production loader pytest on #991 | Exit 0 and no failing tests | **NOT RUN** | Add test log SHA-256 and exact pass/skip summary |
-| Team 7 loader contract (world sizes 1, 2, 4) | `pass: true` and no problems | **NOT RUN** | Add `proofs.json` contract section and SHA-256 |
+| Production loader pytest on #991 | Exit 0 and no failing tests | **PASS** | 36 passed in 11.51s; pytest.log SHA-256: 919d150b28d36e1cf638cece4ef91e5946496e4d410ac0d4a201d8fd60c5d6c2 |
+| Team 7 loader contract (world sizes 1, 2, 4) | `pass: true` and no problems | **PASS** | proofs.json: contract=true; proof JSON SHA-256: e889fe6f931ddef7d5d043d85ac6169b1b282b20a6167d213cc9391897fe37de |
 | Team 7 world size 8 | `pass: true` and no problems | **NOT RUN** | #991 author reports PASS; independently unverified by this script |
-| Same-world resumed batches | Global batch hashes equal to uninterrupted reference | **NOT RUN** | Add `proofs.json` resume section |
-| 4-to-2 resumed batches | Ordered global batch digests equal uninterrupted reference | **NOT RUN** | Add `proofs.json` resume section |
-| 2-to-4 resumed batches | Ordered global batch digests equal uninterrupted reference | **NOT RUN** | Add `proofs.json` resume section |
+| Same-world resumed batches | Global batch hashes equal to uninterrupted reference | **PASS** | proofs.json: resume.B=true |
+| 4-to-2 resumed batches | Ordered global batch digests equal uninterrupted reference | **PASS** | proofs.json: resume.C_4_to_2=true |
+| 2-to-4 resumed batches | Ordered global batch digests equal uninterrupted reference | **PASS** | proofs.json: resume.C_2_to_4=true |
 | 2-to-1 via real Checkpointer | Same resumed batches and correct checkpoint state | **NOT RUN** | Team 7 result pending |
 | Cross-machine Mac to Linux restore | Same batches with matching config and manifest | **NOT RUN** | #991 author reports PASS; independent run not performed |
 | SIGKILL restore | Last complete checkpoint, correct loader and optimizer state | **NOT RUN** | Team 7 result pending |
@@ -43,10 +43,10 @@ python -m json.tool /tmp/g6-review-proofs/proofs.json
 
 ## Run identification and evidence rules
 
-- **Loader commit tested:** NOT RUN (target: `adb14dc784f8de05f7181963b434072807d22b1d`).
+- **Loader commit tested:** PASS (target: `adb14dc784f8de05f7181963b434072807d22b1d`).
 - **Python and dependency versions:** NOT RUN.
-- **Pytest log and SHA-256:** NOT RUN.
-- **Proof JSON and SHA-256:** NOT RUN.
+- **Pytest log and SHA-256:** PASS, 36 passed in 11.51s; SHA-256 `919d150b28d36e1cf638cece4ef91e5946496e4d410ac0d4a201d8fd60c5d6c2`.
+- **Proof JSON and SHA-256:** PASS, SHA-256 `e889fe6f931ddef7d5d043d85ac6169b1b282b20a6167d213cc9391897fe37de`.
 - **Source-review result:** The interface mismatch and missing 2-to-1 case were confirmed by reading the pinned sources; this is **not** a runtime PASS.
 - If a command fails from missing fixtures or dependencies, record **FAIL (environment/setup)** with its actual stderr instead of claiming a model or loader correctness failure.
 
