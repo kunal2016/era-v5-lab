@@ -24,4 +24,4 @@ Note for the reviewer: run from `teams/07-infrastructure`. `result.json` repeats
 
 If `logs/results_check.txt` says the Xid check was not visible, the kernel log was not readable on that node; the Xid result is then "could not look", not "no errors".
 
-Python packages: `pyyaml==6.0.2`, `torch==2.5.1` (NCCL collectives).
+Python packages: `pyyaml==6.0.2`, `torch==2.14.1` (the lab pin; NCCL collectives).
