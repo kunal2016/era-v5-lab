@@ -13,6 +13,10 @@ no Indic task significant at p < 0.01, Q8_0 within ±0.8 points of bf16 on all 1
 **sarvam-1 at Q6_K and Q5_K_M (section 10):** Q6_K passes the proposal (MMLU −0.01, no task at p < 0.01). Q5_K_M
 fails on MMLU by the p < 0.01 rule (−0.70, p 0.002), a quarter of Q4_K_M's loss, and passes every Indic task.
 
+**Granite Q5_K_M, scored with check 4 of the guard in warn mode (section 11, #857):** it passes (MMLU −0.24, p 0.41;
+ARC-C +0.60, p 0.43). These numbers are labelled "check 4 warn mode" and kept out of the ship table. Granite's Q6_K
+stays not scored: it also misses check 3, and #857's check-3 limit has no TSAI answer yet.
+
 Scope and sample sizes: [`../../docs/wide_benchmark_scope.md`](../../docs/wide_benchmark_scope.md). Approved job
 requests: [`../../jobs/2026-11-22-wide-bench-sarvam1.md`](../../jobs/2026-11-22-wide-bench-sarvam1.md),
 [`../../jobs/2026-11-22-wide-bench-granite30-3b.md`](../../jobs/2026-11-22-wide-bench-granite30-3b.md). The runs were
@@ -156,6 +160,7 @@ truncated. English tasks only: Granite 3.0 is not trained on Indic languages. Fu
   - **Q5_K_M passes check 3 just under the limit (0.0498)** and fails check 4: right answer −1.84, a wrong one −1.84 at two
     decimals, and the wrong one is higher.
   - The guard was not loosened (as in section 4). Logs: `raw/granite-3.0-3b-a800m/logs/`.
+  - Q5_K_M was scored on 29 Nov with check 4 in warn mode (#857): section 11. Q6_K still is not.
 
 ## 7. gemma-2-2b (base)
 
@@ -245,6 +250,7 @@ Assigned by the Team 12 lead on 26 Nov. Same model and revision, runner (`66f9de
 | sarvam-1 | Q5_K_M | −0.70, p 0.002 | −1.89 to +0.89, all p ≥ 0.057 | fail (MMLU) |
 | sarvam-1 | Q4_K_M | −2.94, p < 0.001 | −4.00 to −7.56, all p ≤ 0.002 | fail |
 | Granite 3.0 3B-A800M (MoE, English) | Q8_0 | −0.04, p 0.84 | not run | pass |
+| Granite 3.0 3B-A800M | Q5_K_M (check 4 warn mode, section 11) | −0.24, p 0.41 | not run | pass, outside the ship table |
 | Granite 3.0 3B-A800M | Q4_K_M | −2.31, p < 0.001 | not run | fail |
 | gemma-2-2b (dense, multilingual) | Q8_0 | +0.01, p 1.00 | −0.78 to +0.33, all p ≥ 0.28 | pass |
 | gemma-2-2b | Q6_K | −0.11, p 0.47 | −0.56 to +0.44, all p ≥ 0.44 | pass |
@@ -263,10 +269,18 @@ drop significantly.
 | `raw/<model>/<format>/summary*.json` | run metadata and one record per task (sarvam-1 Q4_K_M: one file per run) |
 | `raw/sarvam-1/logs/` | guard-test and quantize logs of the sarvam-1 Q6_K / Q5_K_M run (section 10) |
 | [`paired_sarvam-1.md`](paired_sarvam-1.md), [`paired_granite-3.0-3b-a800m.md`](paired_granite-3.0-3b-a800m.md), [`paired_gemma-2-2b.md`](paired_gemma-2-2b.md) | the paired tables, written by `../paired.py` |
+| `raw/<model>/check4warn_*` | a check 4 warn-mode rerun (#857): `environment.json`, `scores_long.csv` (with the `guard` label and `ship_table` flag) and `reproduction.json` (the rerun's files against the committed ones, by `../reproduce.py`) |
 
 Rebuild a paired table, from this folder: `python ../paired.py raw/sarvam-1 --base bf16 --out paired_sarvam-1.md`
 (Granite: `raw/granite-3.0-3b-a800m`; gemma-2-2b: `raw/gemma-2-2b`). Rerun a format: `../eval_wide.ipynb` on Kaggle, `CAP = 2500`, the model and revision above, and `TASKS` for
 a subset.
+
+Rebuild a `check4warn_reproduction.json` (section 11 here, section 7 of the Llama file) from the rerun's Kaggle
+output, from this folder: `python ../reproduce.py --this <output>/eval_mini_out/runs_<formats>_full --committed
+raw/<model> --formats <formats> --what "<the file's own what string>" --out raw/<model>/check4warn_reproduction.json`.
+It records the sha256 of both files for each format and task; where they agree, the committed file is the rerun's file
+byte for byte. `paired.py --out` does not write the warn-mode footnote of `paired_granite-3.0-3b-a800m.md` and
+`paired_llama-3.2-1b-instruct.md`; add it back after a rebuild.
 
 ## 10. sarvam-1: Q6_K and Q5_K_M (26 Nov)
 
@@ -322,3 +336,56 @@ Against bf16 on the same items (statistics as in section 2; full table in [`pair
 - On MMLU the loss grows Q8_0 −0.24, Q6_K −0.01, Q5_K_M −0.70, Q4_K_M −2.94; on the five Belebele languages the
   worst drop is Q8_0 −1.22, Q6_K −1.78, Q5_K_M −1.89, Q4_K_M −7.56. Q6_K is 78% of Q8_0's size (2.11 against 2.69 GB).
 - One model and one seed, as in section 3.
+
+## 11. Granite 3.0 3B-A800M: Q5_K_M with check 4 of the guard in warn mode (29 Nov, #857)
+
+TSAI approved #857 (a check-4 miss can be a warning for quantized files; checks 1 and 2 stay strict; every result
+scored under it says so and stays out of the ship table). The Team 12 lead asked for the same setting on every format
+of a model, and for Llama first (`RESULTS_llama-3.2-1b-instruct.md`, section 7). Same model, revision, runner
+(`66f9de0b6b168f49`), full MMLU and ARC-C (no cap, nothing truncated), `n_ctx` 4,096, seed 42 and output layer as
+section 6. The notebook is `../eval_wide.ipynb` (version b8a11b4740b1) with `GUARD = {"EVAL_GUARD_CHECK4": "warn"}`
+([`raw/granite-3.0-3b-a800m/eval_wide_granite30_3b_check4warn.ipynb`](raw/granite-3.0-3b-a800m/eval_wide_granite30_3b_check4warn.ipynb)),
+run on a member's own Kaggle quota on **2 × Tesla T4**. bf16, Q8_0, Q4_K_M and Q5_K_M were all scored under that
+setting. Q6_K was not run: it also misses check 3 (0.0784 against the 0.05 limit, section 6), and warn mode covers
+check 4 only. #857 also added a check-3 limit option (`EVAL_GUARD_CACHE_TOL=0.10`); whether it is approved for Granite
+Q6_K and sarvam-1 Q3_K_M (0.0862) was asked on #857 on 28 Nov and has no answer yet, so both stay not scored.
+
+| Task | Items | Shots | bf16 | Q5_K_M (check 4 warn mode) |
+|---|---:|---:|---:|---:|
+| MMLU | 14,042 | 0 | 47.46 | 47.22 |
+| ARC-C | 1,172 | 0 | 46.50 | 47.10 |
+
+| | Q5_K_M |
+|---|---:|
+| GGUF size | 2.43 GB (36% of bf16, 67% of Q8_0) |
+| Guard test (`test_llamacpp_lm.py`) | checks 1 to 3 PASS (prefix-cache diff 0.0498); check 4 **warning**: right answer −1.84, a wrong one −1.84 at two decimals (the wrong one higher), as on 26 Nov |
+| Scoring time, 2 tasks | 26 min |
+
+Q5_K_M (check 4 warn mode) against bf16 on the same items (statistics as in section 2; full table in
+[`paired_granite-3.0-3b-a800m.md`](paired_granite-3.0-3b-a800m.md)):
+
+| Task | Q5_K_M (check 4 warn mode) | p | b / c |
+|---|---|---:|---:|
+| MMLU | −0.24 (−0.77 to +0.30) | 0.406 | 758 / 725 |
+| ARC-C | +0.60 (−0.69 to +1.88) | 0.435 | 26 / 33 |
+
+- **Q5_K_M passes on Granite under `docs/bitwidth_proposal.md`:** no task near the p < 0.01 rule, and the MMLU interval
+  (−0.77 to +0.30) is far from the −3 limit. 10.6% of MMLU items change answer (Q8_0 4.6%, Q4_K_M 18.3%), evenly
+  in both directions.
+  It loses 1% of bf16's MMLU margin above chance (Q4_K_M: 10%). Q5_K_M now passes on two models (gemma-2-2b and,
+  in warn mode, Granite) and fails MMLU on two (sarvam-1; Llama-3.2-1B-Instruct in warn mode).
+- **The setting changes nothing for formats that pass check 4.** bf16, Q8_0 and Q4_K_M, scored again under it, give
+  the same answer on every item as section 6's files: 14,042 and 1,172 of 14,042 and 1,172 for each format, and each
+  rerun file has the same sha256 as the committed one
+  ([`raw/granite-3.0-3b-a800m/check4warn_reproduction.json`](raw/granite-3.0-3b-a800m/check4warn_reproduction.json),
+  rebuilt with `../reproduce.py`, section 9). Those three reruns are labelled "check 4 warn mode" in
+  `check4warn_scores_long.csv` and are not used in any table; section 6's default-scored files stay the record.
+- **The check-3 values are the same as before:** 0.0434 (bf16), 0.0097 (Q8_0), 0.0424 (Q4_K_M) and 0.0498 (Q5_K_M),
+  as section 6 reports for 23 Nov and the 26 Nov Q5_K_M log shows (`raw/granite-3.0-3b-a800m/logs/`
+  `test_llamacpp_lm_Q5_K_M.log`), so on the same hardware they do not look like run-to-run noise.
+- **Labels:** every Q5_K_M number above and in the paired table was scored with check 4 in warn mode and is kept out of
+  the ship table (`raw/granite-3.0-3b-a800m/Q5_K_M/guard.json`; `ship_table` False in `check4warn_scores_long.csv`).
+- One model, one seed and one runtime, as in section 3. English only.
+- Files: `raw/granite-3.0-3b-a800m/Q5_K_M/` (per-item rows, `summary.json` and `guard.json`, no item text); in
+  `raw/granite-3.0-3b-a800m/logs/`, the four guard logs of this run (`*_check4warn.log`) and its Q5_K_M quantize log;
+  `check4warn_environment.json`, `check4warn_scores_long.csv` and `check4warn_reproduction.json` beside them.
