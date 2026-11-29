@@ -1,6 +1,7 @@
 """Tests for the proposed RL code top-up. Inline fixtures are for testing only."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -340,6 +341,7 @@ def test_verify_then_build_give_the_same_bytes(tmp_path, monkeypatch, pinned_doc
     manifest = json.loads((tmp_path / "m.json").read_text())
     ids = tmp_path / "out" / f"{topup.NAME}.ids.txt"
     assert manifest["tasks"] == 2 and ids.read_text().count("\n") == 2 and manifest["status"].startswith("proposed")
+    assert manifest["ids_file_sha256"] == hashlib.sha256(ids.read_bytes()).hexdigest()
     assert "cc-codeforces-" not in (tmp_path / "m.json").read_text()  # the manifest holds no task id
     assert manifest["selected"]["contest_ids"] == {"min": 100, "max": 101, "tasks_without_one": 0}
     packed = topup.read_jsonl(tmp_path / "out" / f"{topup.NAME}.tasks.jsonl")
@@ -350,8 +352,12 @@ def test_verify_then_build_give_the_same_bytes(tmp_path, monkeypatch, pinned_doc
     rebuild = ["build", "--code-contests", "x", "--ids", str(ids), "--manifest", str(tmp_path / "m.json"),
                "--out-dir", str(tmp_path / "again")]
     assert topup.main(rebuild) == 0
+    lines = ids.read_text().splitlines()
+    ids.write_text("\n".join(reversed(lines)) + "\n")
+    with pytest.raises(ValueError, match="id file"):
+        topup.main(rebuild)
     ids.write_text("cc-codeforces-2\n")
-    with pytest.raises(ValueError, match="id list"):
+    with pytest.raises(ValueError, match="id list|id file"):
         topup.main(rebuild)
 
 

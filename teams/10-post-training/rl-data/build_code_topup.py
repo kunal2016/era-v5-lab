@@ -621,7 +621,8 @@ def cmd_verify(a) -> int:
         return 1
     outputs = write_outputs(tasks, a.out_dir)
     ids = [t["id"] for t in tasks]
-    (a.out_dir / f"{NAME}.ids.txt").write_text("\n".join(ids) + "\n", encoding="utf-8", newline="\n")
+    ids_path = a.out_dir / f"{NAME}.ids.txt"
+    ids_path.write_text("\n".join(ids) + "\n", encoding="utf-8", newline="\n")
     manifest = {
         "name": NAME, "status": STATUS, "dataset": build.SOURCES["code_contests"]["dataset"], "revision": REVISION,
         "split": "train", "licence_table_set": SET_ID, "screen": screen, "dedup": dedup,
@@ -633,7 +634,8 @@ def cmd_verify(a) -> int:
         "verify": {**counts, "target": a.target, "workers": a.workers, "image": stdio_check.IMAGE,
                    "max_tests": stdio_check.MAX_TESTS, "reference_time_margin": TIME_MARGIN,
                    "seconds": round(time.time() - t0, 1)},
-        "selected": summary(tasks), "tasks": len(tasks), "ids_sha256": overlap.ids_sha256(ids), "outputs": outputs,
+        "selected": summary(tasks), "tasks": len(tasks), "ids_sha256": overlap.ids_sha256(ids),
+        "ids_file_sha256": deepcoder.sha256_file(ids_path), "outputs": outputs,
     }
     a.manifest.parent.mkdir(parents=True, exist_ok=True)
     a.manifest.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
@@ -643,6 +645,8 @@ def cmd_verify(a) -> int:
 
 def cmd_build(a) -> int:
     manifest = json.loads(a.manifest.read_text(encoding="utf-8"))
+    if "ids_file_sha256" in manifest and deepcoder.sha256_file(a.ids) != manifest["ids_file_sha256"]:
+        raise ValueError("the id file does not match the manifest")
     ids = a.ids.read_text(encoding="utf-8").split()
     if overlap.ids_sha256(ids) != manifest["ids_sha256"]:
         raise ValueError("the id list does not match the manifest")
