@@ -159,7 +159,10 @@ def start_mode(remote_root: str, run_id: str, tries: int = 3, wait_s: float = 10
 
     This check fails closed. A missing local store root is not created, and S3 uses list operations because
     S3Store.exists() deliberately maps every ClientError to False. The latter is useful for optional probes but
-    unsafe here: AccessDenied must hold the job, never look like a fresh run.
+    unsafe here: AccessDenied must hold the job, never look like a fresh run. The restore path is not fail-closed
+    yet: Checkpointer.candidates() and commits() still use exists(), so on S3 a transient error can read as "no
+    checkpoints". That gap is left out of this check on purpose and is tracked in docs/runbook.md section 14
+    ("S3 restore reads"); it matters only if the main-run store is S3.
 
     `latest.json` can be only a fencing claim: the first attempt writes it before its first commit. What counts
     as something to resume is decided by ckpt/candidates.py, the same rule Checkpointer.candidates() restores with,

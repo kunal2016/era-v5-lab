@@ -447,6 +447,19 @@ def test_claimed_only_when_sacct_cannot_say_is_not_confirmed(tmp_path, stdout, r
     assert message in process.stderr and "not confirmed ended" in process.stderr
 
 
+def test_claimed_only_when_claim_owner_dies_without_output_still_holds_with_a_reason(tmp_path):
+    """claim-owner crashes before it prints (a Python error, a missing module): the hold must not say '()'."""
+    claim_only(tmp_path, job="7")
+    crash = tmp_path / "crash"
+    crash.mkdir()
+    (crash / "sitecustomize.py").write_text(
+        "import os, sys\nif 'claim-owner' in sys.argv:\n    sys.stderr.write('boom\\n')\n    os._exit(1)\n")
+    process, got = run_mainrun(tmp_path, env={"PYTHONPATH": str(crash)})
+    assert process.returncode == 78 and got["argv"] == []
+    assert "not confirmed ended (no answer from claim-owner)" in process.stderr
+    assert "()" not in process.stderr
+
+
 def test_claimed_only_hold_sends_the_job_held_event_with_the_sacct_state(tmp_path):
     claim_only(tmp_path, job="7")
     fake_sacct(tmp_path, "7|RUNNING\n")

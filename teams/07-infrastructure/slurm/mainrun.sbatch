@@ -190,7 +190,7 @@ case "$mode" in
     owner="$("$PY" "$QUEUE" claim-owner --remote-root "$V5_REMOTE_ROOT" --run-id "$RUN_ID" \
       --current-job "${SLURM_JOB_ID:-}")" \
       || hold "$V5_REMOTE_ROOT/$RUN_ID has a claim but no committed checkpoint, and the earlier job is not" \
-        "confirmed ended ($owner); confirm in sacct that it has ended, then resubmit with a new RUN_ID;" \
+        "confirmed ended (${owner:-no answer from claim-owner}); confirm in sacct that it has ended, then resubmit with a new RUN_ID;" \
         "nothing was committed"
     hold "$V5_REMOTE_ROOT/$RUN_ID has a claim but no committed checkpoint; $owner. The trainer cannot start over a" \
       "claim yet: resubmit with a new RUN_ID; nothing was committed" ;;
