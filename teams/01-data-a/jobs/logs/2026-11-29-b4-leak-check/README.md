@@ -33,7 +33,7 @@ python -I teams/01-data-a/shards/leak_check.py --train $R/shards --validation $R
 python -I teams/01-data-a/shards/leak_check.py --train <scratch>/planted-train --validation <scratch>/validation --tokenizer $T --out <scratch>/planted --workers 4
 ```
 
-Commit `4b5f5455`. AMD Ryzen 7 6800H (16 threads), Python 3.12.15, PyArrow 26.0.0, NumPy 2.5.2, tokenizers 0.23.3.
+Commit `7d154f5a` (run as `4b5f5455`, the same code before the branch was rebased onto main; `leak_stage_record.json` records that hash). AMD Ryzen 7 6800H (16 threads), Python 3.12.15, PyArrow 26.0.0, NumPy 2.5.2, tokenizers 0.23.3.
 
 ## Results
 
