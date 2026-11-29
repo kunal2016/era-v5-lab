@@ -22,6 +22,13 @@ python -m pytest teams/10-post-training/rl-data/test_rl_data.py -q -p no:cachepr
 
 See the [Week 3 Task 2 pilot](deepcoder.md) for the pinned PrimeIntellect build, Docker verifier checks, and decontamination evidence.
 
+## Code top-up (proposed, not for training)
+
+[`build_code_topup.py`](build_code_topup.py) prepares 1,000 verified tasks from the Codeforces rows of code_contests,
+which v1 leaves out (ids dropped after reading: [`code_topup_read_exclusions.txt`](code_topup_read_exclusions.txt)). They
+wait for the lead's decision and Team 9's check: see [the report](../results/rl_code_topup_cf_v1.md) and
+[the manifest](manifests/rl_code_topup_cf_v1.json).
+
 ## Files
 
 | File | What |
