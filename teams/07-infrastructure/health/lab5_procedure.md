@@ -44,6 +44,9 @@ Rules that hold in every row:
 - **A CPU (gloo) collective says nothing about the GPUs.** H2 and H3 pass only on `backend: nccl`.
 - The busbw floor is **0.9 × the baseline median** for the same op, message size and world size
   (`busbw_floor_ratio`). A 2-GPU or 1-GPU baseline is never used for 8 GPUs.
+- **Once the 8-GPU baseline exists (after H2), `busbw floor off` in a collective's detail counts as a fail**, in H3
+  and in every later full check at world size 8: it means the floor was not applied, so the speed was never checked.
+  Before H2 it is expected, and only H2 itself may show it.
 
 ---
 

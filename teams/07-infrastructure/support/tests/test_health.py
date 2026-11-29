@@ -47,6 +47,7 @@ def test_missing_tools_are_skipped_never_pass(tmp_path, monkeypatch):
 
 def test_prolog_warn_exits_zero(tmp_path, monkeypatch):
     monkeypatch.setenv("V5_EXPECT_GPUS", "8")      # GPU node with no nvidia-smi -> warn
+    monkeypatch.setenv("PATH", "/nonexistent")     # hide a real nvidia-smi (a laptop GPU would count 1 of 8: fail)
     monkeypatch.setattr(health_check, "STATE_DIR", str(tmp_path))
     assert health_check.main(["--mode", "prolog", "--report-only", "--kernel-log", os.devnull]) == 0
     assert health_check.main(["--mode", "periodic", "--report-only", "--kernel-log", os.devnull]) == 3
