@@ -60,13 +60,15 @@ Rules that hold in every row:
 
 ## 2. Failure test
 
-Each case injects one fault on purpose. F1 to F3 run with the test trainer
-(`support/simulation/trainer/train.py`) on 8 GPUs, launched with `torchrun --nproc_per_node=8 ... --device cuda`
-and `--interval-s 60`. They need no real fault, and nothing in them can damage the GPUs.
+Each case injects one fault on purpose. F1 to F3 run as **one job**, `jobs/failure_test/failure_test.py`
+(request [2026-11-29-failure-test.md](../jobs/2026-11-29-failure-test.md)). It trains the test trainer
+(`support/simulation/trainer/train.py`) on all 8 GPUs, first once with no fault (the reference losses), then once per
+case. The job plays Slurm's part: it runs the periodic check with `--report-only` and sends SIGUSR1 itself, so it
+never drains the node it runs on. No case needs a real fault, and nothing in them can damage the GPUs.
 
 | # | Fault | How to inject | Pass criteria | Evidence |
 |---|---|---|---|---|
-| F1 | a GPU check fails during training (drain path) | while training, `echo drill > $V5_HEALTH_STATE/force_fail`; the periodic check (H4 loop, **without** `--report-only`) runs | (a) the check reports `fail`, reason `drill_force_fail`, within **60 s** of the file (30 s interval + ≤ 30 s check); (b) the trainer gets SIGUSR1, saves and exits **75**; (c) that checkpoint is committed (`checkpoint.committed` event, MANIFEST written); (d) **0 steps lost**: committed step = last step reached; (e) the node is drained and the run is held: **no restart loop** while the file exists; (f) after `rm force_fail` and resuming the node, `restore.done` has step = the committed step, and the restore checks pass (state digest, probe loss bits, next-batch hash, frozen fingerprints) | `health.report` and `train.*` / `checkpoint.*` / `restore.*` events, exit code |
+| F1 | a GPU check fails during training (drain path) | while training, `echo drill > $V5_HEALTH_STATE/force_fail`; the periodic check runs every 30 s, and on `fail` the job sends SIGUSR1 to the trainer ranks (Slurm's part) | (a) the check reports `fail`, reason `drill_force_fail`, within **60 s** of the file (30 s interval + ≤ 30 s check); (b) the trainer saves and exits **75**; (c) that checkpoint is committed (`checkpoint.committed` event, MANIFEST written); (d) **0 steps lost**: committed step = last step reached; (e) the run is held: the check still says `fail` while the file exists, so nothing restarts it; (f) after `rm force_fail` (the repair), `restore.done` has step = the committed step, and the restore checks pass (state digest, probe loss bits, next-batch hash, frozen fingerprints) | `health.report` and `train.*` / `checkpoint.*` / `restore.*` events, exit code |
 | F2 | one GPU stops inside a collective (NCCL timeout) | `torchrun --nproc_per_node=8 support/kaggle/nccl_timeout_test.py --timeout-s 60 --out f2.json` (rank 1 sleeps instead of joining the all-reduce) | rank 0 raises an error within **timeout + 60 s**; **at least one flight-recorder file** exists, written to the run's trace folder (`TORCH_NCCL_DEBUG_INFO_TEMP_FILE`, runbook §11.1), **not** `/tmp`; `torchfrtrace <folder> -p rank_ --allow-incomplete-ranks` names rank 1 as the rank that did not join | `f2.json`, the trace files, the `torchfrtrace` output |
 | F3 | a rank freezes with no NCCL error (hang) | train with `--watchdog-s 120`; after the first checkpoint, `kill -STOP <pid of rank 3>` | every other rank stops within **120 + 60 s**; the watchdog dumps all Python stacks and exits **75** (cause `hang_watchdog`); the restart restores the last committed step; lost steps ≤ the steps since that checkpoint | watchdog log with the stack dump, `restore.done` |
 | F4 | a collective returns a wrong value | `V5_COLL_CORRUPT=all_to_all torchrun --nproc_per_node=8 health/allreduce_test.py --max-mb 64 --out f4.json` | `nccl_all_to_all` `fail` ("wrong values"), the other three `pass`; exit non-zero | `f4.json` |
@@ -108,10 +110,10 @@ About 2 GPU-hours on one 8-GPU node. H2 is sent first as its own job because H3 
 | health checks (`health_check.py`, three modes, dcgmi, four collectives, Xid, ECC, NVLink) | built; CPU tests pass |
 | busbw floor read from `thresholds.yaml` | built in this PR (nothing read the baseline before); test `test_busbw_below_floor_fails_and_no_baseline_says_so` |
 | H2 baseline on 8 GPUs | job spec written, **not run**. Earlier baselines ran on 1 GPU (no collectives) |
-| F1, F3 | passed in Docker Slurm with a spare (detect 26 s, MTTR 88 s, 0 steps lost; hang MTTR 88 s). **Not run on GPUs** |
+| F1, F3 | passed in Docker Slurm with a spare (detect 26 s, MTTR 88 s, 0 steps lost; hang MTTR 88 s). `failure_test.py` on CPU, 2 ranks: both PASS (F1 0 steps lost, F3 watchdog at 20 s; 600 of 600 steps bit-equal). **Not run on GPUs** |
 | F2 | script ready (`support/kaggle/nccl_timeout_test.py`), **not run on GPUs**; the trace folder is not set in `mainrun.sbatch` yet (runbook §14) |
 | F4, F5, F6 | pass on CPU in CI; not run on the GPU node |
-| a single job script for F1 to F3 on the 8-GPU node | **to write** (next) |
+| a single job script for F1 to F3 on the 8-GPU node | `jobs/failure_test/failure_test.py`, request `jobs/2026-11-29-failure-test.md` (pending approval) |
 
 ---
 
