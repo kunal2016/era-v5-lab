@@ -97,6 +97,16 @@ LOOSE_ANSWER = re.compile(r"\bany\b|possible answers?|other (correct |possible |
                           r"one of the (possible|correct|valid)|will be (considered )?(valid|correct)", re.IGNORECASE)
 # The source drops some exponents, so 10^9 + 7 reads "109 + 7": the statement then asks for another modulus.
 LOST_MODULUS = re.compile(r"\b10[789]\s*\+\s*[79]\b")
+# Dropped exponents in constraints and formulas: 10^5 -> "105", 2*10^5 -> "2*105", -10^9 -> "-109", 10^18 -> "1018",
+# 10^-6 -> "10-6", 2^31 - 1 -> "231 - 1". Require bound/operator/multiplier/sign context so plain prose counts stay.
+BROKEN_EXPONENT = re.compile(
+    r"(?:<=|>=|≤|≥|<|>|=|\bup\s+to\b|\bat\s+most\b|\bnot\s+exceed(?:ing)?\b|\bmod(?:ulo)?\b|[*×·⋅]|-)"
+    r"\s*10(?:[3-9]|1[0-8])\b"
+    r"|\b10(?:[3-9]|1[0-8])\s*(?:<=|>=|≤|≥|<|>)"
+    r"|\b10(?:−[1-9]|-[4-9])\b"
+    r"|\b23[01]\s*-\s*1\b",
+    re.IGNORECASE,
+)
 _HEADING = re.IGNORECASE | re.MULTILINE
 OUTPUT_HEADING = re.compile(r"^[ \t]*-*[ \t]*output(?: format| specification)?[ \t]*-*[ \t]*:?[ \t]*$", _HEADING)
 EXAMPLE_HEADING = re.compile(r"^[ \t]*-*[ \t]*(?:examples?|sample[ -]?(?:inputs?|tests?)|sample \d+)\b", _HEADING)
@@ -189,9 +199,23 @@ def output_and_notes(text: str) -> str:
     return " ".join([EXAMPLE_HEADING.split(rest, maxsplit=1)[0], *NOTE_HEADING.split(rest)[1:]])
 
 
-def screen_reason(task: dict, held, listed: frozenset = frozenset()) -> str | None:
+def _problem_keys(task: dict) -> set[str]:
+    """Task id and Codeforces contest/index keys (e.g. '1234A', '1234/A', '1234_A') for Condition-2 ID exclusion."""
+    keys = {str(task.get("id") or "")}
+    prov = task.get("provenance") or {}
+    cid, idx = prov.get("cf_contest_id"), str(prov.get("cf_index") or "").strip().upper()
+    if cid and idx:
+        keys.update({f"{cid}{idx}", f"{cid}/{idx}", f"{cid}_{idx}"})
+    keys.discard("")
+    return keys
+
+
+def screen_reason(task: dict, held, listed: frozenset = frozenset(),
+                  benchmark_ids: frozenset = frozenset()) -> str | None:
     """Why a converted task is left out (None = keep). The first matching rule names the row."""
     text, tests = body(task["statement"]), task["tests"]
+    if benchmark_ids and (_problem_keys(task) & benchmark_ids):
+        return "excluded_benchmark_id"
     if not statement_check.has_description(description(text)):
         return "statement_less"
     if IMAGE.search(before_examples(text)):
@@ -212,6 +236,8 @@ def screen_reason(task: dict, held, listed: frozenset = frozenset()) -> str | No
         return "any_letter_case"
     if LOST_MODULUS.search(text):
         return "damaged_formula"
+    if BROKEN_EXPONENT.search(text):
+        return "broken_exponent"
     if task.get("id") in listed:
         return "excluded_after_reading"
     if free_reward_ids.audit([task])[0]["reason"]:
@@ -225,11 +251,12 @@ def screen_reason(task: dict, held, listed: frozenset = frozenset()) -> str | No
     return None
 
 
-def screen_rows(tasks, held, listed: frozenset = frozenset()) -> tuple[list[dict], collections.Counter]:
+def screen_rows(tasks, held, listed: frozenset = frozenset(),
+                benchmark_ids: frozenset = frozenset()) -> tuple[list[dict], collections.Counter]:
     """(kept tasks, easiest Codeforces rating first and unrated last, removal counts)."""
     kept, reasons, seen_text, seen_tests = [], collections.Counter(), set(), set()
     for task in tasks:
-        why = screen_reason(task, held, listed)
+        why = screen_reason(task, held, listed, benchmark_ids)
         text_key = overlap.norm_key(body(task["statement"]))
         tests_key = hashlib.sha256(json.dumps(sorted((t["input"].split(), t["output"].split())
                                                      for t in task["tests"])).encode()).hexdigest()
@@ -237,7 +264,7 @@ def screen_rows(tasks, held, listed: frozenset = frozenset()) -> tuple[list[dict
             why = "duplicate_in_candidates"
         if why is not None:
             reasons[why] += 1
-            if why == "excluded_after_reading":  # a later copy has the same fault
+            if why in ("excluded_after_reading", "excluded_benchmark_id"):  # a later copy has the same fault
                 seen_text.add(text_key)
                 seen_tests.add(tests_key)
             continue
@@ -533,8 +560,11 @@ def rebuild(tasks, ids: list[str]) -> list[dict]:
 def cmd_screen(a) -> int:
     t0, counts = time.time(), collections.Counter()
     listed = frozenset(overlap.read_ids(READ_LIST))
-    kept, reasons = screen_rows(codeforces_tasks(a.code_contests, counts), heldout_rule(), listed)
+    bench = frozenset(overlap.read_ids(a.exclude_problem_ids)) if getattr(a, "exclude_problem_ids", None) else frozenset()
+    kept, reasons = screen_rows(codeforces_tasks(a.code_contests, counts), heldout_rule(), listed, bench)
     rec = {**counts, "read_list_ids": len(listed), "read_list_sha256": deepcoder.sha256_file(READ_LIST),
+           "benchmark_exclude_ids": len(bench),
+           "benchmark_exclude_sha256": deepcoder.sha256_file(a.exclude_problem_ids) if bench else None,
            "records": len(kept) + sum(reasons.values()), "candidates": len(kept), "removed": dict(reasons.most_common()),
            "candidates_sha256": write_jsonl(a.out, kept), "seconds": round(time.time() - t0, 1)}
     a.report.write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
@@ -634,6 +664,9 @@ def main(argv: list[str] | None = None) -> int:
         p.set_defaults(fn=fn)
         for arg in paths:
             p.add_argument(f"--{arg}", type=Path, required=True)
+        if name == "screen":
+            p.add_argument("--exclude-problem-ids", type=Path,
+                           help="Team 9 benchmark problem-ID exclusion list (e.g. 1234A or cc-codeforces-...)")
         if name == "dedup":
             p.add_argument("--skip-judge", default="", help="judges whose rows are not compared (comma list)")
         if name == "verify":

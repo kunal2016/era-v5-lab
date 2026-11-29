@@ -2,10 +2,18 @@
 
 29 November 2026. Team 10. Laptop CPU and Docker.
 
-**Status: proposed. Not for training yet.** RL data v1 leaves out the Codeforces rows of code_contests
-(`../rl-data/rebuild_v1/build_v1.py`: "hard limit: Team 9 pool confirmation open"). Using these tasks needs
-(1) the lead's decision to lift that exclusion for them and (2) Team 9's check of the new pool file. No v1 file, pin or job
-changes here.
+**Status: proposed (TSAI `#985` proposal-only approval, 29 Nov). Not for training yet.** RL data v1 leaves out the Codeforces rows of code_contests
+(`../rl-data/rebuild_v1/build_v1.py`: "hard limit: Team 9 pool confirmation open"). Using these tasks requires all four TSAI
+conditions (`#985`): (1) Team 9's fingerprint check on the stored pool file reports 0 flagged; (2) Team 9 lists every code
+benchmark in our eval plan built from Codeforces or `code_contests` and every problem in those sets is excluded by problem
+id (`--exclude-problem-ids`); (3) broken-exponent statements (`10^5` shown as `105`) are removed by a written filter rule
+(`BROKEN_EXPONENT` -> `broken_exponent`, added in `../rl-data/build_code_topup.py`, awaiting parquet rebuild to record the
+exact removed count); and (4) TSAI approves the storage job request (`../jobs/2026-11-29-rl-code-topup-cf-v1.md`). No v1
+file, pin or job changes here.
+
+**Note on current manifest (`5f0b9aa2...`):** The counts and SHA-256 hashes below were generated before `BROKEN_EXPONENT` and
+`--exclude-problem-ids` were added to `build_code_topup.py`; rebuild from the 39 parquets after Team 9 supplies the
+benchmark problem-ID exclusion list so the manifest records the final `broken_exponent` and `excluded_benchmark_id` counts.
 
 ## Why
 
@@ -144,9 +152,11 @@ id list for TSAI storage once the lead approves.
   wording is not found. Overlap with the SFT training pack was not measured.
 - The several-answers, tolerance, letter-case, picture, interactive and damaged-formula screens match wording, and most
   statements were not read in full. A task they miss could score right programs 0 or be unsolvable from its text.
-- The source drops exponents. About a quarter of the statements print a bound such as 10^5 as `105` (a regular-expression
-  count). Only the `109 + 7` form is screened and reading found three broken formulas; others may remain. The same form
-  is in 3 of the 5,092 non-Codeforces rows that v1 starts from (not changed here).
+- The source drops exponents (`10^5` printed as `105`). `build_code_topup.py` now includes `BROKEN_EXPONENT`
+  (`broken_exponent`, catching `<= 105`, `2*105`, `-109`, `1018`, `10-6`, `231 - 1`, etc.) in addition to `LOST_MODULUS`
+  (`109 + 7`), plus `--exclude-problem-ids` for Team 9's benchmark problem-ID exclusion list; the manifest above predates
+  those two filters and must be rebuilt on the 39 parquets before submitting `jobs/2026-11-29-rl-code-topup-cf-v1.md`.
+  3 of the 5,092 non-Codeforces rows that v1 starts from show `109 + 7` (not changed here).
 - 82 tasks answer only yes or no. 56 have a picture placeholder after the examples.
 - The free-reward screens do not prove that every task needs the problem to be solved.
 - Pass rates on a starting model, training reward and run time on a slower machine are not measured.

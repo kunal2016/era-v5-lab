@@ -77,11 +77,26 @@ def test_plain_task_passes_the_screen():
     (PROBLEM.replace("Input", "There are never any ties.\n\nInput", 1), None),
     (PROBLEM.replace("One integer.", "One integer, the sum modulo 109 + 7."), "damaged_formula"),
     (PROBLEM.replace("One integer.", "One integer, the sum modulo 10^9 + 7."), None),
+    (PROBLEM + "\nConstraints: 1 <= n <= 105.", "broken_exponent"),
+    (PROBLEM + "\nConstraints: 1 ≤ n ≤ 2·105 and -109 <= a_i <= 109.", "broken_exponent"),
+    (PROBLEM + "\nConstraints: n up to 1018, error <= 10-6.", "broken_exponent"),
+    (PROBLEM + "\nConstraints: 1 <= n <= 10^5 and -10^9 <= a_i <= 10^9 and n <= 1000.", None),
+    (PROBLEM + "\nThere are 105 items in the shop.", None),
     (PROBLEM + "\nThe string consists of lowercase letters.", None),
     (PROBLEM + "\nThe absolute or relative error must not exceed 10^{-6}.", "needs_numeric_tolerance"),
 ])
 def test_statement_rules(problem, expected):
     assert reason(problem) == expected
+
+
+def test_benchmark_problem_id_exclusion_drops_by_contest_index_and_id():
+    t_cf = task(words("p", 50), i=1)
+    t_cf["provenance"] = {"cf_contest_id": 1995, "cf_index": "B1"}
+    t_keep = task(words("q", 50), i=2)
+    t_keep["provenance"] = {"cf_contest_id": 100, "cf_index": "A"}
+    kept, removed = topup.screen_rows([t_cf, t_keep], lambda s: False, benchmark_ids=frozenset({"1995B1"}))
+    assert kept == [t_keep]
+    assert removed == {"excluded_benchmark_id": 1}
 
 
 def test_screens_on_the_tests():
