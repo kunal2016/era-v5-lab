@@ -16,14 +16,15 @@ Shape:
 - hidden 1024, 8 layers (DDDGDDDG), 4 mHC streams, MTP on;
 - B = 2, T = 2048, so 4,096 positions = 4,096 scored tokens per step;
 - the same synthetic batch every step;
-- median of 30 steps after 5 warmup steps.
+- median of 30 steps after 5 warmup steps;
+- run at commit `695389ea`, clean tree (`git_sha`, `git_dirty: false` in each JSON).
 
 | Head | Seed | Step ms | Scored tokens/s | Positions/s | Bytes/s | Peak GiB | Loss first → last |
 |---|---|---|---|---|---|---|---|
-| kas_v2 | 1234 | 616.9 | 6,640 | 6,640 | 51,880 | 6.75 | 19.42 → 2.93 |
-| kas_v2 | 4321 | 619.3 | 6,614 | 6,614 | 52,379 | 6.75 | 19.48 → 3.24 |
-| dense (V4 lm_head) | 1234 | 339.9 | 12,050 | 12,050 | 94,153 | 8.25 | 15.59 → 0.73 |
-| dense (V4 lm_head) | 4321 | 341.4 | 11,997 | 11,997 | 95,003 | 8.25 | 15.58 → 0.80 |
+| kas_v2 | 1234 | 628.8 | 6,514 | 6,514 | 50,895 | 6.75 | 19.42 → 2.93 |
+| kas_v2 | 4321 | 628.0 | 6,522 | 6,522 | 51,650 | 6.75 | 19.48 → 3.24 |
+| dense (V4 lm_head) | 1234 | 346.8 | 11,811 | 11,811 | 92,281 | 8.25 | 15.59 → 0.73 |
+| dense (V4 lm_head) | 4321 | 346.9 | 11,809 | 11,809 | 93,515 | 8.25 | 15.58 → 0.80 |
 
 - **Speed:** the KAS head makes the V4 step 1.8× slower than V4's dense head at this shape. That is the same ratio as on the teams/06 GPT (#967), so the target for 1(c) is the same.
 - **Loss:** it falls because the batch repeats, so it shows memorisation, not quality. KAS starts above ln V (19.4 vs 11.8) because the p1536 prior does not match uniform ids.

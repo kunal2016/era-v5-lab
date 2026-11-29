@@ -10,12 +10,12 @@
     "scored_tokens": 4096,
     "scored_bytes": 32437.0
   },
-  "step_ms_median": 341.43,
-  "step_ms_min": 339.15,
+  "step_ms_median": 346.86,
+  "step_ms_min": 345.36,
   "timed_steps": 30,
-  "positions_per_s": 11996.5,
-  "scored_tokens_per_s": 11996.5,
-  "bytes_per_s": 95002.8,
+  "positions_per_s": 11808.7,
+  "scored_tokens_per_s": 11808.7,
+  "bytes_per_s": 93515.1,
   "peak_mem_GiB": 8.254,
   "params_total": 339056100,
   "params_head": 134217728,
@@ -163,7 +163,7 @@
     "triton": "3.8.0",
     "flash-linear-attention": "0.4.2"
   },
-  "git_sha": "116717691dbfac62cf156618f2975c9170bd5bd8",
-  "git_dirty": true,
-  "command": "/home/sunil-jakkaraju/sjk/erav5/.venv-cuda/bin/python jobs/run_v4_baseline_1b.py --seed 4321 --head dense --out results/v4_1b/bringup_dense_s4321.json"
+  "git_sha": "695389ea2a1fe238c9431f2c881f579b0c74532f",
+  "git_dirty": false,
+  "command": "/home/sunil-jakkaraju/sjk/erav5/.venv-cuda/bin/python jobs/run_v4_baseline_1b.py --seed 4321 --head dense --out /tmp/claude-1000/-home-sunil-jakkaraju-sjk-erav5/8927bfcd-2e88-49bb-a512-54222e0a2960/scratchpad/v4rerun2/bringup_dense_s4321.json"
 }
