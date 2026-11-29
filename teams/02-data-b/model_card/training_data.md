@@ -1,6 +1,6 @@
 # Model card text: Training data, Data B part
 
-Date: 16 Nov 2026; the code-adjacent problems added on 24 Nov 2026; two pieces moved to Data cleaning on 30 Nov 2026
+Date: 16 Nov 2026; the code-adjacent problems added on 24 Nov 2026; two pieces moved to Data cleaning on 29 Nov 2026
 
 Section "Training data" of `teams/11-release/model_card/model_card_outline.md`: the public data sources, and the
 problems we found in them. Owner teams: Data A, Data B (Data A leads). This file is the Data B part: the

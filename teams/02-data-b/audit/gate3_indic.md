@@ -3,7 +3,7 @@
 Week 3, task 6 of the Data B work order, finished as week 4, task 4. Updated Tue 24 Nov 2026 with Bengali (#766).
 Updated Sat 28 Nov 2026 with the Tamil second reader (#788), Telugu D5 and D6 (#806, #824), the Telugu rotation file
 (#672), Marathi `fw2` (#818), the `te-fw2` rotation (#846) and the Sanskrit marker words (#842, section 4).
-Updated Mon 30 Nov 2026 with Marathi `sangraha-v` (#868). `ind-te-sangraha-s` (#809) has no reader file: its reader
+Updated Sun 29 Nov 2026 with Marathi `sangraha-v` (#868). `ind-te-sangraha-s` (#809) has no reader file: its reader
 has not reported since 25 Nov, so it is not covered (section 3).
 
 Gate 3 asks: "Indic shards keep ZWJ and ZWNJ, pass the reader audit and stay inside approved drop rates."
@@ -162,7 +162,7 @@ rows to check by hand: 4
 wall 14.7 s
 ```
 
-Rerun on Mon 30 Nov 2026 with `day_D4_mr.md` as merged by #868 (its `sangraha-v` section added one row, `G1 source`), on
+Rerun on Sun 29 Nov 2026 with `day_D4_mr.md` as merged by #868 (its `sangraha-v` section added one row, `G1 source`), on
 main `4464cddb`, all 22 raw parts matching `audit/raw_parts_SHA256SUMS`; the command is unchanged.
 
 All 4 were read by hand: the Tamil row is `source` (above), and the other 3 are the two findings above.
