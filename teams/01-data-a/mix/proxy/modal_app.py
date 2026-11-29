@@ -1,0 +1,407 @@
+"""Modal app for the D6 proxy runs: train_proxy.py + eval_proxy.py for a list of (arm, seed) on an H100.
+
+NOT RUN by the author. Nothing here executes until someone runs `modal run` / `modal deploy` on it.
+
+Money safety (this app starts paid GPUs):
+* every function has a hard timeout (probe 20 min; a full run 75 min by default, `--timeout-min` overrides), `retries=0`,
+  4 CPUs, and a cap on parallel containers (`--max-containers`, default 4);
+* `main` first drops the (arm, seed) jobs whose run_manifest.json and eval outputs are already on the Volume (and says which),
+  then estimates the cost of the REMAINING jobs before it launches anything. It refuses above `--max-usd` (default 10), when
+  the WORST case (every remaining job running to its `--timeout-min`) is above `--max-worst-usd` (default 25), or when no probe
+  throughput is known (latest probe on the Volume, or `--tok-s`):
+      cost = n_jobs x (tokens / tok_s / 3600 + 0.05 h overhead) x H100 $/h (4.30 = $3.95 GPU + CPU and memory, `--h100-usd-h`)
+  The throughput is the WALL-CLOCK tokens/s of the probe (batch fetch and logging included); an old probe_result.json
+  that only has the compute-only figure is accepted with a warning. It prints a recommended `--timeout-min`
+  (2 x estimated minutes per job + 5): the default 75 min timeout makes the worst case of 16 jobs $86, so set it.
+* jobs run with return_exceptions=True: one failed job does not cancel the others, and each failure is reported.
+
+Layout of the Modal Volume `g1-d6-proxy` (mounted at /vol):
+    /vol/shards/<anything>/...   train and validation shard-v1 files (.bin .idx.npy .docs.parquet .json), searched recursively
+    /vol/heldout/                heldout_v1.jsonl, heldout_v1_sources.jsonl, SHA256SUMS (teams/05-architecture/heldout_v1/data)
+    /vol/tokenizer/tokenizer.json   the frozen p1536 (sha256 e6b93a93...)
+    /vol/runs/<arm>/s<seed>/     model.pt, run_manifest.json, metrics.jsonl, composition.jsonl, eval/ (h1_*, h2_*)
+    /vol/probe/<UTC stamp>-<id>/ one folder per probe: probe_result.json, selftest.json, run/ (metrics.jsonl, run_manifest.json, eval/)
+
+Inside a job the needed shards and heldout_v1 are first copied from the Volume to the container's local disk, and the run is
+written to local disk and copied back at the end (the manifest last), so a job killed half way leaves no run_manifest.json.
+
+Commands (from teams/01-data-a/mix/proxy):
+    modal run modal_app.py::upload --shards-dir <the shards folder of d6-sample33-noh3> --heldout-dir <heldout_v1/data> --tokenizer <tokenizer.json>
+    modal run modal_app.py::probe                       # 300 steps of B0 + H1 eval + device self-test; writes a fresh probe folder
+    modal run --detach modal_app.py::main               # 8 arms x seeds 1234,1235 x 100M tokens, after the cost guard
+    modal volume get g1-d6-proxy /runs ./runs           # (only eval/ and manifests are needed locally, see README)
+
+The image pins torch to the version of the local environment (PROXY_TORCH_VERSION overrides it).
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import modal
+
+HERE = Path(__file__).resolve().parent
+REMOTE_REPO = "/root/repo"
+# Modal runs this file inside the container as /root/modal_app.py, where HERE has one parent; the repo is mounted at REMOTE_REPO.
+REPO = HERE.parents[3] if modal.is_local() else Path(REMOTE_REPO)
+REMOTE_PROXY = f"{REMOTE_REPO}/teams/01-data-a/mix/proxy"
+VOL_PATH = "/vol"
+VOLUME_NAME = "g1-d6-proxy"
+FALLBACK_TORCH = "2.15.0"  # the version of ~/Workspace/era-v5-lab/.venv when this was written
+LOCAL = Path("/tmp/d6")  # container-local disk
+
+# money limits
+PROBE_TIMEOUT_S = 20 * 60
+DEFAULT_RUN_TIMEOUT_MIN = 75
+DEFAULT_MAX_CONTAINERS = 4
+H100_USD_PER_HOUR = 4.30  # H100 $3.95/h plus 4 CPUs and memory, rounded up
+STARTUP_TIMEOUT_S = 15 * 60  # Modal otherwise lets a container spend up to `timeout` starting
+OVERHEAD_HOURS = 0.05  # image start, staging the shards, evaluation: added to every job in the estimate
+DEFAULT_MAX_USD = 10.0
+DEFAULT_MAX_WORST_USD = 25.0
+DEFAULT_ARMS = "B0,Cup,Mup,Sup,Aup,Eup,Cdn,E30C42"
+DEFAULT_SEEDS = "1234,1235"
+DEFAULT_TOKENS = 100_000_000
+PROBE_STEPS = 300
+
+
+# ------------------------------------------------------------------------------------------------- cost guard
+def estimate_cost_usd(n_jobs, tokens, tok_s, usd_per_hour=H100_USD_PER_HOUR, overhead_hours=OVERHEAD_HOURS):
+    """n_jobs x (tokens / tok_s / 3600 + overhead hours) x $/h."""
+    return n_jobs * (tokens / tok_s / 3600.0 + overhead_hours) * usd_per_hour
+
+
+def recommended_timeout_min(per_job_min):
+    """2 x the estimated minutes per job + 5, rounded up."""
+    return int(math.ceil(2 * per_job_min + 5))
+
+
+def check_budget(n_jobs, tokens, tok_s, max_usd=DEFAULT_MAX_USD, usd_per_hour=H100_USD_PER_HOUR, timeout_min=DEFAULT_RUN_TIMEOUT_MIN,
+                 max_worst_usd=DEFAULT_MAX_WORST_USD):
+    """Returns (estimate, message). Raises SystemExit: no known throughput, estimate above max_usd, jobs longer than the timeout,
+    or the worst case (every job running to its timeout) above max_worst_usd."""
+    if not tok_s or tok_s <= 0:
+        raise SystemExit("cost guard: no probe throughput known. Run `modal run modal_app.py::probe` first (it writes "
+                         "probe_result.json to the Volume) or pass --tok-s <tokens per second>. Nothing was launched.")
+    est = estimate_cost_usd(n_jobs, tokens, tok_s, usd_per_hour)
+    per_job_min = (tokens / tok_s / 3600.0 + OVERHEAD_HOURS) * 60
+    worst = n_jobs * timeout_min / 60.0 * usd_per_hour  # every job running to its timeout
+    rec = recommended_timeout_min(per_job_min)
+    msg = (f"cost guard: {n_jobs} jobs x {tokens:,} tokens at {tok_s:,.0f} tok/s = {per_job_min:.0f} min each "
+           f"-> estimate ${est:.2f} at ${usd_per_hour}/h; worst case (every job to its {timeout_min} min timeout) ${worst:.2f} "
+           f"(limit --max-worst-usd {max_worst_usd}); recommended --timeout-min {rec} (2 x {per_job_min:.0f} + 5)")
+    if est > max_usd:
+        raise SystemExit(msg + f"\nREFUSED: estimate above --max-usd {max_usd}. Nothing was launched.")
+    if per_job_min > timeout_min:
+        raise SystemExit(msg + f"\nREFUSED: the estimated {per_job_min:.0f} min per job is longer than --timeout-min {timeout_min}; "
+                               "the jobs would be killed before they finish. Raise --timeout-min (and --max-usd) or lower --tokens.")
+    if worst > max_worst_usd:
+        raise SystemExit(msg + f"\nREFUSED: worst case ${worst:.2f} above --max-worst-usd {max_worst_usd}. Lower --timeout-min "
+                               f"(recommended {rec}) or raise --max-worst-usd. Nothing was launched.")
+    return est, msg
+
+
+def _torch_pin():
+    if os.environ.get("PROXY_TORCH_VERSION"):
+        return os.environ["PROXY_TORCH_VERSION"]
+    try:
+        import torch  # noqa: PLC0415
+        return torch.__version__.split("+")[0]
+    except ImportError:
+        return FALLBACK_TORCH
+
+
+def _git_commit():
+    try:
+        return subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              timeout=20, check=True).stdout.strip()
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+app = modal.App("g1-d6-proxy")
+volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
+
+_ignore = ["**/__pycache__", "**/*.pyc", "**/tests", "**/.pytest_cache"]
+image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(f"torch=={_torch_pin()}", "numpy", "pandas", "pyarrow", "pyyaml", "tokenizers")
+    .env({"PROXY_GIT_COMMIT": _git_commit(), "PROXY_TOKENIZER": f"{VOL_PATH}/tokenizer/tokenizer.json",
+          "PYTHONDONTWRITEBYTECODE": "1"})
+    # the code (this folder, the mix files) and the three files of other teams it reuses, at their repo paths
+    .add_local_dir(str(HERE), f"{REMOTE_PROXY}", ignore=_ignore)
+    .add_local_dir(str(HERE.parent / "weights"), f"{REMOTE_REPO}/teams/01-data-a/mix/weights")
+    .add_local_dir(str(REPO / "teams/05-architecture/harness/week2"), f"{REMOTE_REPO}/teams/05-architecture/harness/week2",
+                   ignore=_ignore + ["**/kas_v2.py"])
+    .add_local_dir(str(REPO / "teams/06-performance/dataio"), f"{REMOTE_REPO}/teams/06-performance/dataio", ignore=_ignore)
+    .add_local_file(str(REPO / "teams/01-data-a/shards/pack_table.json"), f"{REMOTE_REPO}/teams/01-data-a/shards/pack_table.json")
+)
+
+
+# ------------------------------------------------------------------------------------------------ in-container
+def wall_tokens_per_s(rows, step_tokens):
+    """Wall-clock tokens/s over the timed steps (all but the first third of the logged rows, as for the compute-only median):
+    tokens trained between the last warm-up row and the last row / the elapsed_s between them. elapsed_s runs from the start of the
+    training loop, so batch fetch, logging and the composition log are included."""
+    k = len(rows) // 3
+    step0, t0 = (rows[k - 1]["step"], rows[k - 1]["elapsed_s"]) if k > 0 else (0, 0.0)
+    return (rows[-1]["step"] - step0) * step_tokens / (rows[-1]["elapsed_s"] - t0)
+
+
+def run_is_complete(files, eval_h2=True):
+    """A run folder (file paths relative to it) is finished: manifest (written last) and the eval summaries (H1, and H2 if asked for)."""
+    need = {"run_manifest.json", "eval/h1_summary.json"} | ({"eval/h2_summary.json"} if eval_h2 else set())
+    return need <= set(files)
+
+
+def _run(cmd):
+    print("$", " ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True, cwd=REMOTE_PROXY)
+
+
+def _excluded_packs(weights_yaml):
+    import yaml  # noqa: PLC0415
+    return list((yaml.safe_load(Path(weights_yaml).read_text()) or {}).get("exclude_packs") or [])
+
+
+def shard_pack_id(name, splits):
+    """Pack id of a shard file '<pack>-<split>-<index>.<ext>': everything before the LAST '-<split>-' (pack ids may contain '-', so
+    excluding pack `x` must not drop pack `x-y`). None if the name has no such part."""
+    for sp in splits:
+        if f"-{sp}-" in name:
+            return name.rsplit(f"-{sp}-", 1)[0]
+    return None
+
+
+def stage(src_root, dst_root, splits, exclude_packs=()):
+    """Copy files from the Volume to local disk. `splits` None: every file (heldout_v1). Else the shard files of those splits:
+    train needs .bin .idx.npy .json; validation also .docs.parquet. Packs in `exclude_packs` are skipped (exact pack ids).
+    Returns {files, gb, seconds}."""
+    t0, n, nbytes = time.time(), 0, 0
+    src_root, dst_root = Path(src_root), Path(dst_root)
+    dst_root.mkdir(parents=True, exist_ok=True)
+    for f in sorted(src_root.rglob("*")):
+        if not f.is_file():
+            continue
+        name = f.name
+        if splits is None:
+            keep = True
+        else:
+            keep = any(f"-{sp}-" in name for sp in splits) and not name.endswith((".quality_report.json", ".dump.md"))
+            if keep and name.endswith(".docs.parquet") and "-validation-" not in name:
+                keep = False
+            if keep and shard_pack_id(name, splits) in set(exclude_packs):
+                keep = False
+        if keep:
+            shutil.copyfile(f, dst_root / name)
+            n += 1
+            nbytes += f.stat().st_size
+    res = {"files": n, "gb": round(nbytes / 2**30, 3), "seconds": round(time.time() - t0, 1)}
+    print("staged", src_root, "->", dst_root, res, flush=True)
+    return res
+
+
+def _publish(local_dir: Path, final: Path, skip=()):
+    """Copy a finished local run folder to the Volume; run_manifest.json goes last (its presence means the run is complete)."""
+    if final.exists():
+        shutil.rmtree(final)
+    final.mkdir(parents=True)
+    manifests = ("run_manifest.json", "run/run_manifest.json")
+    for f in sorted(local_dir.rglob("*")):
+        rel = f.relative_to(local_dir)
+        if f.is_dir():
+            (final / rel).mkdir(parents=True, exist_ok=True)
+        elif str(rel) not in (*manifests, *skip):
+            shutil.copyfile(f, final / rel)
+    for m in manifests:
+        if (local_dir / m).exists():
+            shutil.copyfile(local_dir / m, final / m)
+    volume.commit()
+
+
+def _prepare(weights, with_validation):
+    """Local copies of the train shards (minus the mix's excluded packs), validation shards if asked, and heldout_v1."""
+    for d in (LOCAL / "shards", LOCAL / "heldout"):
+        if d.exists():
+            shutil.rmtree(d)
+    info = {"train": stage(f"{VOL_PATH}/shards", LOCAL / "shards", ["train"], _excluded_packs(weights))}
+    if with_validation:
+        info["validation"] = stage(f"{VOL_PATH}/shards", LOCAL / "shards", ["validation"])
+    info["heldout"] = stage(f"{VOL_PATH}/heldout", LOCAL / "heldout", None)
+    return info
+
+
+@app.function(image=image, gpu="H100", cpu=4, volumes={VOL_PATH: volume}, timeout=DEFAULT_RUN_TIMEOUT_MIN * 60, startup_timeout=STARTUP_TIMEOUT_S, retries=0,
+              max_containers=DEFAULT_MAX_CONTAINERS)
+def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: int = 0) -> dict:
+    """Train one (arm, seed) then score it on heldout_v1 (H1) and the validation shards (H2). Idempotent: a finished run is returned as is."""
+    volume.reload()
+    final = Path(VOL_PATH, "runs", arm, f"s{seed}")
+    present = {str(f.relative_to(final)) for f in final.rglob("*") if f.is_file()} if final.exists() else set()
+    if run_is_complete(present, eval_h2):
+        h1 = json.loads((final / "eval" / "h1_summary.json").read_text())
+        return {"arm": arm, "seed": seed, "h1_bpb": h1["pooled"]["bpb"], "cached": True}
+    py = sys.executable
+    weights = f"{REMOTE_REPO}/teams/01-data-a/mix/weights/{arm}.yaml"
+    prep = _prepare(weights, eval_h2)
+    out = LOCAL / "out" / arm / f"s{seed}"
+    if out.exists():
+        shutil.rmtree(out)
+    cmd = [py, "train_proxy.py", "--weights", weights, "--shards", str(LOCAL / "shards"), "--seed", str(seed),
+           "--tokens", str(tokens), "--device", "cuda", "--out", str(out)]
+    if eval_every:
+        cmd += ["--eval-every", str(eval_every), "--heldout", str(LOCAL / "heldout")]
+    _run(cmd)
+    cmd = [py, "eval_proxy.py", "--checkpoint", str(out / "model.pt"), "--out", str(out / "eval"), "--device", "cuda",
+           "--heldout", str(LOCAL / "heldout")]
+    if eval_h2:
+        cmd += ["--val-shards", str(LOCAL / "shards")]
+    _run(cmd)
+    _publish(out, final)
+    h1 = json.loads((out / "eval" / "h1_summary.json").read_text())
+    return {"arm": arm, "seed": seed, "h1_bpb": h1["pooled"]["bpb"], "staging": prep}
+
+
+@app.function(image=image, gpu="H100", cpu=4, volumes={VOL_PATH: volume}, timeout=PROBE_TIMEOUT_S, startup_timeout=STARTUP_TIMEOUT_S, retries=0,
+              max_containers=1)
+def probe_job(arm: str = "B0", steps: int = PROBE_STEPS) -> dict:
+    """The probe: device self-test, `steps` training steps of one arm, H1 evaluation (full heldout_v1, totals asserted).
+    Every probe writes to a NEW folder /vol/probe/<UTC stamp>-<id>/ and returns the result of THIS run (never a stale one)."""
+    t_start = time.time()
+    volume.reload()
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:6]
+    final = Path(VOL_PATH, "probe", stamp)
+    if final.exists():
+        raise RuntimeError(f"{final} already exists")
+    py = sys.executable
+    weights = f"{REMOTE_REPO}/teams/01-data-a/mix/weights/{arm}.yaml"
+    prep = _prepare(weights, False)
+    out = LOCAL / "probe" / stamp
+    out.mkdir(parents=True)
+    _run([py, "model.py", "--selftest", "--device", "cuda", "--out", str(out / "selftest.json")])  # exits 1 if the mask test fails
+    selftest = json.loads((out / "selftest.json").read_text())
+    _run([py, "train_proxy.py", "--weights", weights, "--shards", str(LOCAL / "shards"), "--seed", "1234",
+          "--tokens", str(steps * 16 * 1024), "--device", "cuda", "--out", str(out / "run")])
+    t0 = time.time()
+    _run([py, "eval_proxy.py", "--checkpoint", str(out / "run" / "model.pt"), "--out", str(out / "run" / "eval"), "--device", "cuda",
+          "--heldout", str(LOCAL / "heldout")])
+    eval_s = time.time() - t0
+    rows = [json.loads(x) for x in (out / "run" / "metrics.jsonl").read_text().splitlines()]
+    tail = rows[len(rows) // 3:]  # skip warm-up (first third)
+    h1 = json.loads((out / "run" / "eval" / "h1_summary.json").read_text())
+    step_tokens = json.loads((out / "run" / "run_manifest.json").read_text())["step_tokens"]
+    res = {"probe_id": stamp, "arm": arm, "steps": len(rows),
+           "tokens_per_s": sorted(r["tokens_per_s"] for r in tail)[len(tail) // 2],  # median, compute only (fwd + bwd + optimizer)
+           "wall_tokens_per_s": wall_tokens_per_s(rows, step_tokens),  # batch fetch and logging included: what the cost guard uses
+           "step_s_median": sorted(r["step_s"] for r in tail)[len(tail) // 2], "peak_mem_gb": rows[-1]["peak_mem_gb"],
+           "optimizer_share": sum(r["optimizer_share"] for r in tail) / len(tail), "final_loss": rows[-1]["loss"],
+           "eval_h1_s": eval_s, "h1_bpb": h1["pooled"]["bpb"], "h1_tokens": h1["pooled"]["tokens"], "h1_bytes": h1["pooled"]["bytes"],
+           "metric_v1_totals_checked": h1["metric_v1_totals_checked"], "selftest": selftest, "sdpa_backend": selftest["sdpa"]["selected"],
+           "staging": prep, "wall_s_total": time.time() - t_start}
+    (out / "probe_result.json").write_text(json.dumps(res, indent=1))
+    _publish(out, final, skip=("run/model.pt",))
+    print("PROBE", json.dumps(res), flush=True)
+    return res
+
+
+# ------------------------------------------------------------------------------------------------ local entrypoints
+def _latest_probe_tok_s():
+    """Wall-clock tokens/s of the newest probe_result.json on the Volume (whose self-test passed), or None. A probe from before
+    `wall_tokens_per_s` existed only has the compute-only `tokens_per_s`: used, with a warning (it overstates the speed)."""
+    try:
+        names = sorted(e.path.rstrip("/").split("/")[-1] for e in volume.listdir("/probe"))
+    except Exception as e:  # noqa: BLE001
+        print("could not list probes on the Volume:", type(e).__name__)
+        return None
+    for name in reversed(names):
+        try:
+            r = json.loads(b"".join(volume.read_file(f"/probe/{name}/probe_result.json")))
+        except Exception:  # noqa: BLE001 - an incomplete probe folder: try the next older one
+            continue
+        if r.get("selftest", {}).get("pass") is False:
+            continue
+        if r.get("wall_tokens_per_s"):
+            print(f"latest probe {name}: {r['wall_tokens_per_s']:,.0f} tok/s wall-clock ({r['tokens_per_s']:,.0f} compute only)")
+            return float(r["wall_tokens_per_s"])
+        print(f"WARNING: probe {name} has no wall_tokens_per_s (older probe): using its compute-only {r['tokens_per_s']:,.0f} tok/s, "
+              "which ignores batch fetch and logging and so underestimates the cost. Re-run the probe, or pass --tok-s.")
+        return float(r["tokens_per_s"])
+    return None
+
+
+def _volume_run_files(arm, seed):
+    """File paths (relative to the run folder) of /runs/<arm>/s<seed> on the Volume; empty if it does not exist or cannot be listed."""
+    base = f"runs/{arm}/s{seed}/"
+    try:
+        entries = volume.listdir(f"/{base}", recursive=True)
+    except Exception:  # noqa: BLE001 - not there (or not listable): the job is not skipped, run_arm is idempotent anyway
+        return set()
+    out = set()
+    for e in entries:
+        rel = e.path.strip("/")
+        out.add(rel[len(base):] if rel.startswith(base) else rel)
+    return out
+
+
+@app.local_entrypoint()
+def probe(arm: str = "B0", steps: int = PROBE_STEPS):
+    """One probe job (<= 20 min, one H100): self-test, `steps` steps, H1 eval. Prints the result."""
+    print(json.dumps(probe_job.remote(arm, steps), indent=1))
+
+
+@app.local_entrypoint()
+def main(arms: str = DEFAULT_ARMS, seeds: str = DEFAULT_SEEDS, tokens: int = DEFAULT_TOKENS, tok_s: float = 0.0,
+         max_usd: float = DEFAULT_MAX_USD, h100_usd_h: float = H100_USD_PER_HOUR, timeout_min: int = DEFAULT_RUN_TIMEOUT_MIN,
+         max_containers: int = DEFAULT_MAX_CONTAINERS, no_h2: bool = False, eval_every: int = 0, dry_run: bool = False,
+         max_worst_usd: float = DEFAULT_MAX_WORST_USD):
+    """One H100 job per (arm, seed) not yet finished on the Volume, after the cost guard. Launch with `modal run --detach modal_app.py::main`."""
+    arm_list, seed_list = [a for a in arms.split(",") if a], [int(s) for s in seeds.split(",") if s]
+    if tokens <= 0:
+        raise SystemExit("--tokens must be positive (total training tokens per run, the same for every arm)")
+    jobs, skipped = [], []
+    for a in arm_list:
+        for s in seed_list:
+            if run_is_complete(_volume_run_files(a, s), not no_h2):
+                skipped.append((a, s))
+            else:
+                jobs.append((a, s, tokens, not no_h2, eval_every))
+    if skipped:
+        print(f"skipped, already complete on the Volume (run_manifest.json and eval outputs): {[f'{a} s{s}' for a, s in skipped]}")
+    if not jobs:
+        print("every (arm, seed) is already complete on the Volume: nothing to launch")
+        return
+    known = tok_s if tok_s > 0 else _latest_probe_tok_s()
+    _, msg = check_budget(len(jobs), tokens, known, max_usd, h100_usd_h, timeout_min, max_worst_usd)
+    print(msg)
+    if dry_run:
+        print("dry run: nothing launched")
+        return
+    fn = run_arm.with_options(timeout=int(timeout_min) * 60, max_containers=int(max_containers), retries=0)
+    results = list(fn.starmap(jobs, return_exceptions=True))
+    failed = []
+    for job, r in zip(jobs, results):
+        if isinstance(r, BaseException):
+            failed.append(job)
+            print(f"FAILED {job[0]} seed {job[1]}: {type(r).__name__}: {r}")
+        else:
+            print(json.dumps(r))
+    print(f"{len(jobs) - len(failed)} of {len(jobs)} jobs finished; failed: {[(j[0], j[1]) for j in failed] or 'none'}")
+    if failed:
+        raise SystemExit(1)
+
+
+@app.local_entrypoint()
+def upload(shards_dir: str, heldout_dir: str, tokenizer: str):
+    """Copy the shards folder (d6-sample33-noh3/shards), heldout_v1 and the tokenizer to the Volume (existing files are overwritten)."""
+    with volume.batch_upload(force=True) as b:
+        b.put_directory(shards_dir, "/shards")
+        b.put_directory(heldout_dir, "/heldout")
+        b.put_file(tokenizer, "/tokenizer/tokenizer.json")
+    print("uploaded")
