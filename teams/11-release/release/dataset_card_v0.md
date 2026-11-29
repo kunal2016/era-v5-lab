@@ -61,9 +61,9 @@ release that includes them keeps those terms.
 - **Cleaning and duplicates:** the model card, section Data cleaning. The code is in `teams/01-data-a/pipeline/`.
 - **Indian-language share:** Indian-language text in its own script is 8% of every training batch. The machine-translated
   part of Sangraha counts inside the 8% ([TSAI comment on #460](https://github.com/theschoolofai/era-v5-lab/pull/460#issuecomment-6909024067), [TSAI review on #1038](https://github.com/theschoolofai/era-v5-lab/pull/1038#pullrequestreview-6103930883)).
-- **Benchmark check:** the pipeline checks the text against Evaluation's benchmark fingerprints before tokenisation
-  (the model card, section Data cleaning). The check of the first 41 shards is `teams/09-evaluation/results/decontam_shards.md`
-  ([#641](https://github.com/theschoolofai/era-v5-lab/pull/641)).
+- **Benchmark check:** the pipeline checks the text against Evaluation's benchmark fingerprints (set v2, 20 benchmarks)
+  before tokenisation (the model card, section Data cleaning). The 41 sample-v0 shards of Gate 3 were checked
+  ([#641](https://github.com/theschoolofai/era-v5-lab/pull/641)). The corpus-v1 shards are checked with check_shards.py ([#755](https://github.com/theschoolofai/era-v5-lab/pull/755)) when they are written.
 - **Format:** the shards follow `teams/01-data-a/shards/shard_format_v1.md`. They are tokenised with the frozen tokenizer
   p1536, sha256 `e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b`.
 
@@ -83,8 +83,8 @@ Data A and Data B gave their OK on that section ([#922](https://github.com/thesc
 - The language check cannot find a language that its model has no class for.
 - Cleaning coverage varies by source; some packs pass through without scoped cleaning rules.
 - Duplicate removal and benchmark filtering are not exhaustive; residual personal data, secrets and contamination may
-  remain.
-- Refer to Data A's corpus-v1 data card ([#975](https://github.com/theschoolofai/era-v5-lab/pull/975)) for detailed limitations and pending production evidence.
+  still be in the data.
+- Refer to Data A's corpus-v1 data card ([#975](https://github.com/theschoolofai/era-v5-lab/pull/975)) for the details.
 
 ## Credit and citation
 
@@ -116,10 +116,10 @@ gives an OK on its section in a pull request comment (`OK @handle`).
 |---|---|---|---|
 | What the data is | Data A, Data B | Data A's data card ([#975](https://github.com/theschoolofai/era-v5-lab/pull/975)) | Data A: yes; production counts are pending ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259321292)). Data B: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)) |
 | Sources and licences | Data A, Data B, Post-training | The Stage 0 table of `licence_table.md`; [#966](https://github.com/theschoolofai/era-v5-lab/pull/966); HPLT: [comment on #866](https://github.com/theschoolofai/era-v5-lab/pull/866#issuecomment-7241405764) | Data A: yes, with the note on the five sources not staged ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259321292)). Data B: yes for the Indian-language rows ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Post-training: no |
-| Languages | Data A, Data B, Tokenizer | The sources above | Data A: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259321292)). Data B: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Tokenizer: no |
-| How the data was made | Data A, Data B, Evaluation | The model card ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)); `updates/gate3.md`; [#641](https://github.com/theschoolofai/era-v5-lab/pull/641) | Data A: yes; the final checks wait for production evidence ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259321292)). Data B: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Its line on the 8%: yes, with the two TSAI sources and one style edit, a full stop for the semicolon ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7260013365)). #1038 is approved, not merged yet. Evaluation: no |
+| Languages | Data A, Data B, Tokenizer | The sources above | Data A: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259321292)). Data B: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Tokenizer: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7260645641)) |
+| How the data was made | Data A, Data B, Evaluation | The model card ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)); `updates/gate3.md`; [#641](https://github.com/theschoolofai/era-v5-lab/pull/641) | Data A: yes; the final checks wait for production evidence ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259321292)). Data B: yes ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259084106)). Its line on the 8%: yes, with the two TSAI sources and one style edit, a full stop for the semicolon ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7260013365)). #1038 is approved, not merged yet. Evaluation: yes, with two edits to the Benchmark check line, made word for word ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7260653367)) |
 | Personal data | Data A, Data B | The model card, section Personal data ([#922](https://github.com/theschoolofai/era-v5-lab/pull/922)) | Data A: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7247129176)). Data B: yes ([comment on #922](https://github.com/theschoolofai/era-v5-lab/pull/922#issuecomment-7259075850)) |
-| Known limits | Data A, Data B | The sources above | Data A: yes, its three items, word for word ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259321292)). Data B: yes, its items as corrected ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259299744)) |
+| Known limits | Data A, Data B | The sources above | Data A: yes, its three items, with two wording edits that TSAI asked for ([TSAI review on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#pullrequestreview-6104169130)). The Data A text: ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259321292)). Data B: yes, its items as corrected ([comment on #1024](https://github.com/theschoolofai/era-v5-lab/pull/1024#issuecomment-7259299744)) |
 | Credit and citation | TSAI | The model card, section Licence and attribution | TSAI: no |
 | The header for Hugging Face | Release, TSAI | The languages above | Release: yes. TSAI names the dataset |
 
