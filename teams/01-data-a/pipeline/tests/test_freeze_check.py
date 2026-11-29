@@ -317,3 +317,26 @@ def test_a_pack_without_a_written_or_empty_part_fails(tmp_path):
     code, r = run(root, tok, "--manifests", str(shards))
     bad = [c for c in r["items"]["proof_manifests"]["checks"] if not c["ok"]]
     assert code == 1 and bad[0]["detail"]["packs"] == ["code-go"]
+
+
+def test_a_pack_whose_parts_are_all_empty_passes_with_a_warning(tmp_path, capsys):   # TSAI's suggestion
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    shards.mkdir(parents=True)
+    parts = {"train/code-go/part-00000.parquet": {"pack_id": "code-go", "status": "empty", "shards": []},
+             "heldout/code-go/part-00000.parquet": {"pack_id": "code-go", "status": "empty", "shards": []}}
+    (shards / "shards_summary.json").write_text(json.dumps({"settings": {"tokenizer_sha256": sha(tok), **RUN}, "parts": parts}))
+    code, r = run(root, tok, "--manifests", str(shards))
+    checks = {c["check"]: c["ok"] for c in r["items"]["proof_manifests"]["checks"]}
+    assert checks["every pack of the frozen pack table has a written or empty part"]           # not a failure
+    assert r["notes"]["warnings"][0]["packs"] == ["code-go"]
+    assert "warning: packs whose parts are all empty" in capsys.readouterr().out
+
+
+def test_no_warning_when_a_pack_has_a_written_part(tmp_path):
+    root, tok = repo(tmp_path)
+    shards = root / "out" / "shards"
+    manifest(shards, tokenizer_sha256=sha(tok))
+    summary(shards, tok)
+    code, r = run(root, tok, "--manifests", str(shards))
+    assert code == 0 and "warnings" not in r["notes"]

@@ -37,7 +37,8 @@ means tokenizing again (the tokens, or the manifests that describe them, would b
 Proof on a sample (--manifests DIR, a shard folder): DIR's shards_summary.json (run_shards.py) is the inventory. Its
 settings must be the frozen run's (dataset_version, tokenizer_sha256, split, validation_fraction, validation_seed), and
 every part must have finished (status written, empty or all_left_out: a failed, skipped or truncated part fails),
-every pack of the frozen pack table must have a written or empty part, and the manifests in DIR must be exactly the
+every pack of the frozen pack table must have a written or empty part (a pack whose parts are all empty passes, with a
+warning in the report and on the console: no documents of it reached the shards), and the manifests in DIR must be exactly the
 shards it lists as written: a listed shard without a manifest, a manifest it does not list, and a manifest file that
 does not parse, is not shard-v1 or names another shard_id all fail. Every
 manifest is checked against the frozen values: tokenizer_sha256, eos_token_id, the pack's language, script, domain and
@@ -107,6 +108,7 @@ def string_constant(path, name):
 class Report:
     def __init__(self):
         self.items = {}
+        self.warnings = []   # shown in the report and printed; they do not fail the gate
 
     def check(self, item, name, ok, detail=None):
         self.items.setdefault(item, {"checks": [], "frozen": {}})["checks"].append(
@@ -281,6 +283,13 @@ def manifest_items(r, folder, frozen):
                 if unfinished else None)
         covered = {v.get("pack_id") for v in parts.values() if v.get("status") in ("written", "empty")}
         absent = sorted(set(rows) - covered)
+        by_pack = {}
+        for v in parts.values():
+            by_pack.setdefault(v.get("pack_id"), []).append(v.get("status"))
+        only_empty = sorted(pid for pid, st in by_pack.items() if pid in rows and st and all(x == "empty" for x in st))
+        if only_empty:
+            r.warnings.append({"warning": "packs whose parts are all empty: no documents reached their shards",
+                               "packs": only_empty, "count": len(only_empty)})
         r.check(item, "every pack of the frozen pack table has a written or empty part", not absent,
                 {"packs": absent[:20], "count": len(absent)} if absent else None)
         settings = summary.get("settings", {})
@@ -393,7 +402,7 @@ def main(argv=None):
     report = {
         "check": "D3 freeze before tokenizing", "passed": r.ok(), "freeze_sha256": freeze_sha,
         "items": {k: {"passed": r.ok(k), **v} for k, v in sorted(r.items.items())},
-        "notes": {"repository_pack_table": note} if note else {},
+        "notes": {**({"repository_pack_table": note} if note else {}), **({"warnings": r.warnings} if r.warnings else {})},
         "inputs": {"tokenizer": Path(tokenizer).name, "pack_table": Path(table).name,
                    "pack_table_sha256": text_sha256(table), "approved_inputs_sha256": text_sha256(a.approved),
                    "scope_packs": len(scope),
@@ -407,6 +416,8 @@ def main(argv=None):
         failed = [c["check"] for c in v["checks"] if not c["ok"]]
         line = f"{'PASS' if not failed else 'FAIL'}  {item}: {len(v['checks']) - len(failed)}/{len(v['checks'])} checks"
         print(line + (f"; failed: {failed[:3]}" if failed else ""))
+    for w in r.warnings:
+        print(f"warning: {w['warning']}: {', '.join(w['packs'])}")
     if note:
         print(f"note: the repository's pack table differs from this one in {note['fields']} for {note['packs_that_differ']} packs (not used by this job)")
     print(f"freeze_sha256 {freeze_sha} -> {a.out}")
