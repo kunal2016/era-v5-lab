@@ -1,4 +1,4 @@
-# Lab 5 1(b): V4 body + KAS v2 head (bring-up)
+# Lab 5 1(b): V4 body + KAS v2 head (bring-up, not final)
 
 **Status: bring-up, not the official 1(b) number.** The shape is reduced to fit a 16 GB card, and the ids are synthetic. The official run needs a lab GPU job at V4's 2B shape, with p1536 data and bpb on `heldout_v1`.
 
@@ -40,7 +40,7 @@ After one forward and backward pass, 41 trainable V4 parameters have no gradient
 | **DeltaNet `b_proj.*`, `gk_proj.*` (beta and decay gate), all 6 DeltaNet layers** | **V4 finding.** On CUDA, V4 computes them with `fused_beta_gk_proj_triton` (`lightninglm/kernels/triton_fused_proj.py`). That is a forward-only Triton kernel with no autograd backward, so these projections never train in V4 as it is. With the kernel switched off (V4's torch path), they get gradients. |
 | GSA indexer `W_Iq`, `W_Ik`, `W_Iw`, `gate_bias` (2 GSA layers + MTP block) | These only pick the top-k keys (`fused_indexer_topk`). The selection is not differentiable, and V4 has no indexer loss. |
 
-1(b) keeps all three, because V4 stays unpatched. The DeltaNet one is reported to the V4 owners, since it affects the main run.
+1(b) keeps all three, because V4 stays unpatched. The DeltaNet one goes to TSAI through the Team 6 lead (Raj H), as the TSAI review on #995 asked, since it affects the main run.
 
 ## Reproduce
 
