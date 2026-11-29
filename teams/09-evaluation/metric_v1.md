@@ -109,6 +109,11 @@ p1536 and C3 share one normalizer: NFC, then 15 rewrites to single letters (6 Ma
 `heldout_v1` the normalizer changes every document in as, bn and pa, and nothing in the other 12 slices. NFC alone
 changes no document: all of the change comes from the rewrites.
 
+This matches TSAI's answer (The Admin, 03 Tokenizer group, 28 Nov 2026 19:05 UTC): the stored text stays NFC (rule 2:
+NFC only, no NFKC, ZWJ and ZWNJ kept; shards and held-out text stay NFC); p1536 does the Malayalam chillu replacements
+and joins back the 3 Bengali and 6 Gurmukhi letters that NFC splits by itself, as part of the frozen tokenizer; and
+"bits per byte uses the bytes of the stored NFC text, not the bytes of the joined letters".
+
 | Slice | Documents changed | UTF-8 bytes before | After the normalizer | Change |
 |---|---:|---:|---:|---:|
 | as | 20 of 20 | 253,230 | 249,282 | −3,948 (−1.6%) |
@@ -134,10 +139,12 @@ simpler string, and stored bytes in the denominator do not correct that. So:
 
 **For task 2 (validation shards).**
 
-- A shard's `docs.parquet` has `n_tokens` and `n_chars` but no byte count, and decoding a shard (`decode_shard.py`)
-  gives the normalized text. Bytes counted from decoded shards are therefore wrong for as, bn and pa. A byte field we
-  ask Team 1 to add should count the UTF-8 bytes of the text before the tokenizer. Until then, count bytes from the
-  cleaned text the shard was built from.
+- The training shards' `docs.parquet` has `n_tokens` and `n_chars` but no byte count, and decoding a shard
+  (`decode_shard.py`) gives the normalized text, so bytes counted from decoded shards are wrong for as, bn and pa.
+  Team 1's validation-shard test pack (29 Nov, CAP) carries two fields: `n_raw_bytes`, the UTF-8 bytes of the stored
+  NFC text, and `n_bytes`, the bytes of the normalized text (what the tokens decode to). **bpb uses `n_raw_bytes`.**
+  They were equal in the kn and en test packs; they can differ only in text the normalizer rewrites (Bengali script,
+  so as and bn; Gurmukhi, pa; Malayalam chillus, ml).
 - Shard documents end with EOS (130822), and `n_tokens` counts it (`shard_writer.py`: `len(ids) + 1`). Scored tokens
   per document are `n_tokens − 1`; leave the EOS loss out of the numerator, and use the `.idx.npy` document starts so
   no context crosses documents.
@@ -187,15 +194,32 @@ so that its own unit does not depend on the tokenizer. Rows come from the mini-b
 5. Noise: the spread across seeds (as Team 5's `compare_arms`), and a paired bootstrap over documents on the shared
    bytes. Not #929's checkpoint-to-checkpoint change, which is one run moving, not two models differing.
 
-## 7. Open points
+## 7. Where each number was measured
+
+| Numbers | Where | Final? |
+|---|---|---|
+| `heldout_v1` counts: tokens, bytes, normalizer changes, bytes per token, token-window resets (sections 2–4) | Apple M1 laptop (macOS, arm64, CPU), Python 3.14.5, tokenizers 0.23.3, `tokenizer_units.py` at this PR's head | Final for `heldout_v1` (sha256 `21c6e4b2…`) and the two tokenizer files. Token counts do not depend on the machine |
+| Segmentation file and its pieces and resets (section 2) | same | Final for p1536 + C3, window 2,048, margin 0.8 (`cuts_sha256` `6ab99203…`) |
+| Check results for c1, c2, BrahmicTokenizer-131K (section 2) | same | Final for those tokenizer files |
+| Digit and indentation tokens (section 5) | same | Final for p1536 and C3 |
+| Dry run 2 bpb and per-slice counts (sections 1, 3) | TSAI's run `dryrun2-1234` (#869), read from its `metrics.jsonl` at step 1,221 | Final for dry run 2 (one run, one seed) |
+| #929 numbers quoted (noise, SE, item counts) | Rahul's #929 (RTX 3070 laptop) | As in #929 (draft PR) |
+| Tests: 25 passed; Team 9 suite 263 passed, 4 skipped | Apple M1 laptop, same environment | At this PR's head |
+| Effect of the segmentation on bpb | not measured yet | Open: needs a `bpb@seg` scorer and the step 1,221 weights (section 8) |
+
+## 8. Open points
 
 - **A scorer for `bpb@seg`.** Team 5's `DocumentWindows` works per document; scoring pieces needs a piece-level
   dataset that reads the segmentation file and runs each piece from BOS. Proposal: Team 9 (`raghavTayal`) adds it in
   `harness_lab`, reusing Team 5's model loading, with the same byte-conservation check.
 - **Effect on the score.** With that scorer and the step 1,221 weights, score `heldout_v1` as `bpb@tokwin` and as
   `bpb@seg:6ab99203…`, and report the difference per slice.
-- **Who builds the segmentation file.** Proposal: Team 9, once per evaluation file and window, with its sha256 in that
-  file's manifest.
+- **Who builds the segmentation file.** Proposal: Team 9, once per evaluation file and window, with its
+  `cuts_sha256` in that file's manifest.
+- **BrahmicTokenizer-131K.** It has 10 pieces over the window, so comparing against it needs a rebuilt file and new
+  scores for every tokenizer in that comparison. It is not a candidate now (p1536 is frozen), so the file is not
+  rebuilt for it. TSAI decides whether a comparison with it is needed; if so, Team 9 (`raghavTayal`) rebuilds the file
+  for all compared tokenizers and reruns the scores.
 - **Packs and lanes.** `heldout_v1` has slices, not packs. Task 2 maps the validation shards' packs to the 6 lanes
   (`pack_table.json`) and reports both the pooled and the mean lane scores.
 - **Validation shards.** Team 1's byte-count field (section 3).
