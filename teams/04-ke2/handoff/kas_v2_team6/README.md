@@ -28,7 +28,9 @@ training forward and none in eval (F6).
 - F1 to F6 and T2 compare with arrays in the fixture: `M_pos`, `K`, `logits`, `logits_dropped`, and the two full-table
   fingerprints. The tolerances are the fixture's own (`kas_v2_fixture.json`).
 - F6b, D1 and T3 compare with the fixture README's equations, computed in float64. The fixture has no reference gradients,
-  so D1 compares with autograd of those equations. These three are derived checks, and the report labels them that way.
+  so D1 compares with autograd of those equations. These three are derived checks.
+- Every row of the JSON reports starts with a `reference` label that says what the row is compared with. The F6b, D1 and
+  T3 rows say `derived: ...`, and the logs mark them `[derived]`. A test keeps the labels in place.
 - P (information only): under the 28 Nov shape rule, the head's 2-D parameters `W_out`, `tok_u` and `tok_c` go to Muon,
   and the 1-D `beta` and `unigram` go to AdamW. The state dict holds only these five parameters; the codec constants are
   not in it.
@@ -59,6 +61,23 @@ python -m pytest teams/04-ke2/tests/test_kas_v2_team6_head.py -q          # add 
 ```
 
 Each run takes about 11 s. Without `--table`, it skips T1 to T3 and takes under a second.
+
+## When Team 6 changes `kas_v2.py`
+
+The reports in `results/` hold for one version of `teams/06-performance/models/kas_v2.py`. The script pins its sha256
+(LF) as `PINNED_TEAM6_SHA256`, and the same value is in the provenance table below. The first row of every report, `P0`,
+says whether the file still matches the pin.
+
+When Team 6 changes the file, its sha256 changes, `P0` reports the mismatch, and the reports here are stale:
+
+1. Rerun both commands under "Run" on the new commit, on CPU and CUDA, with `--table`.
+2. If every check passes, commit the new reports. Set `PINNED_TEAM6_SHA256` in `check_team6_kas_head.py` and the hash in
+   the provenance table to the new value. Post the new commit on #856.
+3. If a check fails, post the failing row and its value on #856, for Team 6 and Team 4, before that version of the head is
+   used in a run.
+
+A change to Team 4's fixture is caught separately. The script stops if `kas_v2_fixture.npz` does not match the sha256 in
+its JSON, and Team 6's `KASCodec` refuses a fixture with any other hash.
 
 ## Provenance
 

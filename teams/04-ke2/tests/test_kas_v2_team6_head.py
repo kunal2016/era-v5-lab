@@ -41,6 +41,16 @@ def test_team6_head_matches_fixture_cpu(check):
     assert rep["pass"], _failed(rep)
 
 
+def test_report_labels_derived_rows(check):
+    rep = check.run(check.REPO, "cpu", table=FULL)
+    for name, v in rep["checks"].items():
+        derived = name.startswith(("F6b_", "D1_", "T3_"))
+        assert v["reference"].startswith("derived") == derived, (name, v["reference"])
+    assert "P0_team6_kas_v2_py_matches_pinned" in rep["checks"]
+    assert check.reference_of("T3_head_byte_path_all_ids_float64_abs").startswith("derived")
+    assert not check.reference_of("T2_codes_fp32_sha256_matches").startswith("derived")
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device")
 def test_team6_head_matches_fixture_cuda(check):
     rep = check.run(check.REPO, "cuda", table=FULL)

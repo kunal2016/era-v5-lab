@@ -20,6 +20,10 @@ Fixture: teams/04-ke2/fixtures/kas_v2 (kas_v2_fixture.npz + .json); tolerances c
   T3 head (--table)      the head's byte path on all 131,072 ids vs the README equations   float64 1e-10 abs,
                          float32 1e-5 of row max
   P  parameters          names, shapes and the optimizer group the 28 Nov shape rule gives each (information only)
+  P0 pinned hash         Team 6's kas_v2.py equals PINNED_TEAM6_SHA256 (information; if not, results/ is stale)
+
+Every row of the JSON report starts with a "reference" label saying what it is compared with; the F6b, D1 and T3
+rows say "derived".
 
 Usage, from the repository root:
   python -I teams/04-ke2/handoff/kas_v2_team6/check_team6_kas_head.py [--device cpu|cuda] [--table] [--out report.json]
@@ -50,6 +54,32 @@ T6 = "teams/06-performance/models/kas_v2.py"
 TABLE = "teams/04-ke2/results/tables/p1536-s0/raw_table_P32.npz"
 PARAMS = ("W_out", "beta", "unigram", "tok_u", "tok_c")
 GRAD_TOL = {"float64": 1e-10, "float32": 1e-5}
+# sha256 (LF) of teams/06-performance/models/kas_v2.py that results/ was produced from. When Team 6 changes the file,
+# this no longer matches: rerun the check, and update this value and the README with the new reports (README).
+PINNED_TEAM6_SHA256 = "4d1ad1efb79ef3dc425156eae7b119348ab50d3cd3b2d8549c7c11ebb0c756b7"
+# What each row of the report is compared with. F6b, D1 and T3 are derived: the fixture has no values for them.
+REFERENCES = (
+    ("P0_", "pin: PINNED_TEAM6_SHA256 in this script and the README"),
+    (
+        "F6b_",
+        "derived: the README equations in float64, with a mask that drops 10 of the 48 rows",
+    ),
+    (
+        "D1_",
+        "derived: autograd of the README equations in float64 (the fixture has no reference gradients)",
+    ),
+    (
+        "T1_",
+        "Team 4's raw table: teams/04-ke2/results/tables/p1536-s0/raw_table_P32.npz",
+    ),
+    ("T2_", "fixture: the full-table fp32 and bf16 sha256 in kas_v2_fixture.json"),
+    ("T3_", "derived: the README equations in float64, on all 131,072 ids"),
+    ("F", "fixture: the arrays in kas_v2_fixture.npz"),
+)
+
+
+def reference_of(name: str) -> str:
+    return next(ref for prefix, ref in REFERENCES if name.startswith(prefix))
 
 
 def load_module(path: Path, name: str):
@@ -193,6 +223,7 @@ def run(
         "provenance": {
             "lab_commit": lab_commit or git_head(ctx.lab),
             "team6_kas_v2_py_sha256_lf": sha256_text(ctx.lab / T6),
+            "team6_kas_v2_py_pinned_sha256": PINNED_TEAM6_SHA256,
             "fixture_npz_sha256": meta["npz_sha256"],
             "fixture_json_sha256_lf": sha256_text(
                 ctx.lab / FIX / "kas_v2_fixture.json"
@@ -433,6 +464,21 @@ def run(
         record("T3_head_byte_path_all_ids_float64_abs", worst64, tol64)
         record("T3_head_byte_path_all_ids_float32_rel_to_row_max", worst32, tol32)
 
+    # P0 the pinned hash (information: a mismatch means results/ is stale, not that the head is wrong)
+    pinned = rep["provenance"]["team6_kas_v2_py_sha256_lf"] == PINNED_TEAM6_SHA256
+    p0 = {
+        "value": pinned,
+        "info": "kas_v2.py equals the pinned file"
+        if pinned
+        else "kas_v2.py changed since the pin: commit these reports and update the pin (README)",
+    }
+    # Label every row with what it is compared with, first in each entry
+    checks = {"P0_team6_kas_v2_py_matches_pinned": p0, **C}
+    rep["checks"] = {
+        name: {"reference": reference_of(name), **v} for name, v in checks.items()
+    }
+    C = rep["checks"]
+
     rep["pass"] = all(v.get("pass", True) for v in C.values())
     rep["seconds"] = round(time.time() - t0, 1)
     return rep
@@ -452,7 +498,8 @@ def summary_lines(rep: dict) -> list[str]:
                 shown = f"{max(val.values()):.3g}"
             else:
                 shown = f"{val:.3g}" if isinstance(val, float) else ""
-        lines.append(f"{status}  {name}  {shown}".rstrip())
+        tag = "  [derived]" if v.get("reference", "").startswith("derived") else ""
+        lines.append(f"{status}  {name}  {shown}{tag}".rstrip())
     lines.append(
         f"OVERALL {'PASS' if rep['pass'] else 'FAIL'} ({rep['seconds']} s, device {rep['environment']['device']})"
     )
