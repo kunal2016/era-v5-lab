@@ -1,10 +1,10 @@
 # G6 Lab 5: Independent loader and resume evidence review
 
-**Review date:** 29 November 2026  
-**Team 6 loader PR #991 commit:** `adb14dc784f8de05f7181963b434072807d22b1d`  
-**Team 6 acceptance-test PR #949 commit:** `84e3680106fbe6cb9fb8c6c82416c4cafed3200f`  
-**Reviewer:** @AJJAPUSIVA, Team 6 Performance  
-**Scope:** Independent source review and reproducible loader contract / resume verification  
+**Review date:** 29 November 2026
+**Team 6 loader PR #991 commit:** `adb14dc784f8de05f7181963b434072807d22b1d`
+**Team 6 acceptance-test PR #949 commit:** `84e3680106fbe6cb9fb8c6c82416c4cafed3200f`
+**Reviewer:** @AJJAPUSIVA, Team 6 Performance
+**Scope:** Independent source review and reproducible loader contract / resume verification
 **Status:** Source findings confirmed. Runtime commands not run by this reviewer yet.
 
 ## Scope and ownership
