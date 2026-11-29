@@ -16,7 +16,11 @@ def parameter(shape=(16, 16)):
 
 
 def baseline_step(p, buf, grad, *, lr=0.02, momentum=0.95, nesterov=True, weight_decay=0.0):
-    """Pre-guard native update, retaining foreach and batched numerical operations."""
+    """Pre-guard native update, retaining foreach and batched numerical operations.
+
+    Keep this reference in sync with any future change to the native Muon update;
+    otherwise parity could pass against a stale algorithm.
+    """
     torch._foreach_lerp_([buf], [grad], 1 - momentum)
     gs = torch._foreach_lerp([grad], [buf], momentum) if nesterov else [buf]
     u = zeropower_batched(torch.stack(gs), 5)[0]
@@ -51,7 +55,14 @@ def test_first_idle_is_lazy_and_activation_matches_fresh(idle):
         p.grad = torch.zeros_like(p) if idle == "zero" else None
         opt.step()
     assert p not in opt.state
-    assert opt.state_dict()["state"] == {}
+    stream = io.BytesIO()
+    torch.save(opt.state_dict(), stream)
+    stream.seek(0)
+    saved = torch.load(stream, weights_only=True)
+    assert saved["state"] == {}
+    opt = Muon([p], lr=0.02)
+    opt.load_state_dict(saved)
+    assert p not in opt.state
     p.grad = torch.randn_like(p)
     q.grad = p.grad.clone()
     opt.step()
