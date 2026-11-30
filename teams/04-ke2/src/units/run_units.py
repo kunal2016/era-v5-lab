@@ -1,0 +1,61 @@
+"""Train Team 5's week-2 model on a unit list, with one of the unseen-unit methods (design task 1, task 000).
+
+Usage: the unit options below, then ``--`` and the usual ``train_week2.py`` arguments, unchanged:
+
+    python teams/04-ke2/src/units/run_units.py --units-tokenizer U.json --base-tokenizer p1536.json \
+        --counts counts_U.json --method bytes_only_rare --min-count 1 -- \
+        --config teams/05-architecture/configs/arms/ke2_units/u49m.yaml --tokenizer U.json --byte-table U.npz ...
+
+``--tokenizer-release units`` is added for you. The trainer, its checks, its data path and its evaluation are
+Team 5's; this file only installs the unit handling (``methods.install``) and records it in the run's artifacts.
+The p1536 baseline runs through the same path (unit list = base), so every arm gets the same prior policy.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[1]
+HARNESS = Path(__file__).resolve().parents[3] / "05-architecture" / "harness"
+for p in (SRC, HARNESS):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from units.methods import METHODS, UnitSettings, install  # noqa: E402
+
+
+def parse(argv):
+    if "--" not in argv:
+        raise SystemExit("Give the unit options, then --, then the train_week2.py arguments")
+    split = argv.index("--")
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--units-tokenizer", type=Path, required=True)
+    p.add_argument("--base-tokenizer", type=Path, required=True)
+    p.add_argument("--counts", type=Path, required=True, help="counts.py output on the same training text")
+    p.add_argument("--method", choices=METHODS, default="plain")
+    p.add_argument("--min-count", type=int, default=1)
+    p.add_argument("--holdout-frac", type=float, default=0.0, help="share of new units kept out of training")
+    p.add_argument("--holdout-seed", type=int, default=0)
+    unit_args = p.parse_args(argv[:split])
+    rest = argv[split + 1 :]
+    if "--tokenizer-release" not in rest:
+        rest += ["--tokenizer-release", "units"]
+    return unit_args, rest
+
+
+def main(argv=None):
+    unit_args, rest = parse(list(sys.argv[1:] if argv is None else argv))
+    settings = UnitSettings(unit_args.units_tokenizer, unit_args.base_tokenizer, unit_args.counts,
+                            method=unit_args.method, min_count=unit_args.min_count,
+                            holdout_frac=unit_args.holdout_frac, holdout_seed=unit_args.holdout_seed)
+    import train_week2
+
+    install(settings, train_module=train_week2)
+    sys.argv = [str(HARNESS / "train_week2.py"), *rest]
+    return train_week2.main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
