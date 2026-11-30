@@ -2,12 +2,15 @@
 
 Each test first checks the valid synthetic factory, then injects one defect and
 requires its specific diagnostic. Production loader coverage belongs to #991;
-these two negative controls ensure that checker success is not vacuous.
+these negative controls ensure that checker success is not vacuous. The constant-ID
+control is a strict expected failure until #1002 lands.
 """
 from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+
+import pytest
 
 from dataio.synthetic_loader import SyntheticContractLoader, make_loader
 
@@ -50,3 +53,23 @@ def test_checker_rejects_a_consuming_peek():
 
     problems = contract.check(lambda rank, world: ConsumingPeek(rank, world), steps=8, cut=2, world=2)
     assert any("changes when called twice" in problem for problem in problems), problems
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Constant next_batch_id() is not rejected yet; remove with https://github.com/theschoolofai/era-v5-lab/pull/1002",
+)
+def test_checker_rejects_a_constant_next_batch_id():
+    assert contract.check(make_loader, steps=8, cut=2, world=2) == []
+
+    class ConstantBatchId(SyntheticContractLoader):
+        def __init__(self, rank, world):
+            super().__init__(rank, world)
+            # Correct for batch zero; stale after next(), restore or add_skip().
+            self._constant_id = super().next_batch_id()
+
+        def next_batch_id(self):
+            return dict(self._constant_id)
+
+    problems = contract.check(ConstantBatchId, steps=8, cut=2, world=2)
+    assert any("next_batch_id() did not change after next()" in problem for problem in problems), problems
