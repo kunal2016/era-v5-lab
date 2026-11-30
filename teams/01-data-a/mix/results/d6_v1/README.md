@@ -29,6 +29,7 @@ analysis/                    outputs of analyze.py and of the scripts below, for
   parts/*.md                   the markdown tables behind d6_mix_v1.md (lane tables, fit, leave-one-out, best mix, science / math / Indic checks)
   logs/*.txt                   stdout of the commands below (d6_v1_s3.py prints parts/s3_bestmix.md)
 scripts/                     d6_v1.py, d6_v1_tables.py, d6_v1_extra.py, d6_v1_s3.py (see below)
+evidence/                    B4 leak, F2 and canary checks of the 73 proxy shards, and the skipped H3 (evidence/README.md)
 ```
 
 `caps_noindic.yaml` (the objective of W1, with a comment on why Indic is left out) is in `teams/01-data-a/mix/weights/` next to `caps.yaml` (the place `analyze.py --caps` reads by default).
