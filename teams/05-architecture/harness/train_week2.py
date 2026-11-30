@@ -29,6 +29,7 @@ from week2.evaluation import EVAL_BATCH_TOKENS, evaluate, token_nll
 from week2.optim import Optimizers, build_optimizer, describe, lr_scale, set_lr_scale
 from week2 import tst as tst_mod
 from week2.team7_checkpoints import CheckpointProgress, write_native_checkpoint
+from week2 import mixture_source
 
 
 class JsonWriter:
@@ -185,11 +186,23 @@ def main():
         "config",
         "tokenizer",
         "byte-table",
-        "train-data",
         "heldout-data",
         "out",
     ]:
         p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--train-data", type=Path, help="Training JSONL (not with --mixture-config)")
+    p.add_argument(
+        "--mixture-config",
+        type=Path,
+        help="Team 6's mixture loader config (#991, dataio.mixture) as the batch source instead of --train-data; "
+        "needs run.pack (its rows are #890's packed format) and --leak-check",
+    )
+    p.add_argument(
+        "--leak-check",
+        type=Path,
+        help="With --mixture-config: Data A's leak_summary.json (teams/01-data-a/shards/leak_check.py) covering the "
+        "loader's shards against the validation shards; the run refuses to start without it (TSAI's #1006 review)",
+    )
     p.add_argument(
         "--runtime",
         type=Path,
@@ -286,6 +299,8 @@ def main():
         "design task 3). A resume inside the window continues the saved one and ignores this flag.",
     )
     args = p.parse_args()
+    if (args.train_data is None) == (args.mixture_config is None):
+        p.error("Give exactly one of --train-data and --mixture-config")
     if args.resume_allow_change and (not args.resume_committed or not args.smoke):
         p.error("--resume-allow-change needs --resume-committed and --smoke")
     if args.expert_load_every < 0:
@@ -386,7 +401,50 @@ def main():
         p.error("Model/tokenizer vocabulary mismatch")
     if artifacts.pos_dim != cfg["model"]["ke_max_pos"]:
         p.error("Byte-table P differs from model config")
-    train_hash = sha256(args.train_data)
+    mixture = None
+    leak_record = None
+    if args.mixture_config is not None:
+        # Team 6's loader (#991) gives #890's packed rows; the trainer reads them as it reads its own packed rows.
+        if not cfg["run"].get("pack", False):
+            p.error("--mixture-config needs run.pack: true (the loader's rows are #890's packed format)")
+        # The G5 trainer is one process: the loader is built for data-parallel rank 0 of 1. On N processes every
+        # rank would read the whole global batch and the data would repeat (#1006 review), so refuse.
+        if int(os.environ.get("WORLD_SIZE", "1")) != 1:
+            p.error("--mixture-config supports one process only (WORLD_SIZE must be 1)")
+        try:
+            mixture = mixture_source.MixtureStream(
+                mixture_source.load_loader(args.mixture_config),
+                cfg["run"]["batch_size"], cfg["model"]["block_size"],
+            )
+        except (RuntimeError, ValueError) as error:
+            p.error(f"--mixture-config: {error}")
+        # Held-out guard (TSAI's review of #1006): the exact-document overlap check below reads a JSONL file and
+        # cannot see shards, so a leak check that covers the loader's shards is required instead.
+        if args.leak_check is None:
+            p.error("--mixture-config needs --leak-check: Data A's leak_summary.json covering these shards "
+                    "(teams/01-data-a/shards/leak_check.py)")
+        try:
+            summary = json.loads(args.leak_check.read_text(encoding="utf8"))
+        except (OSError, ValueError) as error:
+            p.error(f"--leak-check: {error}")
+        problems = mixture_source.check_leak_summary(summary, mixture.shards(), mixture.shard_manifest())
+        if problems:
+            p.error("--leak-check: " + "; ".join(problems))
+        sets = summary.get("sets") or {}
+        leak_record = {
+            "path": str(args.leak_check),
+            "sha256": sha256(args.leak_check),
+            "train_shard_list_sha256": (sets.get("train") or {}).get("shard_list_sha256"),
+            "validation_shard_list_sha256": (sets.get("validation") or {}).get("shard_list_sha256"),
+            "validation_shards": (sets.get("validation") or {}).get("shards"),
+            "pairs": summary["leaks"]["pairs"],
+            "code_sha256": (summary.get("settings") or {}).get("code_sha256"),
+        }
+        train_hash = "mixture:" + str(mixture.identity()) + ":" + str(mixture.shard_manifest())
+    else:
+        if args.leak_check is not None:
+            p.error("--leak-check applies to --mixture-config only (a JSONL training file gets the exact overlap check)")
+        train_hash = sha256(args.train_data)
     heldout_hash = sha256(args.heldout_data)
     if train_hash == heldout_hash:
         p.error("Training and holdout files are identical")
@@ -394,11 +452,15 @@ def main():
     # Packed rows end each training document with EOS as its last target (#890, D3: as Team 6's
     # loader and the shards do). Unpacked training and held-out data are unchanged.
     train_eos = None
-    if cfg["run"].get("pack", False):
+    if cfg["run"].get("pack", False) and mixture is None:  # the mixture loader writes EOS itself
         train_eos = getattr(artifacts, "eos_id", None)
         if train_eos is None:
             p.error("run.pack needs the tokenizer's end-of-document token <|endoftext|>")
-    train = DocumentWindows(args.train_data, artifacts, cfg["model"]["block_size"], eos_id=train_eos)
+    # With the mixture loader the batches come from shard-v1 shards, which this exact-document check cannot read;
+    # --leak-check (Data A's leak check over those shards, checked above) guards held-out text instead.
+    train = None if mixture is not None else DocumentWindows(
+        args.train_data, artifacts, cfg["model"]["block_size"], eos_id=train_eos
+    )
     val = DocumentWindows(
         args.heldout_data,
         artifacts,
@@ -408,7 +470,7 @@ def main():
     )
     if data_load_started is not None:
         data_load_seconds = time.perf_counter() - data_load_started
-    if train.document_hashes & val.document_hashes:
+    if train is not None and train.document_hashes & val.document_hashes:
         p.error("Exact document overlap between train and holdout")
     if args.heldout_sha256:
         lines = [
@@ -455,7 +517,7 @@ def main():
     model = LanguageModel(cfg["model"], artifacts.bytes, artifacts.lengths).to(device)
     # Use the optimizer selected by the resolved arm configuration.
     optimizer = build_optimizer(model, cfg["optim"])
-    stream = BatchStream(
+    stream = mixture if mixture is not None else BatchStream(
         train, cfg["run"]["batch_size"], seed,
         pack=bool(cfg["run"].get("pack", False)), pool=cfg["run"].get("pack_pool", 16),
     )
@@ -486,6 +548,9 @@ def main():
         "smoke": args.smoke,
         "consolidate_step_checks": args.consolidate_step_checks,
     }
+    if leak_record is not None:
+        # Only loader runs carry it, so a JSONL run's identity (and its checkpoints) stay as before.
+        identity["leak_check_sha256"] = leak_record["sha256"]
     if artifacts.normalize_input:
         identity["bpb_policy"] = (
             f"original UTF-8 bytes, with {args.tokenizer_release} tokenizer normalization"
@@ -528,7 +593,12 @@ def main():
         "g8_external_writer": bool(args.logger_factory),
         "expert_load_every": args.expert_load_every,
         "token_budget_note": "Input positions include right padding; scored tokens/bytes reported separately",
-        "train_documents": train.document_count,
+        "train_documents": None if train is None else train.document_count,
+        "batch_source": (
+            {"mixture_config": str(args.mixture_config), "config_sha256": mixture.identity(),
+             "shard_manifest_sha256": mixture.shard_manifest(), "leak_check": leak_record}
+            if mixture is not None else "train_data"
+        ),
         "heldout_documents": val.document_count,
     }
     if data_load_started is not None:
