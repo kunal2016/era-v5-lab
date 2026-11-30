@@ -231,14 +231,15 @@ the key names, and that the answer cells are empty.
 - No Python loops over tokens, documents, sentences or pairs: yes. Loops remain over the runs, language pairs, bands
   and encoders (the strata), the readers, the parts read and the files written
 
-Command:
+Command, from a worktree kept with FLORES+ in its own folder ("FLORES+" below; the run of 23 Nov, in the log, read it
+from a folder next to the repository, before it was moved):
 
 ```sh
 rm -rf out/e5d_flores && mkdir -p out && {
 echo "start $(date -u +%Y-%m-%dT%H:%M:%SZ) commit $(git rev-parse --short HEAD) $(uname -m) $(python3 --version)"
 T0=$(date +%s)
 step() { local s=$(date +%s); echo "== $*"; "$@" || { echo "FAILED: $*"; return 1; }; echo "-- $(( $(date +%s) - s )) s"; }
-step python3 -B teams/01-data-a/dedup/h3_e5d_flores.py build --flores-dir ../flores_plus --out out/e5d_flores &&
+step python3 -B teams/01-data-a/dedup/h3_e5d_flores.py build --flores-dir "$FLORES_DIR" --out out/e5d_flores &&
 step python3 -B teams/01-data-a/dedup/h3.py --config teams/01-data-a/dedup/h3_e5d_flores.json &&
 step python3 -B teams/01-data-a/dedup/h3.py --config teams/01-data-a/dedup/h3_e5d_flores_t07.json &&
 step python3 -B teams/01-data-a/dedup/h3_e5d_sheets.py --config teams/01-data-a/dedup/h3_e5d_flores_sheets.json &&
@@ -559,11 +560,13 @@ itself), so it stays with `tests/test_dedup_h3.py`.
 - No Python loops over tokens, documents, sentences or pairs in the new scripts: yes. Loops remain over the layouts,
   the dedup.py modes, the cases, the language pairs, the packs written and the gold files
 
-Command, from the repository root (inputs outside the repository: the diagnosis packs in `../../../All-parquets`,
-FLORES+ devtest in `../flores_plus`, `../known_pairs.parquet` and `../real_translations.csv`):
+Command, from the root of a worktree kept with FLORES+ in its own folder ("FLORES+" below). Inputs outside the
+repository: the diagnosis packs (`DIAG_DIR`, by default `../../../All-parquets`), FLORES+ devtest (`FLORES_DIR`, no
+default), `KNOWN_PAIRS` and `REAL_TRANSLATIONS` (by default `../known_pairs.parquet` and `../real_translations.csv`). Step 0 runs `h3_flores_check.py` on the diagnosis packs and stops if any holds
+FLORES+ text.
 
 ```sh
-mkdir -p out && zsh teams/01-data-a/dedup/run_h3_harm.sh 2>&1 | tee out/h3harm.log
+mkdir -p out && FLORES_DIR=<the FLORES+ folder> zsh teams/01-data-a/dedup/run_h3_harm.sh 2>&1 | tee out/h3harm.log
 ```
 
 Last lines of output:
@@ -583,6 +586,80 @@ wall seconds: 359
 The full console log is `teams/01-data-a/jobs/logs/2026-11-23-h3-harm-cases.txt`. The folder
 `teams/01-data-a/jobs/logs/2026-11-23-h3-harm-cases/` holds `harm_cases.json` (every planted pair's result, the margin)
 and `plants.csv` and `plants.json` (the planted pairs and the inputs' sha256): IDs, scores and counts only.
+
+## FLORES+
+
+FLORES+ (FLORES-200: `openlanguagedata/flores_plus` on Hugging Face, revision `e707e62e`; CC-BY-SA-4.0, gated) is an
+evaluation set. H3's tests read its devtest split only, in eng_Latn, hin_Deva, san_Deva and ory_Orya: the harm
+check's planted cases (`h3_harm_plant.py`) and E5d's FLORES+ test sheets (`h3_e5d_flores.py`). The dev split is not
+used. Whoever holds it is on the eval access list (`teams/09-evaluation/firewall/access_list.md`, section 4;
+theschoolofai/era-v5-lab#1044).
+
+It is kept apart from the Data A corpus samples (`eval_firewall.md`, section 4, rule 4):
+
+- **Its own folder,** `FLORES_DIR`, outside the repository and not next to it. `h3_e5d_flores.py` and
+  `h3_harm_plant.py` refuse a `--flores-dir` inside the repository, in the folder that holds it, or next to it, and
+  `run_h3_harm.sh` has no default for it.
+- **Its own Hugging Face cache:** download with `HF_HOME` set inside the eval folder, never into the default cache
+  that holds corpus downloads. Accept the terms on the dataset page first.
+
+  ```sh
+  export FLORES_DIR=<eval folder>/flores_plus HF_HOME=<eval folder>/hf_home
+  hf auth login
+  hf download openlanguagedata/flores_plus --repo-type dataset --revision e707e62e762a9e2faca3933aa315f4665cc3cd8f \
+      --include devtest/eng_Latn.jsonl devtest/hin_Deva.jsonl devtest/san_Deva.jsonl devtest/ory_Orya.jsonl \
+      --local-dir "$FLORES_DIR"
+  ```
+
+- **Its outputs:** the files that hold its text (`out/e5d_flores`, the reader zips made from it, `out/h3harm` and
+  `out/h3harm_cache`) are written by a worktree of the repository kept in the eval folder, never by the one with the
+  corpus samples. Committed logs and summaries hold IDs, hashes and counts only.
+
+### The FLORES check
+
+`h3_flores_check.py` makes sure that no FLORES+ text, dev or devtest, has reached H3's inputs (TSAI on
+theschoolofai/era-v5-lab#1044). It runs G9's `decontam_check.py` with the FLORES-200 fingerprints only
+(`--benchmarks flores200`: dev and devtest, in the 10 pack languages and English) on every Parquet part that `h3.py`
+reads for the same inputs. It exits 1 if a train document is flagged, and 2 if it cannot run. A flagged held-out
+document is reported, without failing. It reads no FLORES+ file and writes IDs, FLORES+ items and offsets only. Run it
+before `h3.py` on new inputs; `run_h3_harm.sh` runs it on the diagnosis packs as step 0. A flagged document may be a
+real copy of a Wikinews, Wikivoyage or Wikibooks page, the sources of FLORES+'s English: stop, and report its ID and
+offset to G9 and TSAI, never its text.
+
+What it cannot see: G9's fingerprints keep a 13-word run of each item, or the whole item when it has 8 to 12 words, so
+461 of FLORES-200's 22,099 items, those under 8 words, have no fingerprint, and a lone sentence that short is not
+found. H3's FLORES+ test data is always found: each test document is a block of 8 devtest sentences, and every one of
+the 126 blocks holds at least 5 sentences of 8 words or more, in each of the four languages (counted on the devtest
+files, words split at spaces).
+
+```sh
+python3 -I teams/01-data-a/dedup/h3_flores_check.py --config teams/01-data-a/jobs/2026-11-18-h3-e5c/h3.json \
+    --out out/h3_flores_check
+python3 -I teams/01-data-a/dedup/h3_flores_check.py --inputs out/tokenizer_sample_v0_clean --out out/h3_flores_check
+```
+
+Speed and end-to-end check (`teams/01-data-a/jobs/logs/2026-11-30-h3-flores-check.txt`):
+
+- Hardware: Apple laptop, CPU (Darwin arm64); Python 3.12.10, pyarrow 23.0.1
+- E5c's input (the #244 cleaning of sample v0, 23 parts, 417,176 documents): 1,397 s wall from a cold start, peak
+  memory 227 MB. Almost all of it is G9's `decontam_check.py`, which checks one document at a time; hashing the parts
+  takes 0.6 s
+- The nine diagnosis packs (4,500 documents): 34 s, clean
+- Sync check: not applicable, no torch is used
+- No Python loops over documents in `h3_flores_check.py`: the loops run over the parts and the flagged lines printed
+
+On E5c's input the check fails, exit 1, on three English train documents that hold a whole FLORES+ English sentence:
+
+| Part | doc_id | FLORES+ item |
+|---|---|---|
+| `train/en-dclm/part-00000` | `5e57e2defd59212e` | `dev:eng_Latn:794` |
+| `train/en-fineweb-edu/part-00000` | `eeaa4172ab3909a5` | `devtest:eng_Latn:350` |
+| `train/en-nemotroncc/part-00001` | `f03533d93252235a` | `devtest:eng_Latn:442` |
+
+G9 has reviewed all three (`teams/09-evaluation/results/tokenizer_sample_scan/verdicts_v0-clean.csv`) as
+"translation-source": the original wiki page of a FLORES English sentence, not a copy of H3's FLORES+ test data. The
+check finds the same three as G9's scan. Whether it should accept hits G9 has reviewed is for TSAI to decide; until
+then it fails on them.
 
 ## Tests
 
@@ -609,8 +686,8 @@ python3 -B -m pytest teams/01-data-a/dedup/tests/test_h3_e5d_sheets.py teams/01-
 ```
 
 ```text
-.......................................................                  [100%]
-55 passed in 2.51s
+..........................................................               [100%]
+58 passed in 2.30s
 ```
 
 They check that a sheet has only its five columns and no doc_id, pack or score. They also check:
@@ -627,7 +704,7 @@ They check that a sheet has only its five columns and no doc_id, pack or score. 
 - a document changed since the run, an incomplete run, runs that split sentences differently or do not record how,
   and bad configs are refused;
 - the FLORES packs, the controls and the FLORES+ `.jsonl` input are built as described, and languages with different
-  sentence ids are refused;
+  sentence ids are refused, as is a FLORES folder inside the repository, in the folder that holds it, or next to it;
 - the check catches a sheet that is not blind or not the key's, a text that is not the key's sentences or is on the
   wrong side, filled-in answer cells and a missing `sentences.parquet`;
 - the generator and the check work end to end without a model.
@@ -720,13 +797,46 @@ python3 -B -m pytest teams/01-data-a/dedup/tests/test_h3_harm_plant.py teams/01-
 ```
 
 ```text
-.....................                                                    [100%]
-21 passed in 0.80s
+......................                                                   [100%]
+22 passed in 0.80s
 ```
 
 They check which pairs each layout gets and where their documents go (the FLORES+ blocks in their packs, distinct
 blocks, marked IDs, the Sanskrit half of a web pair held out), and that unknown web pairs, FLORES+ files with different
-sentence ids and a missing layout are refused. On hand-written run outputs, they check that a layout passes when the
+sentence ids, a FLORES+ folder next to the repository and a missing layout are refused. On hand-written run outputs, they check that a layout passes when the
 qualifying plant is removed, including a web pair removed through its original page, and that a real removal is listed;
 and that the check fails when a qualifying plant stays, another plant goes, a held-out document is removed, gold is
 removed, removal off changes the remove list, or candidates are left unverified. Every ID in them is made up.
+
+The FLORES check:
+
+```sh
+python3 -B -m pytest teams/01-data-a/dedup/tests/test_h3_flores_check.py -q -rs -p no:cacheprovider
+```
+
+```text
+.........                                                                [100%]
+9 passed in 8.86s
+```
+
+They check, with a stand-in for `decontam_check.py`, that clean inputs pass with every part's sha256 and counts; that a
+flagged train document fails with exit 1 and is listed by split, part and ID with no text; that a flagged held-out
+document is reported without failing; that `--config` names the inputs; and that a part without a text column, a
+missing inputs folder and a failing `decontam_check.py` exit 2, with no local path in the outputs. The last test runs
+G9's `decontam_check.py` with the FLORES-200 fingerprints on made-up text and expects nothing flagged. Every text in
+them is made up.
+
+The FLORES+ download of the encoder check (`h3_checks/labse_check.py`):
+
+```sh
+python3 -B -m pytest teams/01-data-a/dedup/tests/test_labse_check.py -q -rs -p no:cacheprovider
+```
+
+```text
+.....                                                                    [100%]
+5 passed in 0.14s
+```
+
+They check that the download is refused without `HF_HOME`, or with `HF_HOME` in the default Hugging Face cache, and
+that it goes ahead with a cache of its own, with a stand-in for `datasets`, so nothing is downloaded; and that
+`--flores-dir` needs no download.
