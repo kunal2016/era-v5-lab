@@ -13,6 +13,7 @@ TSAI's check for D6: "proxy runs with error bars". This note reports 16 proxy ru
 * Code share is well determined (H1 beta -0.115 per ln-unit, SE 0.011). More math lowers math bpb (Mup: H1 -0.037, H2 -0.027; negative in both seeds). Doubling science did not lower science bpb: science tracks English.
 * Indic: no Indic lane (H1 pooled, indic_mean, H2) passes the decision rule; the few single-slice passes (kn, gu, pa, or) are seed noise (section 8); with paired SEs only Cup stands out (+0.009, t 3.3). Seed 1235 is lower than 1234 on Indic in every arm by about the same amount, so the gap is a shared shift.
 * Predicted best mix **W1**: english 0.335, code 0.292, code-adjacent 0.100, math 0.148, science 0.045, indic 0.080. Predicted change of the 5-lane objective vs B0: **-0.0208 [-0.0270, -0.0147]** bpb. It is a trade (English +0.036, science +0.035; code -0.061, code-adjacent -0.073, math -0.040), the interval counts parameter uncertainty only, and **no mix near W1 has been run yet** (the check runs are pending, section 7).
+* W1 is the mix this proxy prefers, not a production mix: at #959's supply and four-read limit neither B0 nor W1 fits, and W1 would need about 2.6T more unique tokens of code, code-adjacent, math and Indic (section 12). The production mixture stays as it is.
 
 ## 2. Setup
 
@@ -173,7 +174,7 @@ Re-optimised over 2,000 parameter draws (2.5 / 50 / 97.5 percentile): english 0.
 
 ## 7. Check runs (pending)
 
-None of these has been run. The criteria below are written before the runs; I propose them for review. Pairing by seed needs a B0 run at every seed used.
+None of these has been run. The criteria below are written before the runs; I propose them for review. Pairing by seed needs a B0 run at every seed used. **They are frozen in [`d6_check_plan_v1.md`](d6_check_plan_v1.md)**, pushed before the first launch, which also adds a second seed for Sswap, each seed's deltas and rules for lane-level regressions; where the two differ, the plan holds.
 
 | run | what it tests | confirms | refutes |
 |---|---|---|---|
@@ -211,7 +212,8 @@ Slope of the delta on ln(math weight ratio) over the 7 arms: H1 -0.058 (SE 0.008
 
 ## 9. Deviations and limits
 
-* **Model.** 92M dense with Muon on every 2D matrix including the tied embedding, instead of the 49M KAS-head model in the brief. Muon on the tied embedding is new with TSAI's 28 Nov grouping rule (embeddings used AdamW before), so B0 seed 1234 was run first and checked. It trained stably: its 500-step mean loss falls in every window and the grad norm window mean goes from 2.3 to 0.38. All 16 runs have finite losses. 13 of 16 runs have a 500-step window where mean loss rises (by up to 0.21, counting the last window of 103 steps; the training loss mixes lanes), and single-step grad norms reach up to 17.2 before the clip at 1.0.
+* **Model and tokens, against the brief.** D5's task defines a proxy run as 49M, 500M tokens and 2 seeds; D6's task asks for proxy runs without repeating a size, and the brief's rule for architecture experiments allows 49M to 100M parameters and 100M to 500M tokens with at least 2 seeds. D6 uses 92M dense, 100M tokens and 2 seeds; Kunal's D5 arms are planned on the same setup so that they compare with its baseline. I have asked TSAI whether this is acceptable (G1, 30 Nov; review point 2 on #1046).
+* **Model.** 92M dense with Muon on every 2D matrix including the tied embedding, not the 49M KAS-head model. Muon on the tied embedding is new with TSAI's 28 Nov grouping rule (embeddings used AdamW before), so B0 seed 1234 was run first and checked. It trained stably: its 500-step mean loss falls in every window and the grad norm window mean goes from 2.3 to 0.38. All 16 runs have finite losses. 13 of 16 runs have a 500-step window where mean loss rises (by up to 0.21, counting the last window of 103 steps; the training loss mixes lanes), and single-step grad norms reach up to 17.2 before the clip at 1.0.
 * **Tokens.** 100M per run, because English supply is 70.7M (500M would repeat English). Eup uses 92% of the English pack and Mup 77% of the math pack, both in the first epoch. Whether 100M tokens on a 92M model carries over to a longer run is not shown.
 * **Data.** H3 skipped, so hi-en translations of held-out documents may remain in train (section 2; likely none: earlier H3 runs on the sample found no pair with a held-out document).
 * **Seeds.** Two per arm: 8 df for noise. Seed effects are partly shared across arms, so the unpaired range overstates and the paired SE may understate the noise.
@@ -236,8 +238,45 @@ Everything is under `teams/01-data-a/mix/` (paths in the bullets are relative to
 
 The release also has `SHA256SUMS` (the three lines above; a fourth release asset, uploaded with the other three). The exact commands (download the release and check it with `shasum -a 256 -c SHA256SUMS`, unpack the docs tar with `-C teams/01-data-a/mix/results/d6_v1/runs`, run `analyze.py` with `--runs-dir teams/01-data-a/mix/results/d6_v1/runs --out teams/01-data-a/mix/results/d6_v1/analysis`, run it again with `--caps teams/01-data-a/mix/weights/caps_noindic.yaml` for W1, then the four scripts) are in `teams/01-data-a/mix/results/d6_v1/README.md`; they are not repeated here.
 
-Tests: `PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider teams/01-data-a/mix/proxy/tests -q` gives 131 tests: 129 pass and 2 are skipped without the real data files (all 131 pass with them). Training one run (Modal path `proxy/modal_app.py`) is described in `proxy/README.md`.
+Tests: `PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider teams/01-data-a/mix/proxy/tests -q` gives 183 tests: 180 pass and 3 are skipped without the real data files (all 183 pass with them). Training one run (Modal path `proxy/modal_app.py`) is described in `proxy/README.md`.
 
 ## 11. Cost
 
-About $15–16 of Modal H100 time for the probe and the 16 runs (about 11 minutes of training plus scoring per run; H100 at $4.30/h in the cost guard). The check runs (W1 x 3, B0 seed 1236, Sswap) are 5 more runs, about $5 at the same rate.
+About $15–16 of Modal H100 time for the probe and the 16 runs (about 11 minutes of training plus scoring per run; H100 at $4.30/h in the cost guard). The check runs (W1 x 3, B0 seed 1236, Sswap x 2) are 6 more runs, about $6 at the same rate.
+
+## 12. W1 against production supply (#959) and the Indic split (#1038)
+
+**W1 is the mix this proxy prefers. It is not a production mix.** The check below uses #959's Stage 1 size (20T tokens), its four-read rule ("each dataset may be read at most 4 times"), and its unique-token supply (draft `43854e40`, raw, p1536 tokens). Reads = share × 20T / supply.
+
+| lane | supply (B) | max share at 4 reads | B0 reads | W1 reads | unique tokens W1 still needs (B) |
+|---|---:|---:|---:|---:|---:|
+| english (dclm only, as #959 counts it) | 3,664 | 73.3% | 2.7 | 1.8 | 0 |
+| code | 84.3 | 1.69% | 52 | 69 | 1,376 |
+| code-adjacent | 11.0 | 0.22% | 91 | 182 | 489 |
+| math | 219.4 | 4.39% | 7.3 | 13.5 | 521 |
+| science | 1,206.9 | 24.1% | 1.2 | 0.7 | 0 |
+| indic (22 packs, an upper bound; includes ind-hi-hplt, which is not staged) | 144.1 | 2.88% | 11.1 | 11.1 | 256 |
+
+- **Neither B0 nor W1 fits.** Both read code, code-adjacent, math and Indic more than 4 times.
+- **W1 needs about 2.6T more unique tokens:** code 1.38T, code-adjacent 0.49T, math 0.52T, Indic 0.26T.
+- **New sources.** The measured rows that #959's preliminary new-source list marks as new supply add about 0.18T of code (0.15T of it passes the licence rule), 0.04T of code-adjacent and 0.06T of math. commitpack (full), about 0.94T (measured on 3 files) and passing the licence rule, is marked there as overlapping commitpackft (its superset), so it is not in the 0.04T; if most of it is new, it alone would cover the code-adjacent gap.
+- **#959's cleaned figures** (raw × 0.9794) raise every read count by about 2% and the gap from 2.64T to 2.65T.
+- **The 3-read reading.** #1038 quotes TSAI's G6 answer that "3 repeats" means 3 reads in total. Under that reading the gap is about 3.7T.
+- **No mix with Indic at 8% fits this supply:** Indic is read 11 times in any such mix. For the other lanes to stay within 4 reads, code is capped at 1.7%, code-adjacent at 0.2% and math at 4.4%, and the rest goes to English and science. Giving the freed share to English and science in W1's proportion, with English stopped at its own cap (73.3%), gives english 73.3%, science 12.4%, code 1.7%, code-adjacent 0.2%, math 4.4%, Indic 8%.
+  - Such a mix is far outside the range the 16 runs tried (code 0.10 to 0.44, code-adjacent 0.032 to 0.10, math 0.051 to 0.16), so the fit says nothing about it.
+- **What carries over from the proxy:** at 100M tokens and under one epoch, more code, code-adjacent and math tokens help their own lanes, and the English share is the strongest lever for English and science.
+- **What these runs do not test:** whether a code token still helps on its 50th read.
+- **So the production mix stays as it is.** The proxy result is an argument for finding more code, code-adjacent and math data, not a mix to adopt.
+
+**Indic split (#1038).** The proxy and #1038 split the 8% differently, by up to 5.4 points of the Indic lane:
+- The proxy splits it over the 21 staged Indic packs by train tokens, with no floor (`mixture.py`; no mix file sets `indic_split`).
+- #1038's `indic_share_v2` (approved by TSAI) gives each language a 0.3-point floor and splits the other 5.0 points by tokens. It was made on sample-v0 shards that had none for ml and or, and only one of ta's three packs.
+
+| | hi | bn | te | kn | mr | gu | sa | ta | ml | or |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| #1038 v2, share of Indic | 20.25% | 11.12% | 11.00% | 11.00% | 10.88% | 11.62% | 10.62% | 6.00% | 3.75% | 3.75% |
+| proxy, served (B0 s1234) | 19.98% | 9.01% | 9.04% | 8.68% | 8.56% | 9.64% | 9.80% | 7.99% | 8.12% | 9.18% |
+
+- **Arm comparisons are unaffected.** The Indic share and split are the same in every arm (per-pack tokens served are identical across the 8 arms at seed 1234).
+- **The Indic bpb values belong to the proxy's split,** not to #1038's.
+- **The check runs keep the proxy's split,** so they compare with the 16 runs.
