@@ -1083,3 +1083,28 @@ def test_t34_missing_populated_optimizer_state_is_refused(env, monkeypatch, drop
     want = ("e2.weight", "optim.state.e2.bias.exp_avg") if drop == "undeclared" else \
         ("optim.state.e1.bias.exp_avg", "optim.state.e1.bias.exp_avg_sq")
     assert all(k in str(e.value) for k in want), str(e.value)
+
+
+@parametrize("idle_guard", [False, True])
+def test_t35_parameter_wrongly_recorded_as_never_updated_is_refused(env, monkeypatch, idle_guard):
+    """The reverse of T34: the manifest lists expert 1 (Muon weight, AdamW bias) as never updated, but the checkpoint
+    holds its optimizer state. The two disagree, so the manifest cannot be trusted and the restore must stop
+    (StrictLoadError, exit 78) and name both parameters, not quietly load the state or drop it."""
+    import ckpt.ckpt as ckmod
+    monkeypatch.setenv("V5_EVENTS_DIR", env.events)
+    monkeypatch.setenv("V5_ASYNC_SAVE", "0")
+    m, optims, loader, probe = two_experts(idle_guard)
+    two_expert_steps(m, optims, loader, 3)
+    real = ckmod.absent_optim_state
+    monkeypatch.setattr(ckmod, "absent_optim_state", lambda sd: sorted(set(real(sd)) | {"e1.bias", "e1.weight"}))
+    ck = Checkpointer("wa", env.local, env.remote, seed=SEED)
+    assert ck.save(3, m, optims, loader, probe) and ck.wait()
+    monkeypatch.undo()
+    man = env.store("wa").get_json(f"{env.latest('wa')['path']}/MANIFEST.json")
+    assert {"e1.bias", "e1.weight"} <= set(man["optim_state_absent"])
+    assert "optim.state.e1.weight.buf" in man["keys"] and "optim.state.e1.bias.exp_avg" in man["keys"]
+    m2, o2, l2, p2 = two_experts(idle_guard)
+    with pytest.raises(StrictLoadError) as e:
+        Checkpointer("wa", env.local + "_2", env.remote, seed=SEED).restore(m2, o2, l2, p2)
+    assert "recorded as never updated but the checkpoint holds their state" in str(e.value), str(e.value)
+    assert all(k in str(e.value) for k in ("e1.bias", "e1.weight")), str(e.value)
