@@ -30,6 +30,25 @@ Shape:
 - **Loss:** it falls because the batch repeats, so it shows memorisation, not quality. KAS starts above ln V (19.4 vs 11.8) because the p1536 prior does not match uniform ids.
 - **Memory:** KAS uses less peak memory than dense: 6.75 vs 8.25 GiB, from 10.7M vs 134M head parameters.
 
+## Pin run (30 Nov 2026)
+
+The 1(b) pin for Team 4's head checks on #856. The code and config are pinned at commit `4c65fc06`. The four outputs were run there on a clean tree (`git_sha`, `git_dirty: false` in each JSON) and added in the next commit, with no code change.
+
+- Config: `configs/v4_baseline_1b.yaml`, sha256 `d3e97dc2cb8da93a618a0239d9b98072594999c6d0597941f34983fa7530984a`.
+- V4 model file `lightninglm/models/recurrence_model_1b_non_rev.py` @ `2c18402e`, sha256 `cfc4d841b01a356f75059ab8f5309a9ee13ea63b512c8bbe743a626549ed5581`.
+- Same setup and shape as the bring-up above.
+
+| Head | Seed | Step ms | Scored tokens/s | Positions/s | Bytes/s | Peak GiB | Loss first → last | File |
+|---|---|---|---|---|---|---|---|---|
+| kas_v2 | 1234 | 627.9 | 6,523 | 6,523 | 50,969 | 6.75 | 19.42 → 2.93 | `pin_kas_v2_s1234.json` |
+| kas_v2 | 4321 | 627.7 | 6,526 | 6,526 | 51,677 | 6.75 | 19.48 → 3.24 | `pin_kas_v2_s4321.json` |
+| dense (V4 lm_head) | 1234 | 345.7 | 11,849 | 11,849 | 92,580 | 8.25 | 15.59 → 0.73 | `pin_dense_s1234.json` |
+| dense (V4 lm_head) | 4321 | 345.6 | 11,853 | 11,853 | 93,868 | 8.25 | 15.58 → 0.80 | `pin_dense_s4321.json` |
+
+- KAS v2 is 1.82× slower per step than the dense head, as in the bring-up. Step times are within 0.3% of the bring-up, and the losses are the same.
+- Lab rule 6: the same 41 uncovered parameters with either head, all explained (`passed: true`, nothing unexplained).
+- The JSONs include timings and the run path, so a rerun gives other file hashes. Compare the values.
+
 ## Lab rule 6: gradient coverage
 
 After one forward and backward pass, 41 trainable V4 parameters have no gradient, with either head. The two lists match. Every one of them is explained in `models/v4_kas.py:V4_NO_GRAD`, and the run fails on any parameter outside that list.
