@@ -289,5 +289,62 @@ class Stage2Tests(UnitFixture):
         self.assertEqual(held["matched_positions"], held["canonical_positions"])
 
 
+class HeadParityTests(unittest.TestCase):
+    """methods.make_head_class copies Team 5's KASHead.forward. With keep all ones and the same weights the copy
+    must give identical logits and identical gradients (torch.equal, CPU), in eval and in training (dropout on,
+    same seed), so the unit arms train the baseline's head and a later change to Team 5's head is caught here."""
+
+    def heads(self, vocab=300, width=16, seed=0):
+        from units.methods import _KAS_HEAD as KASHead  # Team 5's class as shipped (install() replaces the global)
+        from week2.kas_v2 import KASCodec
+
+        self.assertEqual(KASHead.__module__, "week2.kas_v2")
+        g = torch.Generator().manual_seed(seed)
+        lengths = torch.randint(1, 33, (vocab,), generator=g)
+        rows = torch.randint(0, 256, (vocab, 32), generator=g, dtype=torch.int64).to(torch.uint8)
+        rows[torch.arange(32)[None, :] >= lengths[:, None]] = 0
+        codec = KASCodec()
+        torch.manual_seed(seed)
+        ref = KASHead(rows, lengths, width, codec)
+        copy = make_head_class(np.ones(vocab, dtype=np.float32))(rows, lengths, width, codec)
+        copy.load_state_dict(ref.state_dict(), strict=False)
+        with torch.no_grad():
+            for name, value in ref.named_parameters():
+                ref_value = dict(copy.named_parameters())[name]
+                self.assertTrue(torch.equal(ref_value, value), name)
+        return ref, copy
+
+    def run_both(self, ref, copy, training):
+        ref.train(training)
+        copy.train(training)
+        hidden = torch.randn(7, ref.in_features, generator=torch.Generator().manual_seed(1))
+        out = []
+        for head in (ref, copy):
+            head.zero_grad(set_to_none=True)
+            h = hidden.clone().requires_grad_(True)
+            torch.manual_seed(1234)
+            logits = head(h)
+            (logits * torch.linspace(-1, 1, logits.shape[-1])).sum().backward()
+            grads = {n: p.grad.clone() for n, p in head.named_parameters()}
+            out.append((logits.detach(), h.grad.clone(), grads))
+        return out
+
+    def assert_identical(self, a, b):
+        self.assertTrue(torch.equal(a[0], b[0]), "logits differ")
+        self.assertTrue(torch.equal(a[1], b[1]), "hidden-state gradient differs")
+        self.assertEqual(set(a[2]), set(b[2]))
+        for name in a[2]:
+            self.assertTrue(torch.equal(a[2][name], b[2][name]), f"gradient of {name} differs")
+
+    def test_identical_to_team5_head_in_eval(self):
+        ref, copy = self.heads()
+        self.assert_identical(*self.run_both(ref, copy, training=False))
+
+    def test_identical_to_team5_head_in_training_with_dropout(self):
+        ref, copy = self.heads()
+        self.assertGreater(ref.tok_dropout, 0)
+        self.assert_identical(*self.run_both(ref, copy, training=True))
+
+
 if __name__ == "__main__":
     unittest.main()

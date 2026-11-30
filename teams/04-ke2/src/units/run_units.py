@@ -9,6 +9,11 @@ Usage: the unit options below, then ``--`` and the usual ``train_week2.py`` argu
 ``--tokenizer-release units`` is added for you. The trainer, its checks, its data path and its evaluation are
 Team 5's; this file only installs the unit handling (``methods.install``) and records it in the run's artifacts.
 The p1536 baseline runs through the same path (unit list = base), so every arm gets the same prior policy.
+
+One process runs one arm. ``methods.install`` replaces module globals of Team 5's harness (``kas_v2.KASHead``,
+``kas_v2.initialize_prior``, ``artifacts.Artifacts``, and ``train_week2``'s ``Artifacts``, ``TOKENIZER_RELEASES`` and
+``load_runtime``) for the life of the process. Do not train two arms, or a unit arm and an unpatched run, in one
+Python process; start a new process per arm, as the job request does.
 """
 
 from __future__ import annotations

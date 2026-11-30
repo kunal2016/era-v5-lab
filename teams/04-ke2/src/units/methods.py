@@ -107,7 +107,9 @@ def make_head_class(keep):
                 self.tok_u.mul_(self.tok_keep)
 
         def forward(self, hidden):
-            # Same computation as KASHead.forward (week2/kas_v2.py), with tok_u * tok_keep.
+            # Same computation as KASHead.forward (week2/kas_v2.py), with tok_u * tok_keep. A copy: the test
+            # test_units.py::HeadParityTests requires identical logits and gradients to Team 5's head when keep is
+            # all ones, so a change in Team 5's head fails that test instead of silently changing the unit arms.
             shape = hidden.shape[:-1]
             with torch.autocast(device_type=hidden.device.type, enabled=False):
                 h = hidden.reshape(-1, self.in_features).to(self.W_out.dtype)
@@ -176,7 +178,10 @@ def make_artifacts_class(settings, training=True):
 
 
 def install(settings, train_module=None):
-    """Patch the harness for this run. Returns the identity recorded in the run's artifacts."""
+    """Patch the harness for this run. Returns the identity recorded in the run's artifacts.
+
+    The patches are process-wide module globals of Team 5's harness: one process runs one arm (see run_units.py).
+    """
     keep = np.ones(settings.vocab.vocab_size, dtype=np.float32)
     if settings.method == "bytes_only_rare":
         keep[settings.rare] = 0.0
