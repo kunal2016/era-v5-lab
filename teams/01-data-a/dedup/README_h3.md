@@ -410,6 +410,100 @@ The log, with the inputs' sha256 and the pack's output, is `teams/01-data-a/jobs
 `e5d_summary.json` and the pack's `manifest.json` (reader names replaced by reader_a to reader_c) are in
 `teams/01-data-a/jobs/logs/2026-11-27-h3-e5d-e5c-sheets/`. The sheets and the key hold page text and stay in `out/`.
 
+### Scoring the readers' answers
+
+`h3_e5d_labels.py` joins the readers' answer files (`<pair>-reader<k>-<name>.csv`, as the viewer writes them) to the
+key, item by item, and applies rules 1 to 7 of E5d's decision rules (`h3_design_v1.md`, "E5d decision rules";
+frozen 30 Nov). It refuses a key whose sha256 is not the one
+`e5d_summary.json` recorded, and it reads a sheet's answers only once all its readers have sent theirs. Per language
+pair it gives:
+
+- each reader's answers, and the consensus: yes or no only when both readers agree; one yes and one no is "split", any
+  "unsure" makes it unsure, and any blank makes it missing. Split and unsure items are counted, never broken, and stay
+  out of the sweep;
+- the reader check, on the controls with a known answer: a reader passes with at most 1 wrong answer and a known
+  translation answered yes. An unread control (`low_both_encoders`) answered "yes" is listed in `to_check`, for a
+  reader of that language. A known-answer control that every reader contradicts is listed as contested. The check is
+  made in the worst and the best case for both, and is pending when the two differ; only then are they read again;
+- agreement and Cohen's kappa over yes, no and unsure on the candidates only, which must be at least 0.6 to set a cut
+  (undefined, when every candidate has one answer, sets none); also, reported, on all items and on the items both
+  readers answered yes or no;
+- the candidates by bucket and band (with how many the band held) and by the encoder they were drawn for;
+- per encoder, on the candidates drawn for it, a sweep at each of their coverage values from 0.30: the candidates at or
+  above the cut and below it, the precision, and the E5c pairs estimated at or above it (each candidate weighted by its
+  band's available / drawn). The cut is the lowest with no "no" at or above it and at least 5 "yes". The encoder kept is
+  the one with more "yes" above its cut; LaBSE on a tie, or when neither sets a cut;
+- the outcome with every reason that applies, and the candidates that qualify at E5c's settings but both readers
+  called not a translation. A language pair in `--removal-on` (hi–en, by TSAI's ruling of 27 Nov) keeps its removal,
+  and E5d reports.
+
+`status` is `partial` until every reader has answered every item. It writes `e5d_scores.json` and `e5d_items.csv` (IDs,
+scores and answers, with readers by role, never by name) and `e5d_notes.csv` (the readers' notes, which may quote a
+document, so it stays in `out/`; notes never change an answer).
+
+```sh
+python3 -I teams/01-data-a/dedup/h3_e5d_labels.py --sheets-out out/e5d_e5c --labels out/e5d_labels --out out/e5d_scores \
+    --removal-on hi-en
+```
+
+Speed and end-to-end check on the FLORES+ test sheets, with two test readers made from the known answers (reader 2
+answers "unsure" on every item whose ID ends in 5):
+
+- Hardware: Apple laptop, CPU (Darwin arm64); Python 3.12.10, numpy 2.4.3, pyarrow 23.0.1
+- Wall time: 0.60 s from a cold start (0.319 s inside the script), peak memory 67 MB; 217 items, 8 answer files
+- Sync check: not applicable, no torch
+- No Python loops over items: the loops run over the answer files, language pairs, readers, kinds of control, strata
+  and encoders
+
+```sh
+python3 -I teams/01-data-a/dedup/h3_e5d_labels.py --sheets-out out/e5d_flores/sheets --labels out/e5d_flores/labels \
+    --out out/e5d_flores/scores_30nov
+```
+
+From the output:
+
+```text
+hi-en: 30 items (20 candidates, 10 controls); readers in: hi-en_reader1, hi-en_reader2
+  hi-en_reader1: yes 20, no 10, unsure 0, blank 0, rows_absent 0
+  hi-en_reader2: yes 18, no 9, unsure 3, blank 0, rows_absent 0
+  agreement: 27 of 30 (0.9); kappa on the candidates 0.0 (18 of 20), which decides; all items 0.8; on yes or no only 1.0
+  reader check: pass; hi-en_reader1 pass (wrong 0 of 10, to check 0, known translations answered yes 0 of 0); hi-en_reader2 pass (wrong 0 of 10, to check 0, known translations answered yes 0 of 0)
+  candidates: yes 18, no 0, split 0, unsure 2, missing 0
+  labse: 20 drawn for it; yes 18, no 0; highest no none; cut 0.7778 (yes 18 at or above)
+  outcome: report-only (encoder labse, cut 0.7778)
+    - kappa on the candidates 0.0 below 0.6
+e5d scores: complete (0.319 s); out/e5d_flores/scores_30nov
+```
+
+The scores match the known answers. Every candidate comes out yes, or unsure on reader 2's items, and none comes out
+no. Both readers pass the reader check on every sheet. With no "no" on a sheet, each encoder's cut is the lowest
+coverage drawn for it. The kappa on the candidates is 0.0 on every sheet: reader 1 answers every candidate "yes", so
+the agreement by chance equals the agreement seen. So every FLORES sheet ends report-only under rule 3, and the
+removal outcome is covered by the unit tests. The full log is
+`teams/01-data-a/jobs/logs/2026-11-30-h3-e5d-labels-flores.txt`, with `e5d_scores.json` in
+`teams/01-data-a/jobs/logs/2026-11-30-h3-e5d-labels-flores/`; the commands that made the test readers are in
+`teams/01-data-a/jobs/logs/2026-11-29-h3-e5d-labels-flores.txt`.
+
+### The readers' answers (rescored 30 Nov)
+
+All six answer files, scored from a cold start with the command above (`--out out/e5d_scores_30nov`): 0.58 s wall
+(0.31 s inside the script), peak memory 67 MB; 105 items. The rules (`h3_design_v1.md`, "E5d decision rules") were
+proposed on 25 Nov, revised on 29 Nov after the answers were read, changed on 30 Nov at TSAI's review of #1027 and
+frozen that day. None of the changes alters an outcome; TSAI decides E5d's outcome at the gate after Gate 4.
+
+| Language pair | Kappa on the candidates, which decides (all items; yes or no only) | Reader check | Agreed translations | Outcome |
+|---|---|---|---|---|
+| sa-en | −0.0462 (0.6253; 0.9) | both pass, with or without the contested control sa-en-024, so it is not read again | 0 of 17 | report-only: kappa, too few translations to set a cut |
+| sa-hi | 0.3913 (0.3429; 0.3774) | reader 2 fails: missed the only known translation | 1 of 35 | report-only: reader check, kappa, too few translations |
+| hi-en | 0.2373 (0.2373; 0.6462) | no controls | 1 of 27 | removal stays on at E5c's settings, as TSAI ruled (#860); E5d reports. hi-en-007 (coverage 0.6667), the only hi–en item that qualifies at those settings, is called not a translation by both readers |
+
+No sheet has 5 agreed translations at or above any cut, so LaBSE stays for both Sanskrit pairs. Three candidates that
+qualify at E5c's settings are called not translations by both readers: hi-en-007 (coverage 0.6667, the only hi–en
+one), and sa-hi-002 and sa-hi-024. The log is `teams/01-data-a/jobs/logs/2026-11-30-h3-e5d-scores.txt`, with
+`e5d_scores.json` in `teams/01-data-a/jobs/logs/2026-11-30-h3-e5d-scores/`. The scoring of 29 Nov, under the rules of
+that day, is `teams/01-data-a/jobs/logs/2026-11-29-h3-e5d-scores.txt`; its folder holds `e5d_items.csv` (IDs, scores
+and answers by role), which the rescoring left byte for byte the same.
+
 ## Harm check with planted cases (task 3.5)
 
 The harm check runs the pipeline on the week-1 diagnosis packs (9 prose packs of 500 documents; 1,308 gold documents)
@@ -588,6 +682,36 @@ summary; that unassigned sheets are listed and not packed; that the same inputs 
 sheet opens in the viewer unanswered. They also check that these are refused: a sheet given to two readers, both copies
 of a pair to one reader, an unknown or missing sheet, a bad reader name, an edited sheet, a sheet with an answer or a
 note filled in, an incomplete run and `--out` outside `out/`. Every text in them is made up.
+
+The scores:
+
+```sh
+python3 -B -m pytest teams/01-data-a/dedup/tests/test_h3_e5d_labels.py -q -rs -p no:cacheprovider
+```
+
+```text
+................................                                         [100%]
+32 passed in 0.87s
+```
+
+They check the consensus rule and Cohen's kappa (three ways) against hand counts, and the counts per reader, control
+kind, stratum and encoder. They also check that:
+
+- the reader check passes, fails or is pending as the rules say, with a contested control and an unread control
+  answered "yes";
+- each encoder's sweep holds only the candidates drawn for it, at their coverage values, with a pair it did not list
+  below every cut, and the estimate weighted by band;
+- the cut is the lowest with no "no" and 5 "yes" at or above it; a tie keeps LaBSE, and more "yes" picks BGE-M3;
+- the kappa on the candidates decides, not the one on all items, and an undefined one sets no cut;
+- the outcome gives every reason, and a pair in `--removal-on` keeps its removal, with its qualifying "no" listed;
+- a sheet's answers are not read until every reader is in, and blank or missing rows count as unanswered;
+- answer files written by the viewer are read, a BOM is read, and answers are trimmed and lowercased;
+- other files are ignored and counted, and a key without buckets is scored by band;
+- reader names and notes reach only `e5d_notes.csv`.
+
+These are refused, without naming the reader: other columns, an item not on the key, an item twice, an answer other
+than yes, no, unsure or empty, two files for one reader, a key changed since the sheets were made, an unfinished sheets
+run, a `--removal-on` pair not on the sheets and `--out` outside `out/`. The keys, answers and names are made up.
 
 The harm check with planted cases:
 
