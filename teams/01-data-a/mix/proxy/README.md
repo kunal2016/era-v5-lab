@@ -59,7 +59,8 @@ fall outside the range of weights actually tried.
 | `analyze.py` | many runs -> tables, deltas, bootstrap, fit, predicted best mix |
 | `modal_app.py` | Modal app: probe, and train + eval for a list of (arm, seed) on an H100, with a cost guard. Run on Modal (probe 29 Nov, 100M-token runs). |
 | `../weights/*.yaml` | the eight mixes: B0, Cup, Mup, Sup, Aup, Eup, Cdn, E30C42 (Indic 0.08 in each); `caps.yaml` (floor, supply caps) |
-| `tests/` | 131 tests, no network, no Modal; two read real files and skip without them (129 pass + 2 skipped): `D6_REAL_SHARDS=<the shards folder>` for the context-length test on real document lengths, `PROXY_TOKENIZER` for the heldout_v1 totals test |
+| `reuse.py` | is a finished run on the Modal Volume the run asked for? (identity of code, config, mix, doc weights, shards, token budget, eval inputs; see "Re-using a finished run") |
+| `tests/` | 183 tests, no network, no Modal; three read real files and skip without them (180 pass + 3 skipped): `D6_REAL_SHARDS=<the shards folder>` for the context-length test on real document lengths, `PROXY_TOKENIZER` for the heldout_v1 totals test, `D6_REAL_RUNS=<runs dir>` (the 16 real runs, `<arm>/s<seed>/run_manifest.json` + `eval/`) for the reuse check against them |
 
 The weights of Mup, Aup and Eup, as listed in the plan, summed to 0.999; `english` is 0.453, 0.472 and 0.651 (listed:
 0.452, 0.471, 0.65) so each sums to 1.0. Cdn (english .52, code .10, code-adjacent .08, math .12, science .10) and E30C42
@@ -124,7 +125,28 @@ modal volume get g1-d6-proxy /runs/<arm>/s<seed>/run_manifest.json ./runs/<arm>/
 
 A failed job does not stop the others; `main` prints `FAILED <arm> seed <seed>: <error>` per failed job and exits 1.
 Re-running `main` skips finished runs: a run counts as finished when its `run_manifest.json` AND its eval summaries (`eval/h1_summary.json`, and
-`eval/h2_summary.json` unless `--no-h2`) are on the Volume.
+`eval/h2_summary.json` unless `--no-h2`) are on the Volume, and only if it is the run that was asked for (next section).
+
+### Re-using a finished run
+
+A run folder is reused only if its recorded identity equals the identity of the run `main` would launch. `main` checks this locally and read-only, before the cost guard and
+before any container starts (it already lists the run folders; it reads the manifest, the eval summaries, the shard manifests and `heldout_v1.jsonl` from the Volume). Compared (`reuse.py`):
+(1) **code**: sha256 of `train_proxy.py`, `model.py`, `mixture.py`, `eval_proxy.py`, `common.py` and of the other-team files they import (Team 5's `week2/optim.py` and `__init__.py`, Team 6's
+`dataio/loader.py`, `tokenizer.py`, `__init__.py`); `modal_app.py`, `analyze.py` and `reuse.py` only orchestrate, analyse or decide, so they are recorded (`code_files_sha256`) but may differ;
+(2) **configuration**: seed, token budget and the steps it gives, seq_len, rows, micro_rows, device, autocast, head_chunk, model size, tokenizer sha256, optimizer config, gradient clip, torch release;
+(3) **mix and weights**: sha256 of the mix yaml, its resolved lane weights, `exclude_packs`, sha256 of the Indic split csv, and sha256 of the `--doc-weights` file (or none);
+(4) **shards**: the sha256 of every train shard-v1 manifest (it carries the payload's own hash), their count and one hash of the set;
+(5) **eval inputs**: sha256 of `heldout_v1.jsonl`, and the validation shard set (count and set hash), and the eval summaries must be of this manifest's model (`checkpoint_sha256` = `model_sha256`).
+Anything that differs, or that the old manifest does not record, makes `main` print `REFUSED <arm> s<seed>` with each key, old and new value (hashes cut to 12 characters) and exit 1; nothing is
+launched (also for the other jobs of the call), and nothing on the Volume is overwritten or deleted: use another arm or `--doc-weights` name, or move the old folder away yourself. A folder with a
+manifest but no finished evaluation is checked the same way (training identity only) and then run again as before; a folder without a manifest just runs.
+
+What the 16 original manifests do not record: the H2 validation shard list (only its count, 33), the sha256 of an Indic split csv, and `mix_name`/`doc_weights` (written since C2). A key missing in an old
+manifest is a difference, except `doc_weights` and the Indic split csv when the new request has none (the old code could not take a doc-weights file, and none of the eight mixes has an Indic split:
+the yaml hash is compared as well). So the H2 shard list of an old run always counts as a difference; runs made with this code record it (`val_shard_set_sha256`, `val_shard_manifests_sha256` in
+`h2_summary.json`) and the Indic split sha256 (`indic_split_sha256` in the manifest). The check cannot hash `model.pt` on the Volume (370 MB each); it ties the eval summaries to the manifest's `model_sha256`.
+If the Volume cannot be listed (any error other than "not found"), `main` stops: an unreadable Volume is never taken for an empty folder.
+Not compared yet: `heldout_v1_sources.jsonl` (it assigns H1's slices; only `heldout_v1.jsonl` is hashed), eval settings that `modal_app.py` could pass to `eval_proxy.py` (`--max-batch-tokens`, the eval autocast; `max_docs_per_pack` is recorded), and the versions of the image's unpinned packages (numpy, pandas, pyarrow, tokenizers). `indic_split_sha256` is written after training, not when the mix is loaded; no mix sets an Indic split today.
 
 ## The sampler (`mixture.py`)
 

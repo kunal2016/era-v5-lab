@@ -30,6 +30,7 @@ def M():
     sys.modules.pop("modal_app", None)
     mod = importlib.import_module("modal_app")
     mod.DECLARED = calls
+    mod.REAL_REUSE_DIFFERENCES = mod._reuse_differences  # the autouse fixture below stubs the attribute
     yield mod
     sys.modules.pop("modal_app", None)
     if saved is not None:
@@ -40,8 +41,9 @@ def M():
 
 @pytest.fixture(autouse=True)
 def nothing_on_the_volume(M, monkeypatch):
-    """Unless a test says otherwise the Volume holds no finished runs (and nothing here reaches Modal)."""
+    """Unless a test says otherwise the Volume holds no finished runs and a finished run is the run asked for (and nothing here reaches Modal)."""
     monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: set())
+    monkeypatch.setattr(M, "_reuse_differences", lambda *a, **k: [])  # identity of finished runs: tests/test_reuse.py
 
 
 def test_functions_have_timeouts_no_retries_cpu_and_a_container_cap(M):
@@ -170,9 +172,30 @@ def test_run_is_complete_and_volume_run_files(M, monkeypatch):
     assert not M.run_is_complete({"eval/h1_summary.json"}, eval_h2=False)
     monkeypatch.undo()  # the autouse stub off: read the Volume stub below
     ents = [SimpleNamespace(path=p) for p in ("runs/B0/s1234/run_manifest.json", "/runs/B0/s1234/eval/h1_summary.json", "eval/h2_summary.json")]
-    monkeypatch.setattr(M, "volume", SimpleNamespace(listdir=lambda path, recursive=False: ents if path == "/runs/B0/s1234/" and recursive else 1 / 0))
+    def listdir(path, recursive=False):
+        if path == "/runs/B0/s1234/" and recursive:
+            return ents
+        if path == "/runs/B0/s9/":
+            raise FileNotFoundError(path)
+        raise RuntimeError("the Volume cannot be listed")
+    monkeypatch.setattr(M, "volume", SimpleNamespace(listdir=listdir))
     assert M._volume_run_files("B0", 1234) == {"run_manifest.json", "eval/h1_summary.json", "eval/h2_summary.json"}
-    assert M._volume_run_files("B0", 9) == set()  # a listing error (a missing folder) is "not complete"
+    assert M._volume_run_files("B0", 9) == set()  # a missing folder is "not complete"
+
+
+def test_a_volume_listing_error_is_not_taken_for_an_empty_folder(M, monkeypatch):
+    """Otherwise the reuse check would be skipped and run_arm would hand back an old run made differently."""
+    monkeypatch.undo()
+    class NotFoundError(Exception):
+        pass
+    def listdir(path, recursive=False):
+        if path == "/runs/B0/s9/":
+            raise NotFoundError(path)  # modal's own "not found" error type, by name
+        raise RuntimeError("the Volume cannot be listed")
+    monkeypatch.setattr(M, "volume", SimpleNamespace(listdir=listdir))
+    assert M._volume_run_files("B0", 9) == set()
+    with pytest.raises(RuntimeError):
+        M._volume_run_files("B0", 1234)
 
 
 def test_probe_throughput_for_the_guard_is_the_wall_clock_one_with_a_fallback_for_old_probes(M, monkeypatch, capsys):
@@ -395,3 +418,167 @@ def test_failed_list_names_the_doc_weights_label(M, monkeypatch, capsys):
         M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, doc_weights="d5.csv")
     out = capsys.readouterr().out
     assert "FAILED B0+d5-ab12cd34 seed 1234" in out and "failed: [('B0+d5-ab12cd34', 1234)]" in out
+
+
+# ------------------------------------------------------------------------------------------------ reuse of a finished run (reuse.py)
+FULL = {"run_manifest.json", "eval/h1_summary.json", "eval/h2_summary.json"}
+H1_SHA, MODEL_SHA = "ab" * 32, "cd" * 32
+TRAIN = {"a-train-000000": ("a", "11" * 32), "b-train-000000": ("b", "22" * 32)}
+VAL = {"a-validation-000000": ("a", "33" * 32)}
+
+
+class FakeVolume:
+    """The Volume of one finished (arm, seed): reads of the run folder, the shard manifests and heldout_v1; every read is recorded."""
+
+    def __init__(self, M, monkeypatch, arm="B0", seed=1234, tokens=1_000_000, doc_sha="", mutate=None):
+        import reuse
+        from common import P1536_SHA256
+        mix = reuse.mix_identity(PROXY.parent / "weights" / f"{arm}.yaml")
+        train = {k: v[1] for k, v in TRAIN.items()}
+        steps = tokens // 16384
+        self.manifest = {
+            "args": {**reuse.TRAIN_DEFAULTS, "seed": seed, "tokens": tokens, "device": "cuda"}, "steps": steps, "step_tokens": 16384,
+            "total_tokens": steps * 16384, "code_files_sha256": reuse.local_code_sha256(), "weights_sha256": mix["weights_sha256"],
+            "lane_weights": mix["lane_weights"], "exclude_packs": [], "indic_split_sha256": None,
+            "doc_weights": {"sha256": doc_sha} if doc_sha else None, "train_shards": len(train), "train_shard_manifests_sha256": train,
+            "train_shard_set_sha256": reuse.set_sha256(train), "tokenizer_sha256": P1536_SHA256, "torch": M._torch_pin() + "+cu132",
+            "grad_clip": reuse.GRAD_CLIP, "optim_config": reuse.OPTIM_CONFIG, "model_sha256": MODEL_SHA}
+        self.h1 = {"eval_file_sha256": H1_SHA, "seq_len": 1024, "checkpoint_sha256": MODEL_SHA}
+        val = {k: v[1] for k, v in VAL.items()}
+        self.h2 = {"val_shards": len(val), "val_shard_set_sha256": reuse.set_sha256(val), "checkpoint_sha256": MODEL_SHA}
+        if mutate:
+            mutate(self)
+        self.reads = []
+        base = f"/runs/{M.doc_weights_label(arm, 'x.csv' if doc_sha else '', doc_sha)}/s{seed}"
+        self.files = {f"{base}/run_manifest.json": self.manifest, f"{base}/eval/h1_summary.json": self.h1, f"{base}/eval/h2_summary.json": self.h2}
+        monkeypatch.setattr(M, "_volume_read", lambda path: (self.reads.append(path), json.dumps(self.files[path]).encode())[1])
+        monkeypatch.setattr(M, "_volume_shard_manifests", lambda: (self.reads.append("/shards"), {"train": dict(TRAIN), "validation": dict(VAL)})[1])
+        monkeypatch.setattr(M, "_volume_file_sha256", lambda path: (self.reads.append(path), H1_SHA)[1])
+
+
+def real_check(M, monkeypatch):
+    monkeypatch.setattr(M, "_reuse_differences", M.REAL_REUSE_DIFFERENCES)
+
+
+def keys(diffs):
+    return [k for k, _, _ in diffs]
+
+
+def test_identical_finished_run_is_reused_and_nothing_is_launched(M, monkeypatch, capsys):
+    real_check(M, monkeypatch)
+    vol = FakeVolume(M, monkeypatch)
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: FULL)
+    assert M._reuse_differences("B0", 1234, 1_000_000, "", "", FULL, True, {}) == []
+    fn = fake_fn([])
+    monkeypatch.setattr(M, "run_arm", fn)
+    M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000)
+    out = capsys.readouterr().out
+    assert not fn.with_options.called and "skipped, already complete" in out and "same identity" in out and "['B0 s1234']" in out
+    assert "/shards" in vol.reads and "/heldout/heldout_v1.jsonl" in vol.reads  # read-only: manifests, summaries, shard manifests, the heldout file
+
+
+def test_no_manifest_means_run_and_nothing_is_read(M, monkeypatch):
+    real_check(M, monkeypatch)
+    vol = FakeVolume(M, monkeypatch)
+    assert M._reuse_differences("B0", 1234, 1_000_000, "", "", set(), True, {}) == []
+    assert M._reuse_differences("B0", 1234, 1_000_000, "", "", {"eval/h1_summary.json", "model.pt"}, True, {}) == []  # killed before the manifest
+    assert vol.reads == []
+
+
+@pytest.mark.parametrize("what,mutate,tokens,expected_keys", [
+    ("a code file", lambda v: v.manifest["code_files_sha256"].__setitem__("train_proxy.py", "0" * 64), 1_000_000, ["code.train_proxy.py"]),
+    ("a config field", lambda v: v.manifest["args"].__setitem__("autocast", "none"), 1_000_000, ["config.autocast"]),
+    ("the mix", lambda v: v.manifest["lane_weights"].__setitem__("code", 0.3), 1_000_000, ["mix.lane_weights.code"]),
+    ("a shard", lambda v: v.manifest["train_shard_manifests_sha256"].__setitem__("a-train-000000", "ee" * 32), 1_000_000,
+     ["shards.train_shard_manifests_sha256.a-train-000000"]),
+    ("the token budget", lambda v: None, 2_000_000, ["config.steps", "config.tokens", "config.total_tokens"]),
+    ("heldout_v1", lambda v: v.h1.__setitem__("eval_file_sha256", "ff" * 32), 1_000_000, ["eval.h1_file_sha256"]),
+    ("the validation shards", lambda v: v.h2.__setitem__("val_shards", 5), 1_000_000, ["eval.h2_val_shards"])])
+def test_a_changed_run_is_refused_with_the_key_named_and_nothing_launched(M, monkeypatch, capsys, what, mutate, tokens, expected_keys):
+    real_check(M, monkeypatch)
+    FakeVolume(M, monkeypatch, mutate=mutate)
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: FULL)
+    monkeypatch.setattr(M, "_latest_probe_tok_s", lambda: None)  # a missing throughput must not be what stops the call: the refusal comes first
+    got = M._reuse_differences("B0", 1234, tokens, "", "", FULL, True, {})
+    assert sorted(keys(got)) == sorted(expected_keys)
+    fn = fake_fn([])
+    monkeypatch.setattr(M, "run_arm", fn)
+    with pytest.raises(SystemExit) as e:
+        M.main(arms="B0", seeds="1234", tokens=tokens, tok_s=200_000)
+    out = capsys.readouterr().out
+    assert "REFUSED B0 s1234" in out and expected_keys[0] in out and "nothing on the Volume was changed or deleted" in str(e.value)
+    assert not fn.with_options.called and "cost guard" not in out
+
+
+def test_the_refusal_prints_old_and_new_values_with_short_hashes(M, monkeypatch, capsys):
+    real_check(M, monkeypatch)
+    FakeVolume(M, monkeypatch, mutate=lambda v: v.manifest["code_files_sha256"].__setitem__("model.py", "0123456789abcdef" * 4))
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: FULL)
+    import reuse
+    with pytest.raises(SystemExit):
+        M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000)
+    out = capsys.readouterr().out
+    assert f"code.model.py: 0123456789ab -> {reuse.local_code_sha256()['model.py'][:12]}" in out and "0123456789abcdef0123" not in out
+
+
+def test_one_refused_run_stops_the_whole_call(M, monkeypatch, capsys):
+    """B0 is fine and Cup was never run: still nothing is launched while any other (arm, seed) is refused."""
+    real_check(M, monkeypatch)
+    FakeVolume(M, monkeypatch, seed=1235, mutate=lambda v: v.manifest["args"].__setitem__("rows", 8))
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: FULL if (arm, seed) == ("B0", 1235) else set())
+    fn = fake_fn([])
+    monkeypatch.setattr(M, "run_arm", fn)
+    with pytest.raises(SystemExit):
+        M.main(arms="B0,Cup", seeds="1234,1235", tokens=1_000_000, tok_s=200_000, dry_run=True)  # even a dry run reports it
+    assert "REFUSED B0 s1235" in capsys.readouterr().out and not fn.with_options.called
+
+
+def test_partial_folder_with_a_manifest_is_checked_and_without_one_runs_as_before(M, monkeypatch, capsys):
+    real_check(M, monkeypatch)
+    partial = {"run_manifest.json", "eval/h1_summary.json"}  # no H2 summary: not complete
+    FakeVolume(M, monkeypatch)
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: partial)
+    assert M._reuse_differences("B0", 1234, 1_000_000, "", "", partial, True, {}) == []  # same identity: the job runs again, as before
+    fn = fake_fn([{"arm": "B0", "seed": 1234, "h1_bpb": 1.0}])
+    monkeypatch.setattr(M, "run_arm", fn)
+    M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000)
+    assert fn.with_options.called
+    FakeVolume(M, monkeypatch, mutate=lambda v: v.manifest["args"].__setitem__("seq_len", 512))  # manifest of other settings, eval not finished
+    got = M._reuse_differences("B0", 1234, 1_000_000, "", "", {"run_manifest.json"}, True, {})
+    assert keys(got) == ["config.seq_len"] and "eval.h1_file_sha256" not in keys(got)  # only what is recorded is compared
+    with pytest.raises(SystemExit):
+        monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: {"run_manifest.json"})
+        M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000)
+
+
+def test_no_h2_run_is_compared_on_h1_only_and_an_unreadable_manifest_is_refused(M, monkeypatch):
+    real_check(M, monkeypatch)
+    only_h1 = {"run_manifest.json", "eval/h1_summary.json"}
+    FakeVolume(M, monkeypatch, mutate=lambda v: v.h2.__setitem__("val_shards", 5))
+    assert M._reuse_differences("B0", 1234, 1_000_000, "", "", only_h1, False, {}) == []
+    vol = FakeVolume(M, monkeypatch)
+    vol.files["/runs/B0/s1234/run_manifest.json"] = "not json {"
+    monkeypatch.setattr(M, "_volume_read", lambda path: b"not json {")
+    got = M._reuse_differences("B0", 1234, 1_000_000, "", "", FULL, True, {})
+    assert keys(got) == ["run_manifest.json"] and "unreadable" in got[0][1]
+
+
+def test_doc_weights_run_is_compared_with_the_file_hash(M, monkeypatch):
+    real_check(M, monkeypatch)
+    sha = "5a" * 32
+    FakeVolume(M, monkeypatch, doc_sha=sha)
+    assert M._reuse_differences("B0", 1234, 1_000_000, "x.csv", sha, FULL, True, {}) == []
+    FakeVolume(M, monkeypatch, doc_sha=sha, mutate=lambda v: v.manifest.__setitem__("doc_weights", {"sha256": "6b" * 32}))
+    assert keys(M._reuse_differences("B0", 1234, 1_000_000, "x.csv", sha, FULL, True, {})) == ["doc_weights.sha256"]
+
+
+def test_volume_shard_manifests_reads_only_shard_v1_manifests(M, monkeypatch):
+    shard = lambda sid, split: json.dumps({"schema_version": "shard-v1", "shard_id": sid, "pack_id": sid.split("-")[0], "split": split}).encode()  # noqa: E731
+    files = {"/shards/x/a-train-000000.json": shard("a-train-000000", "train"), "/shards/x/a-validation-000000.json": shard("a-validation-000000", "validation"),
+             "/shards/x/a-train-000000.quality_report.json": b"{}", "/shards/x/a-train-000000.bin": b"\x00", "/shards/notes.json": b'{"x": 1}',
+             "/shards/broken.json": b"{{"}
+    monkeypatch.setattr(M, "volume", SimpleNamespace(listdir=lambda path, recursive=False: [SimpleNamespace(path=p.lstrip("/")) for p in files],
+                                                     read_file=lambda path: iter([files[path]])))
+    got = M._volume_shard_manifests()
+    assert got == {"train": {"a-train-000000": ("a", hashlib.sha256(files["/shards/x/a-train-000000.json"]).hexdigest())},
+                   "validation": {"a-validation-000000": ("a", hashlib.sha256(files["/shards/x/a-validation-000000.json"]).hexdigest())}}

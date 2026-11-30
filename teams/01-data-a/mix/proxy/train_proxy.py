@@ -32,6 +32,7 @@ import torch  # noqa: E402
 from common import P1536_SHA256, REPO, TEAMS, code_provenance, discover_shards, doc_weights_arm, git_info, load_tokenizer_info, sha256_file, shard_set_sha256  # noqa: E402
 from mixture import MixtureSampler, load_doc_weights, load_weights  # noqa: E402
 from model import ModelConfig, ProxyLM, autocast_ctx  # noqa: E402
+from reuse import indic_split_sha256  # noqa: E402
 
 # Team 5's optimizer: add its harness dir to the path (nothing is vendored).
 sys.path.insert(0, str(TEAMS / "05-architecture" / "harness"))
@@ -258,7 +259,7 @@ def main(argv=None):
         "arm": arm, "mix_name": mix.name, "seed": a.seed, "git": git_info(), "args": vars(a), "steps": steps,
         "step_tokens": step_tokens, "total_tokens": steps * step_tokens,
         "weights_file": mix.path, "weights_sha256": mix.sha256, "lane_weights": mix.lanes,
-        "exclude_packs": list(mix.exclude_packs), **code_provenance(a.weights),
+        "exclude_packs": list(mix.exclude_packs), "indic_split_sha256": indic_split_sha256(a.weights), **code_provenance(a.weights),
         "doc_weights": None if dw is None else {"path": dw.path, "sha256": dw.sha256, **dw.counts(), "doc_ids_unmatched": sampler.unmatched_ids,
                                                 "allow_unmatched": a.allow_unmatched_doc_ids, "report": dw_report},
         "train_shards": len(shards), "train_shard_manifests_sha256": {s.shard_id: s.manifest_sha256 for s in shards},

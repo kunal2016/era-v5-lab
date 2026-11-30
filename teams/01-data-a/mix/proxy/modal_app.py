@@ -6,8 +6,11 @@ runs (about $0.98 each). Nothing executes until someone runs `modal run` / `moda
 Money safety (this app starts paid GPUs):
 * every function has a hard timeout (probe 20 min; a full run 75 min by default, `--timeout-min` overrides), `retries=0`,
   4 CPUs, and a cap on parallel containers (`--max-containers`, default 4);
-* `main` first drops the (arm, seed) jobs whose run_manifest.json and eval outputs are already on the Volume (and says which),
-  then estimates the cost of the REMAINING jobs before it launches anything. It refuses above `--max-usd` (default 10), when
+* `main` first looks at every (arm, seed) folder on the Volume. A folder with a run_manifest.json is compared, locally and read-only,
+  with the run asked for (reuse.py: the code files that decide the result, the training config, the mix, the doc-weights file, the train
+  shards, the token budget, the eval inputs). If anything differs it prints the run and the old/new values and exits 1 before the cost guard:
+  nothing is launched, overwritten or deleted. A finished run that matches (manifest and eval outputs on the Volume) is dropped (and `main`
+  says which); a folder with a manifest but no eval outputs that matches is run again as before. Then it estimates the cost of the REMAINING jobs before it launches anything. It refuses above `--max-usd` (default 10), when
   the WORST case (every remaining job running to its `--timeout-min`) is above `--max-worst-usd` (default 25), or when no probe
   throughput is known (latest probe on the Volume, or `--tok-s`):
       cost = n_jobs x (tokens / tok_s / 3600 + 0.05 h overhead) x H100 $/h (4.30 = $3.95 GPU + CPU and memory, `--h100-usd-h`)
@@ -288,7 +291,7 @@ def _prepare(weights, with_validation, train_docs=False):
 @app.function(image=image, gpu="H100", cpu=4, volumes={VOL_PATH: volume}, timeout=DEFAULT_RUN_TIMEOUT_MIN * 60, startup_timeout=STARTUP_TIMEOUT_S, retries=0,
               max_containers=DEFAULT_MAX_CONTAINERS)
 def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: int = 0, doc_weights: str = "") -> dict:
-    """Train one (arm, seed) then score it on heldout_v1 (H1) and the validation shards (H2). Idempotent: a finished run is returned as is.
+    """Train one (arm, seed) then score it on heldout_v1 (H1) and the validation shards (H2). A finished run is returned as is (`main` has already checked its identity: reuse.py).
     `doc_weights`: name of a per-document weight file in /vol/doc_weights/ (passed to train_proxy as --doc-weights; the run folder is then
     /vol/runs/<arm>+<file stem>-<sha8 of the file>/s<seed>, the same arm label train_proxy writes in the manifest)."""
     check_doc_weights_name(doc_weights)
@@ -408,17 +411,89 @@ def _volume_doc_weights_sha(name):
 
 
 def _volume_run_files(arm, seed):
-    """File paths (relative to the run folder) of /runs/<arm>/s<seed> on the Volume; empty if it does not exist or cannot be listed."""
+    """File paths (relative to the run folder) of /runs/<arm>/s<seed> on the Volume; empty only if the folder does not exist.
+    Any other listing error raises: an unreadable Volume must not pass for an empty folder, or the reuse check would be skipped."""
     base = f"runs/{arm}/s{seed}/"
     try:
         entries = volume.listdir(f"/{base}", recursive=True)
-    except Exception:  # noqa: BLE001 - not there (or not listable): the job is not skipped, run_arm is idempotent anyway
-        return set()
+    except Exception as e:  # noqa: BLE001
+        if isinstance(e, FileNotFoundError) or type(e).__name__ == "NotFoundError":  # no such run folder yet
+            return set()
+        raise
     out = set()
     for e in entries:
         rel = e.path.strip("/")
         out.add(rel[len(base):] if rel.startswith(base) else rel)
     return out
+
+
+def _reuse():
+    """reuse.py (what makes a finished run the one asked for). Imported here, not at the top: inside the container this file is /root/modal_app.py
+    and the proxy folder is not on sys.path; only the local entrypoint needs it."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import reuse  # noqa: PLC0415
+    return reuse
+
+
+def _volume_read(path):
+    return b"".join(volume.read_file(path))
+
+
+def _volume_shard_manifests():
+    """{split: {shard_id: (pack_id, sha256 of the manifest file)}} of the shard-v1 manifests under /shards on the Volume (read-only), selected
+    as common.discover_shards does: a .json with schema_version shard-v1 and a shard_id."""
+    out = {}
+    for e in volume.listdir("/shards", recursive=True):
+        path = "/" + e.path.strip("/")
+        if not path.endswith(".json") or path.endswith(".quality_report.json"):
+            continue
+        data = _volume_read(path)
+        try:
+            m = json.loads(data)
+        except ValueError:
+            continue
+        if isinstance(m, dict) and m.get("schema_version") == "shard-v1" and "shard_id" in m:
+            out.setdefault(m.get("split"), {})[m["shard_id"]] = (m.get("pack_id"), hashlib.sha256(data).hexdigest())
+    return out
+
+
+def _volume_file_sha256(path):
+    return _sha256_of_chunks(volume.read_file(path))
+
+
+def _reuse_differences(arm, seed, tokens, doc_weights, doc_sha, files, eval_h2, cache):
+    """Compare the run on the Volume at runs/<label>/s<seed> with the run `main` would launch, locally and before any container starts:
+    returns the (key, old, new) differences (reuse.reuse_differences), [] when the run may be reused or when there is no run_manifest.json
+    to compare (nothing finished there, the job runs as before). Everything it reads on the Volume is read-only; `cache` holds what is the
+    same for every job (shard manifests, heldout_v1 hash). Eval inputs are compared for the eval summaries that exist (H2 only if asked for)."""
+    if "run_manifest.json" not in files:
+        return []
+    R = _reuse()
+    from common import P1536_SHA256  # noqa: PLC0415
+    label = doc_weights_label(arm, doc_weights, doc_sha)
+    base = f"/runs/{label}/s{seed}"
+    try:
+        manifest = json.loads(_volume_read(f"{base}/run_manifest.json"))
+        parts = [p for p in ("h1", "h2") if (p != "h2" or eval_h2) and f"eval/{p}_summary.json" in files]
+        summaries = {p: json.loads(_volume_read(f"{base}/eval/{p}_summary.json")) for p in parts}
+    except Exception as e:  # noqa: BLE001 - an unreadable record is not a reason to overwrite the run
+        return [("run_manifest.json", f"unreadable: {type(e).__name__}: {e}", "a readable manifest")]
+    mix = R.mix_identity(HERE.parent / "weights" / f"{arm}.yaml")  # the copy the image carries
+    if "shards" not in cache:
+        cache["shards"] = _volume_shard_manifests()
+    all_shards = cache["shards"]
+    train = {sid: sha for sid, (pack, sha) in all_shards.get("train", {}).items() if pack not in mix["exclude_packs"]}
+    h1_sha = h2 = None
+    if "h1" in parts:
+        if "h1_sha" not in cache:
+            cache["h1_sha"] = _volume_file_sha256("/heldout/heldout_v1.jsonl")
+        h1_sha = cache["h1_sha"]
+    if "h2" in parts:
+        h2 = {sid: sha for sid, (_, sha) in all_shards.get("validation", {}).items()}
+    expected = R.expected_identity(code=R.local_code_sha256(), args={"seed": seed, "tokens": tokens, "device": "cuda"}, mix=mix, doc_weights_sha256=doc_sha or None,
+                                  train_shards=train, tokenizer_sha256=P1536_SHA256, torch_version=_torch_pin(), h1_file_sha256=h1_sha, h2_val_shards=h2)
+    return R.reuse_differences(manifest, expected, summaries.get("h1"), summaries.get("h2"), eval_parts=tuple(parts))
 
 
 @app.local_entrypoint()
@@ -445,15 +520,28 @@ def main(arms: str = DEFAULT_ARMS, seeds: str = DEFAULT_SEEDS, tokens: int = DEF
             raise SystemExit(f"--doc-weights: /doc_weights/{doc_weights} is not on the Volume. Upload it first: "
                              f"modal run modal_app.py::upload_doc_weights --file <{doc_weights}>. Nothing was launched.")
         print(f"doc weights {doc_weights}: sha256 {sha[:16]}, runs are filed as <arm>+{Path(doc_weights).stem}-{sha[:8]}")
-    jobs, skipped = [], []
+    jobs, skipped, refused, cache = [], [], [], {}
     for a in arm_list:
         for s in seed_list:
-            if run_is_complete(_volume_run_files(doc_weights_label(a, doc_weights, sha), s), not no_h2):
-                skipped.append((doc_weights_label(a, doc_weights, sha), s))
+            label = doc_weights_label(a, doc_weights, sha)
+            files = _volume_run_files(label, s)
+            diffs = _reuse_differences(a, s, tokens, doc_weights, sha, files, not no_h2, cache)  # [] unless a manifest exists and differs
+            if diffs:
+                refused.append((label, s, diffs))
+            elif run_is_complete(files, not no_h2):
+                skipped.append((label, s))
             else:
                 jobs.append((a, s, tokens, not no_h2, eval_every, doc_weights))
+    if refused:
+        for label, s, diffs in refused:
+            print(f"REFUSED {label} s{s}: the run on the Volume is not the run asked for. Differs in:")
+            for line in _reuse().format_differences(diffs):
+                print("    " + line)
+        raise SystemExit(f"{len(refused)} run(s) on the Volume were made with other code, settings, mix, shards or token budget than this request "
+                         f"(listed above). Nothing was launched and nothing on the Volume was changed or deleted. Use another arm / --doc-weights name, "
+                         f"or move the old run folder away yourself (modal volume); re-using it under this name is never done automatically.")
     if skipped:
-        print(f"skipped, already complete on the Volume (run_manifest.json and eval outputs): {[f'{a} s{s}' for a, s in skipped]}")
+        print(f"skipped, already complete on the Volume with the same identity (run_manifest.json, eval outputs; code, settings, mix, shards, token budget checked): {[f'{a} s{s}' for a, s in skipped]}")
     if not jobs:
         print("every (arm, seed) is already complete on the Volume: nothing to launch")
         return

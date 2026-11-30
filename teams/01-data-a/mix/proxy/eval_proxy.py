@@ -30,7 +30,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import torch  # noqa: E402
 
-from common import P1536_SHA256, TEAMS, code_provenance, discover_shards, load_tokenizer_info, open_shard, sha256_file  # noqa: E402
+from common import P1536_SHA256, TEAMS, code_provenance, discover_shards, load_tokenizer_info, open_shard, sha256_file, shard_set_sha256  # noqa: E402
 
 HELDOUT_DIR = TEAMS / "05-architecture" / "heldout_v1" / "data"
 # metric_v1 (#971, results/metric_v1/tokenizer_units.json) for p1536 on heldout_v1. Tokens and bytes do not depend on
@@ -275,7 +275,8 @@ def main(argv=None):
         d2 = score_val_shards(model, shards, tok, a.seq_len, a.device, ctx, a.h2_max_docs_per_pack, a.max_batch_tokens)
         d2.to_csv(out / "h2_docs.csv.gz", index=False)
         s2 = summarize_h2(d2)
-        s2.update(prov, val_shards=len(shards), max_docs_per_pack=a.h2_max_docs_per_pack,
+        s2.update(prov, val_shards=len(shards), val_shard_set_sha256=shard_set_sha256(shards),
+                  val_shard_manifests_sha256={x.shard_id: x.manifest_sha256 for x in shards}, max_docs_per_pack=a.h2_max_docs_per_pack,
                   denominator="n_raw_bytes of docs.parquet (stored text)")
         (out / "h2_summary.json").write_text(json.dumps(s2, indent=1))
         print(f"H2 pooled bpb {s2['pooled']['bpb']:.4f} over {len(shards)} shards", flush=True)
