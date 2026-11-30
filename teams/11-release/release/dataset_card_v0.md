@@ -7,7 +7,7 @@ This is the draft of the dataset card, the card for the training data that the l
 for it, beside the Hugging Face uploads (design task 4). TSAI decides whether the lab releases the data, and which
 parts. Today, every source in the Stage 0 licence table is marked "TSAI reserves".
 
-Data A writes its own data card for corpus v1, `teams/01-data-a/data_card_v1.md` ([#975](https://github.com/theschoolofai/era-v5-lab/pull/975), approved by TSAI).
+Data A writes its own data card for corpus v1, `teams/01-data-a/data_card_v1.md` ([#975](https://github.com/theschoolofai/era-v5-lab/pull/975), merged on 30 Nov 2026).
 It gives the sources, the cleaning, the duplicate removal and the checks in full. This card does not repeat them. It
 links to them, and adds what a reader of a released dataset needs.
 
