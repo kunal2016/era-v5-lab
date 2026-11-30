@@ -3,6 +3,8 @@
 Write-up: `teams/01-data-a/mix/d6_mix_v1.md`. Code that produced the runs: `teams/01-data-a/mix/proxy/`. Mixes: `teams/01-data-a/mix/weights/`.
 8 mixes (B0, Cup, Mup, Sup, Aup, Eup, Cdn, E30C42) x seeds 1234 and 1235 = 16 runs, 92M-parameter proxy, about 100M tokens each.
 
+**Setup of every run and every table here** (TSAI accepted it for D6 and D5, G1, 30 Nov): 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.
+
 ## What is in the repo
 
 ```

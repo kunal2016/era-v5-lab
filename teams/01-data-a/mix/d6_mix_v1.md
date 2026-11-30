@@ -54,6 +54,8 @@ Mean bpb over 2 seeds, seed range (max - min) in brackets. The last row of each 
 
 **H1 (heldout_v1), mean bpb**
 
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
+
 | lane | B0 | Cup | Mup | Sup | Aup | Eup | Cdn | E30C42 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | en | 1.4581 (0.0006) | 1.5055 (0.0005) | 1.4654 (0.0009) | 1.4676 (0.0051) | 1.4638 (0.0015) | 1.4352 (0.0004) | 1.4473 (0.0005) | 1.5111 (0.0049) |
@@ -65,6 +67,8 @@ Mean bpb over 2 seeds, seed range (max - min) in brackets. The last row of each 
 | pooled (all 15 slices) | 1.1423 (0.0123) | 1.1518 (0.0192) | 1.1440 (0.0184) | 1.1469 (0.0085) | 1.1445 (0.0136) | 1.1472 (0.0184) | 1.1411 (0.0179) | 1.1483 (0.0186) |
 
 **H1, delta vs B0 (paired by seed, mean of 2) [95% document-bootstrap interval]**
+
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
 
 | lane | B0 range | Cup | Mup | Sup | Aup | Eup | Cdn | E30C42 |
 |---|---:|---|---|---|---|---|---|---|
@@ -78,6 +82,8 @@ Mean bpb over 2 seeds, seed range (max - min) in brackets. The last row of each 
 
 **H2 (validation shards), mean bpb**
 
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
+
 | lane | B0 | Cup | Mup | Sup | Aup | Eup | Cdn | E30C42 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | english | 1.3005 (0.0012) | 1.3511 (0.0021) | 1.3096 (0.0003) | 1.3120 (0.0026) | 1.3077 (0.0006) | 1.2710 (0.0020) | 1.2896 (0.0000) | 1.3623 (0.0021) |
@@ -89,6 +95,8 @@ Mean bpb over 2 seeds, seed range (max - min) in brackets. The last row of each 
 | pooled (all packs) | 0.9832 (0.0061) | 0.9510 (0.0129) | 0.9907 (0.0104) | 0.9950 (0.0093) | 0.9749 (0.0065) | 1.0139 (0.0102) | 1.0130 (0.0082) | 0.9522 (0.0092) |
 
 **H2, delta vs B0**
+
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
 
 | lane | B0 range | Cup | Mup | Sup | Aup | Eup | Cdn | E30C42 |
 |---|---:|---|---|---|---|---|---|---|
@@ -109,6 +117,8 @@ Reading the verdicts.
 
 Per target, bpb = alpha + sum over lanes of beta_l ln(w_l), 5 free lanes (Indic fixed), 16 runs, 8 mixes: 6 parameters, 10 residual df. beta = change in bpb per unit of ln(lane weight). In brackets the OLS standard error; `**` = |beta| > 2 SE. Lack-of-fit F has (2, 8) df. My OLS reproduces `analyze.py`'s alpha, beta, F and df to 1e-6.
 
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
+
 | target | alpha | beta english | beta code | beta code-adjacent | beta math | beta science | seed SD (pure) | resid SD | F(2,8) | p |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | H1 english (en) | 1.3702 | -0.0988 (0.0075)** | +0.0049 (0.0040) | -0.0029 (0.0018) | -0.0060 (0.0021)** | -0.0016 (0.0019) | 0.0018 | 0.0021 | 2.50 | 0.144 |
@@ -124,6 +134,8 @@ Per target, bpb = alpha + sum over lanes of beta_l ln(w_l), 5 free lanes (Indic 
 | H2 indic | 0.8671 | +0.0027 (0.0564) | +0.0062 (0.0301) | -0.0007 (0.0134) | -0.0002 (0.0155) | +0.0024 (0.0145) | 0.0176 | 0.0158 | 0.00 | 0.998 |
 
 **Leave-one-mix-out** (drop both seeds of one arm, refit on 14 runs, predict its 2-seed mean; RMS over the 8 arms):
+
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
 
 | target | LOO RMS | LOO max (arm) | seed SD of a 2-seed mean | LOO RMS / seed SD |
 |---|---:|---|---:|---:|
@@ -149,6 +161,8 @@ Per target, bpb = alpha + sum over lanes of beta_l ln(w_l), 5 free lanes (Indic 
 
 **Objective.** The mean of five lanes, equal weights: english, code, math, science (H1 slices) and code-adjacent (H2), predicted from the fit. **Indic is left out** because its share is fixed at 0.08, none of the five lanes predicts it (all beta within 1 SE of 0), and its differences between arms are seed noise. The `analyze.py` default (six lanes, Indic included) gives nearly the same mix (weights differ by at most 0.008): english 0.339, code 0.284, code-adjacent 0.100, math 0.153, science 0.045; predicted gain -0.0171 [-0.0250, -0.0095]. Constraints: Indic 0.08, sum 1, each free lane within the range of weights actually tried (english 0.300 to 0.651, code 0.100 to 0.440, code-adjacent 0.032 to 0.100, math 0.051 to 0.160, science 0.045 to 0.140), supply caps math <= 0.20 and english <= 0.70.
 
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
+
 | mix | english | code | code-adjacent | math | science | indic |
 |---|---:|---:|---:|---:|---:|---:|
 | B0 | 0.500 | 0.220 | 0.050 | 0.080 | 0.070 | 0.080 |
@@ -159,6 +173,8 @@ Per target, bpb = alpha + sum over lanes of beta_l ln(w_l), 5 free lanes (Indic 
 | (b) no-Indic objective, EXTRAPOLATED | 0.295 | 0.257 | 0.218 | 0.130 | 0.020 | 0.080 |
 
 **Predicted change of W1 vs B0 (no-Indic objective, MAIN).** Interval: parametric bootstrap of the fit, 20,000 draws (t, 10 df); parameter uncertainty only, not lack of fit.
+
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
 
 | lane | predicted change vs B0 (bpb) | 95% interval | P(change < 0) | share of objective change | LOO RMS of this lane |
 |---|---:|---|---:|---:|---:|
@@ -186,6 +202,8 @@ None of these has been run. The criteria below are written before the runs; I pr
 
 **Science (Sup, science 0.07 to 0.14): worse, not better.** Paired deltas vs B0:
 
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
+
 | | H1 en d | H1 sci d | H2 english d | H2 sci-finepdfs d |
 |---|---:|---:|---:|---:|
 | Sup s1234 | +0.0072 | +0.0114 [+0.0081, +0.0146] | +0.0096 | +0.0079 [+0.0019, +0.0131] |
@@ -195,6 +213,8 @@ None of these has been run. The criteria below are written before the runs; I pr
 Per-seed intervals: document bootstrap, 5,000 resamples. Seed 1235 confirms the sign on H1 and H2; the size is uncertain (+0.0049 against +0.0114 on H1; B0 s1234 was the lower-science seed). **Science tracks English:** over the 14 (arm, seed) deltas, H1 sci d = 0.93 (SE 0.05) x H1 en d + 0.002, r = 0.985. The 5 arms whose English bpb is above B0's (Cup, Mup, Sup, Aup, E30C42) have science bpb above B0's; the 2 with English below (Eup, Cdn) have science below, in both seeds. Fit: beta_english -0.097 (0.010) vs beta_science -0.0060 (0.0025) on H1 sci. It is not shown that science tokens are useless, only that here they are worth far less than English tokens for these test sets (the pack is mixed PDF text, the H1 slice is paper excerpts). Sswap (section 7) tests this.
 
 **Math: more math lowers math bpb.** Dose-response (ln(w/0.08) is the log weight ratio):
+
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
 
 | arm | math w | ln(w / 0.08) | H1 d s1234 | H1 d s1235 | H1 d mean | H2 d s1234 | H2 d s1235 | H2 d mean | fitted partial H1 | fitted partial H2 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -212,7 +232,7 @@ Slope of the delta on ln(math weight ratio) over the 7 arms: H1 -0.058 (SE 0.008
 
 ## 9. Deviations and limits
 
-* **Model and tokens, against the brief.** D5's task defines a proxy run as 49M, 500M tokens and 2 seeds; D6's task asks for proxy runs without repeating a size, and the brief's rule for architecture experiments allows 49M to 100M parameters and 100M to 500M tokens with at least 2 seeds. D6 uses 92M dense, 100M tokens and 2 seeds; Kunal's D5 arms are planned on the same setup so that they compare with its baseline. I have asked TSAI whether this is acceptable (G1, 30 Nov; review point 2 on #1046).
+* **Model and tokens, against the brief.** D5's task defines a proxy run as 49M, 500M tokens and 2 seeds; D6's task asks for proxy runs without repeating a size, and the brief's rule for architecture experiments allows 49M to 100M parameters and 100M to 500M tokens with at least 2 seeds. D6 uses 92M dense, 100M tokens and 2 seeds; Kunal's D5 arms are planned on the same setup so that they compare with its baseline. TSAI accepted this for D6 and D5 (G1, 30 Nov 13:42 IST): D5 stays on D6's setup so its arms compare with D6's baseline, and the run does not go to 500M tokens (at 50% English that would read the staged English lane about 3.5 times, past the repeat rule). As TSAI asked, the setup is written at the top of each results table.
 * **Model.** 92M dense with Muon on every 2D matrix including the tied embedding, not the 49M KAS-head model. Muon on the tied embedding is new with TSAI's 28 Nov grouping rule (embeddings used AdamW before), so B0 seed 1234 was run first and checked. It trained stably: its 500-step mean loss falls in every window and the grad norm window mean goes from 2.3 to 0.38. All 16 runs have finite losses. 13 of 16 runs have a 500-step window where mean loss rises (by up to 0.21, counting the last window of 103 steps; the training loss mixes lanes), and single-step grad norms reach up to 17.2 before the clip at 1.0.
 * **Tokens.** 100M per run, because English supply is 70.7M (500M would repeat English). Eup uses 92% of the English pack and Mup 77% of the math pack, both in the first epoch. Whether 100M tokens on a 92M model carries over to a longer run is not shown.
 * **Data.** H3 skipped, so hi-en translations of held-out documents may remain in train (section 2; likely none: earlier H3 runs on the sample found no pair with a held-out document).
@@ -271,6 +291,8 @@ About $15–16 of Modal H100 time for the probe and the 16 runs (about 11 minute
 **Indic split (#1038).** The proxy and #1038 split the 8% differently, by up to 5.4 points of the Indic lane:
 - The proxy splits it over the 21 staged Indic packs by train tokens, with no floor (`mixture.py`; no mix file sets `indic_split`).
 - #1038's `indic_share_v2` (approved by TSAI) gives each language a 0.3-point floor and splits the other 5.0 points by tokens. It was made on sample-v0 shards that had none for ml and or, and only one of ta's three packs.
+
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
 
 | | hi | bn | te | kn | mr | gu | sa | ta | ml | or |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
