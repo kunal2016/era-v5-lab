@@ -17,7 +17,7 @@ Team:            07-infrastructure
 Owner:           Smita Sasindran (smitasasindran)
 Lead approval:   sureshmantha (pending)
 Question:        When the main run's trainer is killed with SIGKILL between two committed checkpoints, does the job requeue itself, restore the step latest.json pointed to at the kill, and continue with the same loss and no lost or repeated steps? Are step 0 and the restored step then pinned so that retention keeps them?
-Script:          slurm/mainrun.sbatch (unchanged) and ckpt/ckpt.py (unchanged), on lab main
+Script:          teams/05-architecture/harness/train_week2.py, launched by teams/07-infrastructure/slurm/mainrun.sbatch, on lab main; teams/07-infrastructure/ckpt/ckpt.py for the pin steps
 Command:         the main run's own sbatch command, unchanged; then the kill, copies and pin steps listed below
 Config:          the main run's own (Team 05's V5_TRAIN_ARGS_FILE), unchanged
 Inputs:          the main run's own, unchanged; checkpoint store /shared/ckpt/<RUN_ID>
