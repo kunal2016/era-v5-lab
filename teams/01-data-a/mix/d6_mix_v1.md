@@ -12,7 +12,8 @@ TSAI's check for D6: "proxy runs with error bars". This note reports 16 proxy ru
 * The English share is the strongest lever, and it is paid for in several lanes. English 0.50 to 0.30 (E30C42; code 0.42) raised English bpb by +0.053 and science by +0.052 (H1); 0.50 to 0.651 lowered them by -0.023 and -0.016 but raised code by +0.071.
 * Code share is well determined (H1 beta -0.115 per ln-unit, SE 0.011). More math lowers math bpb (Mup: H1 -0.037, H2 -0.027; negative in both seeds). Doubling science did not lower science bpb: science tracks English.
 * Indic: no Indic lane (H1 pooled, indic_mean, H2) passes the decision rule; the few single-slice passes (kn, gu, pa, or) are seed noise (section 8); with paired SEs only Cup stands out (+0.009, t 3.3). Seed 1235 is lower than 1234 on Indic in every arm by about the same amount, so the gap is a shared shift.
-* Predicted best mix **W1**: english 0.335, code 0.292, code-adjacent 0.100, math 0.148, science 0.045, indic 0.080. Predicted change of the 5-lane objective vs B0: **-0.0208 [-0.0270, -0.0147]** bpb. It is a trade (English +0.036, science +0.035; code -0.061, code-adjacent -0.073, math -0.040), the interval counts parameter uncertainty only, and **no mix near W1 has been run yet** (the check runs are pending, section 7).
+* Predicted best mix **W1**: english 0.335, code 0.292, code-adjacent 0.100, math 0.148, science 0.045, indic 0.080. Predicted change of the 5-lane objective vs B0: **-0.0208 [-0.0270, -0.0147]** bpb. It is a trade (English +0.036, science +0.035; code -0.061, code-adjacent -0.073, math -0.040), and the interval counts parameter uncertainty only.
+* **Check runs (1 Dec, section 7): W1 is confirmed by the frozen rule, at the edge.** Objective -0.0090 [-0.0117, -0.0063] (better than B0 in all three seeds), 43% of the predicted gain; on the same two seeds it ties Aup on the objective with a larger trade. **Sswap:** science tokens help a little (H1 sci -0.005, H2 science -0.006 in both seeds), so Sup's science loss most likely came from its English cut.
 * W1 is the mix this proxy prefers, not a production mix: at #959's supply and four-read limit neither B0 nor W1 fits, and W1 would need about 2.6T more unique tokens of code, code-adjacent, math and Indic (section 12). The production mixture stays as it is.
 
 ## 2. Setup
@@ -188,9 +189,31 @@ Per target, bpb = alpha + sum over lanes of beta_l ln(w_l), 5 free lanes (Indic 
 
 Re-optimised over 2,000 parameter draws (2.5 / 50 / 97.5 percentile): english 0.300 / 0.336 / 0.385; code 0.264 / 0.294 / 0.325; math 0.103 / 0.149 / 0.160; code-adjacent stays at 0.100 and science at 0.045 across the 2.5–97.5 percentiles, so the optimum is a boundary solution: the data say "go further", not how far. W1 is 0.92 ln-units from the nearest tried mix in ln-weights, Aup (by total variation Mup is slightly closer, 0.148 vs 0.158). Model-free anchor: Aup is the only arm better than B0 on the same five lanes: -0.0095 observed (-0.0074 and -0.0116 by seed), where the fit says -0.0117. 70% of W1's predicted gain (-0.0147 of -0.0208) is the code-adjacent lane, whose target fails the lack-of-fit test, and the leave-one-out error of the objective itself is 0.0059 RMS. The unconstrained (EXTRAPOLATED) minimiser, english 0.295, code 0.257, code-adjacent 0.218, math 0.130, science 0.020, predicts -0.0318 [-0.0452, -0.0187] but lies outside the tried range in three lanes; nothing in the data supports it.
 
-## 7. Check runs (pending)
+## 7. Check runs
 
-None of these has been run. The criteria below are written before the runs; I propose them for review. Pairing by seed needs a B0 run at every seed used. **They are frozen in [`d6_check_plan_v1.md`](d6_check_plan_v1.md)**, pushed before the first launch, which also adds a second seed for Sswap, each seed's deltas and rules for lane-level regressions; where the two differ, the plan holds.
+**Results (1 Dec 2026).** Full tables: [`results/d6_v1/analysis/check/check_report.md`](results/d6_v1/analysis/check/check_report.md) (made by `results/d6_v1/scripts/d6_v1_check.py`, which imports `proxy/analyze.py` of `7c14e38b` unchanged); the pre-launch checks and the launch record: [`results/d6_v1/analysis/check/prelaunch.md`](results/d6_v1/analysis/check/prelaunch.md). The plan was committed and pushed on 30 Nov at 13:18 IST, before any launch. The six runs used the frozen code of the 16 (all 13 code hashes equal), the same mixes, shards and settings.
+
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.*
+
+*Seeds in this table: W1 1234, 1235, 1236 (each paired with B0 at the same seed).*
+
+| | seed 1234 | seed 1235 | seed 1236 | 3-seed mean [95% interval] | predicted [interval] |
+|---|---:|---:|---:|---|---|
+| W1 objective vs B0 | -0.0095 | -0.0096 | -0.0080 | -0.0090 [-0.0117, -0.0063] | -0.0208 [-0.0270, -0.0147] |
+| english (H1) | +0.0345 | +0.0410 | +0.0402 | +0.0386 | +0.0360 |
+| code (H1) | -0.0460 | -0.0425 | -0.0493 | -0.0459 | -0.0611 |
+| math (H1) | -0.0169 | -0.0278 | -0.0147 | -0.0198 | -0.0401 |
+| science (H1) | +0.0377 | +0.0352 | +0.0354 | +0.0361 | +0.0345 |
+| code-adjacent (H2) | -0.0569 | -0.0538 | -0.0517 | -0.0541 | -0.0733 |
+
+* **W1: confirmed by the frozen rule, but only just.** All three seed deltas are below 0, and the mean is inside the widened interval [-0.033, -0.009] by 0.00003 (by 0.0003 against the unrounded -0.0088); code-adjacent (-0.054) is better than Aup's -0.042, so the "refuted" row does not apply. The gain is 43% of the prediction and lies outside the fit's own interval: the costs came as predicted (English +0.039, science +0.036, both inside their widened intervals), and every gain came in smaller (code -0.046 vs -0.061, code-adjacent -0.054 vs -0.073, math -0.020 vs -0.040, the last within B0's 3-seed math range of 0.034).
+* **W1 against Aup**, the only earlier arm better than B0 on the objective, on the same two seeds: a tie on the objective (-0.0095 vs -0.0095), reached with a larger trade (English +0.032 and science +0.027 worse than Aup). On the objective, the step beyond Aup adds nothing.
+* **Indic.** Pooled +0.008 (t 3.7 on the pooled paired noise), but almost all of it is Punjabi (+0.071), which has no training pack here and is worse than B0 in all nine other mixes too (+0.015 to +0.080 on average); without Punjabi the change is +0.0015 (t 0.7), and H2 Indic is +0.0015 (t 0.6). The Marathi flag (+0.0022, t 4.3) is at the level one of 14 rows can reach by chance.
+* **Sswap: science tokens help, a little.** With English held at 0.50, doubling science lowered H1 sci by 0.005 and H2 science by 0.006, in both seeds (fit: 0.005 and 0.008), at a cost of +0.055 on code (fit +0.049). So Sup's science loss most likely came from its English cut; part of Sswap's gain may come from its English bpb also improving (by 0.002).
+* **B0 seed 1236** gives the 3-seed B0 ranges used above. Its Indic (indic_mean 1.055, Bengali 0.891) is close to seed 1235's (1.057, 0.898), not to seed 1234's (1.076, 1.025): seed 1234 is the high one, so the seed shift seen in section 8 is not an oddity of seed 1235.
+* Nothing here changes the production mix. W1 stays a candidate until the plan's other two conditions (a feasible production mix, section 12, and TSAI's approval) are met. If it is handed over, the file is [`handover/W1_loader.yaml`](handover/W1_loader.yaml), in Team 6's loader format (#991).
+
+**The criteria, as written before the runs** (kept as they were). The criteria below were written before the runs; I propose them for review. Pairing by seed needs a B0 run at every seed used. **They are frozen in [`d6_check_plan_v1.md`](d6_check_plan_v1.md)**, pushed before the first launch, which also adds a second seed for Sswap, each seed's deltas and rules for lane-level regressions; where the two differ, the plan holds.
 
 | run | what it tests | confirms | refutes |
 |---|---|---|---|
@@ -238,7 +261,7 @@ Slope of the delta on ln(math weight ratio) over the 7 arms: H1 -0.058 (SE 0.008
 * **Data.** H3 skipped, so hi-en translations of held-out documents may remain in train (section 2; likely none: earlier H3 runs on the sample found no pair with a held-out document).
 * **Seeds.** Two per arm: 8 df for noise. Seed effects are partly shared across arms, so the unpaired range overstates and the paired SE may understate the noise.
 * **Fit.** Log form, no interactions between lanes; H2 code-adjacent, code and science fail lack of fit (section 5). Equal objective weights: another weighting moves the answer. Untried: science beyond 0.14, math beyond 0.16, English below 0.30, code-adjacent beyond 0.10, Indic other than 0.08.
-* **W1 is a prediction.** No mix near it has been trained (section 7).
+* **W1 was checked at 3 seeds** (section 7): confirmed by the frozen rule at the edge, with 43% of the predicted gain; it ties Aup on the objective.
 * The probe: one H100 gave 146k tokens/s (compute only), and the cuDNN masked-attention self-test passed.
 
 ## 10. Reproduce
@@ -262,7 +285,7 @@ Tests: `PYTHONDONTWRITEBYTECODE=1 python -m pytest -p no:cacheprovider teams/01-
 
 ## 11. Cost
 
-About $15–16 of Modal H100 time for the probe and the 16 runs (about 11 minutes of training plus scoring per run; H100 at $4.30/h in the cost guard). The check runs (W1 x 3, B0 seed 1236, Sswap x 2) are 6 more runs, about $6 at the same rate.
+About $15–16 of Modal H100 time for the probe and the 16 runs (about 11 minutes of training plus scoring per run; H100 at $4.30/h in the cost guard). The check runs (W1 x 3, B0 seed 1236, Sswap x 2) cost $6.90 of December credit in all (billed $0): $5.53 for the six runs and $1.37 for a first launch lost when the Mac running the launcher went to sleep (see `results/d6_v1/analysis/check/prelaunch.md`).
 
 ## 12. W1 against production supply (#959) and the Indic split (#1038)
 

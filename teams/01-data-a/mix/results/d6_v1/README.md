@@ -1,7 +1,7 @@
 # D6 v1: results of the 16 proxy runs
 
 Write-up: `teams/01-data-a/mix/d6_mix_v1.md`. Code that produced the runs: `teams/01-data-a/mix/proxy/`. Mixes: `teams/01-data-a/mix/weights/`.
-8 mixes (B0, Cup, Mup, Sup, Aup, Eup, Cdn, E30C42) x seeds 1234 and 1235 = 16 runs, 92M-parameter proxy, about 100M tokens each.
+8 mixes (B0, Cup, Mup, Sup, Aup, Eup, Cdn, E30C42) x seeds 1234 and 1235 = 16 runs, 92M-parameter proxy, about 100M tokens each. Plus the 6 check runs of 1 Dec (W1 x seeds 1234, 1235, 1236; B0 seed 1236; Sswap x seeds 1234, 1235): their manifests and summaries are in `runs/` too, and their results in `analysis/check/` (section "Check runs" below).
 
 **Setup of every run and every table here** (TSAI accepted it for D6 and D5, G1, 30 Nov): 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps × 16 × 1,024), seeds 1234 and 1235, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient clip 1.0.
 
@@ -44,6 +44,8 @@ evidence/                    B4 leak, F2 and canary checks of the 73 proxy shard
 | `d6_v1_metrics.tar.gz` | training curves: `<arm>/s<seed>/metrics.jsonl` (one line per step, 6,103 steps), 16 runs | `ab4807ef7afee03a94102a80e6756d8cd05471646fdaeea5363b0eb3f60c6268` |
 | `d6_v1_composition_B0_s1234.jsonl.gz` | tokens per lane and pack for every step of one run (B0, seed 1234; the other runs did not write it) | `4a0f395997bb96f1d0cb61378b0b211fcc508eb020366eb6c0b60652357ff7c6` |
 | `SHA256SUMS` | the three lines above (a fourth release asset, uploaded with the other three; step 1 below checks the download with it) | |
+| `d6_v1_check_docs.tar.gz` | per-document scores of the 6 check runs: `<arm>/s<seed>/eval/h1_docs.csv` and `<arm>/s<seed>/eval/h2_docs.csv.gz` (added 1 Dec; not in `SHA256SUMS`) | `c3829e323b10ba79e0a75bbe6c6bd775e6105e03590181aa02cc735c7d14c6e1` |
+| `d6_train_doc_ids.parquet` | `pack_id, shard_id, doc_id, n_tokens` of every document in the 40 train shards (1,012,619), for D5's weight files (added 30 Nov; not in `SHA256SUMS`) | `327f733b21fc84bfc7c5027dc5f12ff5848a65094203a82fe0cc82395ac454b9` |
 
 The 16 checkpoints (`model.pt`, 370 MB each) are not published.
 
@@ -83,3 +85,23 @@ Step 2 writes `analysis.json` and `analysis_summary.csv` (and `noindic/*`); the 
 | `d6_v1_s3.py` | `best_mix_uncertainty.json`, `loo_summary.csv` | `parts/s3_bestmix.md` |
 
 Notes. The scripts find the run files either directly in `<arm>/s<seed>/` or in an `eval/` subfolder. `analyze.py` of `proxy/` (commit C2) writes one key, `excluded_from_fit`, that the copy used when the runs were scored did not; nothing else in `analysis.json` differs.
+
+## Check runs: W1 x 3 seeds, B0 seed 1236, Sswap x 2 seeds
+
+Analysis frozen in `teams/01-data-a/mix/d6_check_plan_v1.md`; it reuses `proxy/analyze.py` unchanged (same bootstrap, per-document files and RNG seeds as the 16 runs) and adds the outcome tables. The six new runs go in the same layout as the 16 (`<arm>/s<seed>/{run_manifest.json, eval/}`), next to them. Run from the repo root.
+
+```bash
+R=teams/01-data-a/mix/results/d6_v1
+RUNS=$HOME/Workspace/era-v5-data/d6-runs      # the 16 runs plus the six new ones
+
+# 1. copy only the eval files and manifests of the six runs from the Volume (not model.pt); `--dry-run` prints the commands
+bash $R/scripts/fetch_check_runs.sh [--dry-run]
+
+# 2. the analysis: writes $R/analysis/check/{check_report.md, check.json, check.log}
+python $R/scripts/d6_v1_check.py --runs-dir $RUNS --out $R/analysis/check
+
+# tests of the outcome logic (and a dry run on existing arms when the 16 runs are on disk)
+python -m pytest -p no:cacheprovider $R/scripts/test_d6_v1_check.py -q
+```
+
+Dry test on existing arms (Aup as W1 with its two seeds, Sup as Sswap; every output is labelled a stand-in): add `--standin --w1-arm Aup --w1-seeds 1234,1235 --b0-seeds 1234,1235 --sswap-arm Sup --sswap-seeds 1234,1235 --existing-summary $R/analysis/analysis_summary.csv --out <a scratch folder>`. `--existing-summary` recomputes the stored 16-run intervals as a check (max gap 1e-16).
