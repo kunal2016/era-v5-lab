@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import json
+import signal
 import sys
 from pathlib import Path
 
@@ -55,7 +56,7 @@ def parse(argv):
 
 
 def write_memory(path):
-    """Peak GPU memory of this process, written at exit (also after the trainer's own SIGTERM stop)."""
+    """Peak GPU memory of this process, written at exit, including a stop by SIGTERM (see main)."""
     import torch
 
     data = {"device": "cpu"}
@@ -76,6 +77,10 @@ def main(argv=None):
                             holdout_frac=unit_args.holdout_frac, holdout_seed=unit_args.holdout_seed)
     if unit_args.memory_out is not None:
         atexit.register(write_memory, unit_args.memory_out)
+        # Without a Team 7 store the trainer leaves SIGTERM at its default, which skips atexit. Exit through
+        # SystemExit instead, so a run stopped by screen.py's kill rule still records its peak memory. With a store
+        # the trainer installs its own handler (stop at the next step boundary), which replaces this one.
+        signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
     import train_week2
 
     install(settings, train_module=train_week2)

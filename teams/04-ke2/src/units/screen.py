@@ -10,7 +10,8 @@ One command does the whole screen, so it can run unattended in a Kaggle or Colab
 4. trains both arms (in parallel on two GPUs, or one after the other on one), one process per arm;
 5. applies the kill rule at the 20M point: if A1's bits per byte is more than --kill (0.004) above A0's, both runs
    stop and the screen is reported as a negative result;
-6. runs bench_head.py on both tables, and writes screen.json and screen.md.
+6. runs bench_head.py on both tables, and writes screen.json and screen.md, with the sha256 of every input, config
+   and (with --keep-checkpoints) each arm's final checkpoint.pt, so later scoring can reuse the arms without training.
 
 The arms use run_units.py on teams/05-architecture/configs/arms/ke2_units/u49m_screen.yaml (fp32; smoke mode, the
 only mode that runs without the lab's approvals). A1 holds no units out (the screen asks only whether 262k wins).
@@ -19,6 +20,7 @@ only mode that runs without the lab's approvals). A1 holds no units out (the scr
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import statistics
@@ -34,6 +36,46 @@ TEAMS = UNITS.parents[2]
 TEAM5 = TEAMS / "05-architecture"
 CONFIG = TEAM5 / "configs/arms/ke2_units/u49m_screen.yaml"
 POINTS = 3
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def git_head():
+    try:
+        cmd = ["git", "-C", str(TEAMS), "rev-parse", "HEAD"]
+        return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def provenance(a, toks, tables, counts, runtimes, out):
+    """sha256 of everything an arm depends on, and of its checkpoint if one was written."""
+    files = {
+        "config": CONFIG,
+        "config_base": CONFIG.parent / "u49m.yaml",
+        "train_data": a.train_data,
+        "heldout_data": a.heldout_data,
+    }
+    if a.heldout_sources:
+        files["heldout_sources"] = a.heldout_sources
+    record = {
+        "git_head": git_head(),
+        "shared": {k: {"file": Path(v).name, "sha256": sha256(v)} for k, v in files.items()},
+    }
+    for arm in ("A0", "A1"):
+        arm_files = {"tokenizer": toks[arm], "byte_table": tables[arm], "counts": counts[arm], "runtime": runtimes[arm]}
+        entry = {k: {"file": Path(v).name, "sha256": sha256(v)} for k, v in arm_files.items()}
+        ckpt = out / arm / "checkpoint.pt"
+        if ckpt.exists():
+            entry["checkpoint"] = {"file": f"{arm}/checkpoint.pt", "sha256": sha256(ckpt), "bytes": ckpt.stat().st_size}
+        record[arm] = entry
+    return record
 
 
 def run(cmd, log, env=None):
@@ -108,6 +150,11 @@ def main(argv=None):
     p.add_argument("--device", default="cuda")
     p.add_argument("--seed", type=int, default=1234)
     p.add_argument("--bench-tokens", type=int, default=1024)
+    p.add_argument(
+        "--keep-checkpoints",
+        action="store_true",
+        help="write each arm's final checkpoint.pt (model, optimizer, data position) for later scoring",
+    )
     p.add_argument("--trainer-arg", action="append", default=[], help="extra train_week2.py argument (testing)")
     a = p.parse_args(argv)
     if a.a0_steps % POINTS:
@@ -153,9 +200,10 @@ def main(argv=None):
     # 3-4. one process per arm
     procs, logs = {}, {}
     gpus = [g.strip() for g in a.gpus.split(",") if g.strip()]
-    commands = {}
+    commands, runtimes = {}, {}
     for k, arm in enumerate(("A0", "A1")):
         runtime = runtime_file(arm, steps[arm])
+        runtimes[arm] = runtime
         cmd = [
             py,
             UNITS / "run_units.py",
@@ -190,7 +238,7 @@ def main(argv=None):
             "--smoke",
             "--smoke-steps",
             steps[arm],
-            "--no-checkpoint",
+            *([] if a.keep_checkpoints else ["--no-checkpoint"]),
             "--out",
             out / arm,
             *a.trainer_arg,
@@ -276,6 +324,7 @@ def main(argv=None):
         "commands": commands,
         "bench_head": bench,
         "wall_seconds": time.time() - started,
+        "provenance": provenance(a, toks, tables, counts, runtimes, out),
     }
     for arm in ("A0", "A1"):
         rows, evals = eval_rows(out / arm)
@@ -293,6 +342,19 @@ def fmt(x, digits=4):
     if isinstance(x, float):
         return f"{x:,.{digits}f}" if abs(x) < 1000 else f"{x:,.0f}"
     return f"{x:,}" if isinstance(x, int) else str(x)
+
+
+def provenance_lines(pr):
+    lines = [f"- repository commit: {pr['git_head'] or '–'}"]
+    for name, v in pr["shared"].items():
+        lines.append(f"- {name}: {v['file']} {v['sha256'][:16]}")
+    for arm in ("A0", "A1"):
+        parts = [f"{k} {v['file']} {v['sha256'][:16]}" for k, v in pr[arm].items() if k != "checkpoint"]
+        lines.append(f"- {arm}: " + "; ".join(parts))
+        if "checkpoint" in pr[arm]:
+            c = pr[arm]["checkpoint"]
+            lines.append(f"- {arm} checkpoint: {c['file']} {c['sha256'][:16]} ({c['bytes'] / 1024**2:,.0f} MB)")
+    return lines
 
 
 def report(r):
@@ -335,6 +397,12 @@ def report(r):
         [
             "",
             f"Wall time {r['wall_seconds'] / 3600:.2f} h; arms {'in parallel' if r['parallel'] else 'in turn'}.",
+            "",
+            "Inputs and outputs (sha256, first 16 hex):",
+            "",
+        ]
+        + provenance_lines(r["provenance"])
+        + [
             "",
             "Commands:",
             "",
