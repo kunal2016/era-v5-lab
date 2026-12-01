@@ -21,7 +21,7 @@ number of tokens do better than the baseline? Two arms against D6's B0, two seed
 Lane shares are B0's in every arm (english .50, code .22, code-adjacent .05, math .08, science .07, Indic .08); only
 which documents fill a lane changes. The trainer reads the files with `--doc-weights` (`mix/proxy/mixture.py`,
 `load_doc_weights`), and its arm names are `B0+d5_drop_b20-e92365b1` and `B0+d5_down_b20_w050-9b84a558`. The files are
-on the release `d5-weights-v1` of the owner's fork (not in Git: 2.2 and 2.4 MB of doc_ids).
+in `jobs/logs/2026-12-01-d5-quality/weights/` (2.2 and 2.4 MB of doc_ids and weights, no text).
 
 ## 2. Scoring
 
@@ -35,6 +35,12 @@ round(clamp(score, 0, 5)), as the model cards do. Text past the classifier's `ma
 | FineMath (`HuggingFaceTB/finemath-classifier`, `bd0b0e33`) | 512 | math-megamath | 17,647 | 59 |
 | Stack-Edu Python (`2b36efbd`) | 1024 | code-python, cadj-notebooks | 90,506 | 1,138 |
 | Stack-Edu C++ / Java / Go / Rust / JavaScript (`f94a8ede`, `697da127`, `e89e98e5`, `81156a2b`, `e332bcaa`) | 1024 | code-cpp, code-java, code-go, code-rust, code-js-ts | 406,089 | 4,703 |
+
+**Licences.** FineWeb-Edu's model card states apache-2.0 and FineMath's states MIT. The six Stack-Edu classifier cards
+state no licence (checked 1 Dec 2026), so `quality_classifiers.json` says so rather than apache-2.0, which the run's copy
+of the table had (corrected after review; the models, commits and scores are unchanged). The classifiers are only run to
+score documents: no model weights are copied into the corpus or the repository. Whether that use needs a licence decision
+is for TSAI.
 
 The other 22 packs of D6's shards have no matching classifier (Indic, cadj-commits) and keep weight 1 in every arm.
 The scores were taken on sample v0's train parts before cleaning, dedup and the validation split, and join to the shards
@@ -136,5 +142,6 @@ modal run --detach modal_app.py::main --arms B0 --doc-weights d5_drop_b20.csv
 modal run --detach modal_app.py::main --arms B0 --doc-weights d5_down_b20_w050.csv
 ```
 
+The weight files are also on the release `d5-weights-v1` of the owner's fork, where D6's trainer downloaded them.
 `d6_train_doc_ids.parquet` is D6's list of train documents (`pack_id, shard_id, doc_id, n_tokens`; release `d6-v1` of
 D6's branch, sha256 `327f733b…`). Evidence: `jobs/logs/2026-12-01-d5-quality/`.

@@ -1,19 +1,22 @@
 # D5 evidence: quality scores, bottom tier and weight files (30 Nov – 1 Dec 2026)
 
 Evidence for `quality/d5_quality_v1.md`. No text and no per-document scores are committed: the score files
-(633,582 rows, 10.2 MB zipped) and the two weight files stay out of Git.
+(633,582 rows, 10.2 MB zipped) stay out of Git. The two weight files are in `weights/` (doc_id and weight only).
 
 | File | What it is |
 |---|---|
 | `quality_summary.json` | `score_quality.py`'s summary of the Kaggle run: per pack the classifier, its resolved commit, max_length, documents, int_score histogram, score quantiles, shares at ≥ 2 and ≥ 3, input parts with sha256, seconds; device (cuda, float16) and versions (Python 3.13.16, torch 2.11.0+cu130, transformers 5.20.2, pyarrow 23.0.1) |
 | `score_run.log` | the scorer's own log (one line per pack) |
 | `kaggle_notebook.log` | Kaggle's log of the committed notebook version (2× T4, 6,875.7 s, successful); the Kaggle username in input paths is replaced by `<user>` |
+| `weights/d5_drop_b20.csv`, `weights/d5_down_b20_w050.csv` | the two arms' weight files, as D6's trainer reads them (sha256 below) |
 | `tiers_summary.json` | `quality_tiers.py`'s summary: inputs with sha256, settings (share 0.20, down-weight 0.5), per pack the tier's documents, tokens, score cut and tokens by int_score, and both weight files' sha256 and rows |
 
 ## Run 1: scores (Kaggle, 30 Nov)
 
 `quality/d5_score_kaggle.ipynb`, committed and run unattended; the input was a private Kaggle dataset with the repository
-files the scorer needs and the 18 sample-v0 train parts of the 11 packs. The notebook in Git is the version that ran
+files the scorer needs and the 18 sample-v0 train parts of the 11 packs. The run's classifier table is
+`table_sha256` `336ea96a…` in `quality_summary.json`; after review, the six Stack-Edu entries' licence field was corrected
+from apache-2.0 to "not stated on the model card", the only change, so the table in Git hashes differently. The notebook in Git is the version that ran
 (the `mkdir -p out` before the scoring command was added in Kaggle's editor before the run). 633,582 documents, every
 pack's count equal to its parts' rows; no doc_id twice within a pack.
 
@@ -33,7 +36,8 @@ python -I teams/01-data-a/quality/quality_tiers.py --scores out/d5_scores/scores
 Run twice, on two Linux machines (Python 3.13 and 3.10): both files byte-identical. Every train document of the
 11 packs has a score (610,829 of 610,829). Both files load with the trainer's own `load_doc_weights` (D6's
 `mix/proxy/mixture.py`): 114,217 rows, all weight 0 or all 0.5, 0 doc_ids outside D6's train shards. The files are
-published on the release `d5-weights-v1` of the owner's fork; a download was checked against these sha256 values.
+in `weights/` and on the release `d5-weights-v1` of the owner's fork; a download from the release was checked against
+these sha256 values.
 
 ## Tests
 

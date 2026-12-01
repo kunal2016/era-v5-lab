@@ -5,12 +5,12 @@
                     "licence": "apache-2.0", "about": "educational value of web pages (Llama3-70B annotations of FineWeb); FineWeb-Edu keeps int_score >= 3"},
     "finemath": {"model": "HuggingFaceTB/finemath-classifier", "subfolder": null, "revision": null, "max_length": 512,
                  "licence": "mit", "about": "usefulness for studying mathematics (Llama3-70B annotations of Common Crawl); FineMath's selection"},
-    "stack-edu-python": {"model": "HuggingFaceTB/stack-edu-classifier-python", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "apache-2.0", "about": "educational value of code files (Llama3.1-70B annotations of The Stack v2), Stack-Edu"},
-    "stack-edu-cpp": {"model": "HuggingFaceTB/stack-edu-classifier-cpp", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "apache-2.0", "about": "as stack-edu-python, C++"},
-    "stack-edu-java": {"model": "HuggingFaceTB/stack-edu-classifier-java", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "apache-2.0", "about": "as stack-edu-python, Java"},
-    "stack-edu-go": {"model": "HuggingFaceTB/stack-edu-classifier-go", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "apache-2.0", "about": "as stack-edu-python, Go"},
-    "stack-edu-rust": {"model": "HuggingFaceTB/stack-edu-classifier-rust", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "apache-2.0", "about": "as stack-edu-python, Rust"},
-    "stack-edu-javascript": {"model": "HuggingFaceTB/stack-edu-classifier-javascript", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "apache-2.0", "about": "as stack-edu-python, JavaScript"}
+    "stack-edu-python": {"model": "HuggingFaceTB/stack-edu-classifier-python", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "not stated on the model card (checked 1 Dec 2026)", "about": "educational value of code files (Llama3.1-70B annotations of The Stack v2), Stack-Edu"},
+    "stack-edu-cpp": {"model": "HuggingFaceTB/stack-edu-classifier-cpp", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "not stated on the model card (checked 1 Dec 2026)", "about": "as stack-edu-python, C++"},
+    "stack-edu-java": {"model": "HuggingFaceTB/stack-edu-classifier-java", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "not stated on the model card (checked 1 Dec 2026)", "about": "as stack-edu-python, Java"},
+    "stack-edu-go": {"model": "HuggingFaceTB/stack-edu-classifier-go", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "not stated on the model card (checked 1 Dec 2026)", "about": "as stack-edu-python, Go"},
+    "stack-edu-rust": {"model": "HuggingFaceTB/stack-edu-classifier-rust", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "not stated on the model card (checked 1 Dec 2026)", "about": "as stack-edu-python, Rust"},
+    "stack-edu-javascript": {"model": "HuggingFaceTB/stack-edu-classifier-javascript", "subfolder": "final", "revision": null, "max_length": 1024, "licence": "not stated on the model card (checked 1 Dec 2026)", "about": "as stack-edu-python, JavaScript"}
   },
   "packs": {
     "en-dclm": "fineweb-edu",
