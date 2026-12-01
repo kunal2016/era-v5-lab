@@ -4,10 +4,10 @@ Training text train_public.jsonl (sha256 de461e3f1166…, 250,233,178 bytes): p1
 
 | Arm | Steps | bpb at 10M | bpb at 20M | bpb at 30M | tokens/s | bytes/s | peak GB |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| A0 | 3,044 / 3,663 | 1.4984 | 1.4033 | – | 2,914 | 12,648 | 4.02 |
-| A1 | 1,921 / 2,880 | 1.5125 | 1.4458 | – | 1,883 | 9,029 | 6.24 |
+| A0 | 3,044 / 3,663 | 1.4984 | 1.4033 | - | 2,914 | 12,648 | 4.02 |
+| A1 | 1,921 / 2,880 | 1.5125 | 1.4458 | - | 1,883 | 9,029 | 6.24 |
 
-A1 − A0 at 20M: 0.0424 bpb. Kill rule: stop if A1 bpb - A0 bpb > 0.004 at the 20M point. **Stopped: negative result.**
+A1 - A0 at 20M: 0.0424 bpb. Kill rule: stop if A1 bpb - A0 bpb > 0.004 at the 20M point. **Stopped: negative result.**
 
 | KAS head | ids | ms (fwd + CE + bwd) | extra peak MB |
 |---|---:|---:|---:|
