@@ -10,7 +10,9 @@ Slurm requeues the job and `mainrun.sbatch` resumes from the last committed chec
 between two saves, is asked; kill (b), during a save, is not part of this request.
 
 **Waiting on:** the main run ID (open question 2 to TSAI). Every `<RUN_ID>` below is that ID. `<JOBID>` is the Slurm
-job id of the main run, and `<K>` is the step the restart restored from.
+job id of the main run, `<r>` is its restart count at the kill (0 if it has not restarted before), and `<K>` is the
+step the restart restored from. `<EVENTS_DIR>` is the main run's `V5_EVENTS_DIR` (`/var/log/v5/events` under
+`mainrun.sbatch`).
 
 ```
 Team:            07-infrastructure
@@ -24,54 +26,104 @@ Inputs:          the main run's own, unchanged; checkpoint store /shared/ckpt/<R
 Hardware:        the main-run node, as mainrun.sbatch allocates it
 Max time:        no extra run; the kill costs the steps since the last commit (at most one interval, about 11 min) plus one restart
 Precision:       the main run's own
-Measures:        the time of the kill; latest.json and commits.jsonl right after it; a listing of the checkpoint folder right after it; the step the restart restored from (restore.done event); the trainer's metrics.jsonl for the killed attempt and the restarted attempt; the output of the 6 pin steps and pins.json
-Expected result: exit 75 from the wrapper after the kill (cause "crash"), one Slurm requeue, start mode "resume"; the restart restores the step latest.json pointed to at the kill; the redone steps give the same loss as the first pass (or the largest difference is reported); pins.json = [0, K]; retention --dry-run lists 0 and K as kept, not deleted
+Measures:        the time of the kill; latest.json and commits.jsonl right after it; a listing of the checkpoint folder right after it; commits.jsonl again after the restart's first commit; the step the restart restored from (restore.done event, from the events after the kill); the trainer's metrics.jsonl for the killed attempt and the restarted attempt; the output of the pin steps and pins.json
+Expected result: exit 75 from the wrapper after the kill (cause "crash"), one Slurm requeue, start mode "resume"; the restart restores the step latest.json pointed to at the kill (K); commits.jsonl after the restart has a step above K with a higher epoch than K's; the redone steps give bit-equal losses to the first pass (any difference is a FAIL and is reported with the largest difference); pins.json = [0, K], and the retention --dry-run lists both step 0's and step K's folders under "protected"
 Outputs:         text and JSON files only, listed under "What to return". No checkpoints.
-Test log:        the same restart path is tested on 1 GPU by #1020 (SIGKILL, GPU PASS on a Colab T4, 30 Nov) and #1080 (hang and watchdog, GPU PASS)
+Test log:        not yet tested with train_week2.py on the main-run launch path. A similar restart (SIGKILL and hang, with the small test trainer under ckpt/supervisor.py) passed on 1 GPU in #1020 (GPU PASS on a Colab T4, 30 Nov) and #1080 (GPU PASS). One rehearsal of the steps below on a short train_week2.py run is planned before the main run.
 ```
+
+## Before the drill
+
+1. **Pin step 0 at the start of the main run**, right after its first commit (C15 in #819), so step 0 is kept
+   even if the drill does not happen. See "Pin steps", part 1.
+2. **Test the process selection, without the kill.** While the trainer is running, on the node:
+
+   ```
+   ps -eo pid=,comm=,args= | awk -v r="--run-id <RUN_ID> " '$2 ~ /^python/ && /train_week2\.py/ && index($0" ", r) {print $1}'
+   ```
+
+   It must print exactly one PID: the trainer's python process for this run. If it prints none or more than one
+   (for example worker processes), do not run the drill; report the output in G7.
+3. **No recent crash.** Start the drill only if the main run has had no crash or restart in the previous 30 minutes.
+   Three crashes within 30 minutes hold the run (exit 78), and this kill counts as one.
 
 ## When and how to kill
 
-1. Wait for the **second** `checkpoint.committed` event after step 0 (step 0 is committed at the start). With the
-   600 s interval and evaluations, commits come about 11 minutes apart (#900), so this is about 25 minutes into the run.
-2. About **5 minutes** after that commit, midway to the next one, kill **the trainer process only**, on the node:
+1. Wait for the **second** `checkpoint.committed` event after step 0. With the 600 s interval and evaluations,
+   commits come about 11 minutes apart (#900), so this is about 25 minutes into the run.
+2. About **5 minutes** after that commit, midway to the next one, run this on the node, from the folder the files
+   are returned in (`mainrun-drill/`). It kills only if exactly one PID matches, and copies `latest.json` and
+   `commits.jsonl` in the same step, before the restart rewrites them:
 
    ```
-   kill -9 $(pgrep -f train_week2.py)
+   PIDS=$(ps -eo pid=,comm=,args= | awk -v r="--run-id <RUN_ID> " '$2 ~ /^python/ && /train_week2\.py/ && index($0" ", r) {print $1}')
+   echo "$PIDS"
+   [ "$(echo "$PIDS" | grep -c .)" = 1 ] && kill -9 $PIDS && date -u +%FT%TZ > kill_time.txt \
+     && cp /shared/ckpt/<RUN_ID>/latest.json latest_a.json && cp /shared/ckpt/<RUN_ID>/commits.jsonl commits_a.jsonl
    ```
 
    Not `scancel`: that sends SIGTERM, which saves cleanly and tests a different path.
-3. Right after the kill, before the requeued job starts, take the copies in "What to return", items 1 to 3.
-4. Let the requeued job run until it has passed the step it was killed at, then take items 4 and 5.
-5. Then run the pin steps.
+3. Then take the listing in "What to return", item 2.
+4. Watch for the restart: a `restore.done` event for `<RUN_ID>` after the kill time. See "Stop plan" if it does not come.
+5. After the restart's **first new** `checkpoint.committed`, copy `commits.jsonl` again (item 4) and run
+   "Pin steps", part 2.
+6. Once the restarted attempt has passed the step it was killed at, take items 5 and 6.
+
+## Stop plan
+
+The kill is on the main run, so these apply from step 2 of "When and how to kill" until the restart's first new commit.
+
+- **Who watches:** TSAI, on the node, for the whole drill (about 30 minutes from the kill). Smita follows on G7 and
+  checks the returned files.
+- **The PID check prints none or more than one PID:** nothing is killed. Do not retry with another command; report in G7.
+- **The run is held (exit 78):** the drill is a FAIL. TSAI checks the cause, then resumes the run from `latest.json`
+  as for any held job, and reports in G7.
+- **No `restore.done` within 15 minutes of the kill:** the drill is a FAIL. TSAI restarts the run by hand from
+  `latest.json` (`--resume-committed`) and reports in G7.
+- **The restart restores a different step from `latest_a.json`:** the drill is a FAIL. Stop the run, do not kill
+  again, and report in G7; Team 7 checks the checkpoint store before the run resumes.
 
 ## Pin steps (from #743, re-pointed)
 
 `<RUN>` = `/shared/ckpt/<RUN_ID>` (the full path: `--run` takes `<store>/<run id>`, not the run id alone).
 From `teams/07-infrastructure`:
 
+Part 1, at the start of the main run, right after step 0 is committed:
+
+```
+python ckpt/ckpt.py pin --run <RUN> --step 0
+python ckpt/ckpt.py verify --run <RUN> --step 0
+```
+
+Part 2, after the restart's first new commit (so `latest.json` no longer points to K):
+
 ```
 python ckpt/ckpt.py list --run <RUN>
-python ckpt/ckpt.py pin --run <RUN> --step 0
 python ckpt/ckpt.py pin --run <RUN> --step <K>
-python ckpt/ckpt.py verify --run <RUN> --step 0
 python ckpt/ckpt.py verify --run <RUN> --step <K>
 python ckpt/ckpt.py retention --run <RUN> --keep 9 --protect-every 10 --dry-run
 ```
 
-The last step is `--dry-run`: it only prints what it would delete.
+The last step is `--dry-run`: it only prints what it would delete. Its `"protected"` list must contain both
+step 0's and step K's folders.
 
 ## What to return
 
 Into one folder, e.g. `mainrun-drill/`:
 
-1. `latest_a.json`, `commits_a.jsonl`: copies of `/shared/ckpt/<RUN_ID>/latest.json` and `commits.jsonl` right after the kill
+1. `kill_time.txt`, `latest_a.json`, `commits_a.jsonl`: written by the kill command, plus a short note of the step
+   the trainer was on at the kill
 2. `ckpt_ls_after_kill_a.txt`: `ls -la /shared/ckpt/<RUN_ID>/ /shared/ckpt/<RUN_ID>/main/*/ > ckpt_ls_after_kill_a.txt`
-3. The kill time (UTC) and the step the trainer was on, in a short note
-4. `events/<RUN_ID>.jsonl`: this run's events only, from the shared events folder:
-   `grep -h '"run_id": "<RUN_ID>"' /var/log/v5/events/*.jsonl > events/<RUN_ID>.jsonl`
-5. `attempt0/metrics.jsonl`, `attempt0/manifest.json` from `/var/log/v5/out/<RUN_ID>/<JOBID>.0/train/`, and
-   `attempt1/metrics.jsonl`, `attempt1/manifest.json` from `<JOBID>.1/train/`
-6. The text output of the 6 pin steps, and `pins.json`
+3. The PID check output from "Before the drill", step 2
+4. `commits_after.jsonl`: a copy of `/shared/ckpt/<RUN_ID>/commits.jsonl` after the restart's first new commit
+5. `events/<RUN_ID>.jsonl`: this run's events **after the kill only**, from the events folder:
+
+   ```
+   mkdir -p events && python3 -c 'import json,sys; t=open("kill_time.txt").read().strip(); [print(l, end="") for f in sys.argv[1:] for l in open(f) if (r := json.loads(l)).get("run_id") == "<RUN_ID>" and r.get("time", "") > t]' <EVENTS_DIR>/*.jsonl > events/<RUN_ID>.jsonl
+   ```
+
+6. `attempt0/metrics.jsonl`, `attempt0/manifest.json` from `/var/log/v5/out/<RUN_ID>/<JOBID>.<r>/train/` (the killed
+   attempt), and `attempt1/metrics.jsonl`, `attempt1/manifest.json` from `<JOBID>.<r+1>/train/` (the restart)
+7. The text output of the pin steps (parts 1 and 2), and `pins.json`
 
 Results go to `results/restore_mainrun.md`.
