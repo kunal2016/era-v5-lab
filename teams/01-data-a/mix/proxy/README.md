@@ -134,7 +134,7 @@ before any container starts (it already lists the run folders; it reads the mani
 (1) **code**: sha256 of `train_proxy.py`, `model.py`, `mixture.py`, `eval_proxy.py`, `common.py` and of the other-team files they import (Team 5's `week2/optim.py` and `__init__.py`, Team 6's
 `dataio/loader.py`, `tokenizer.py`, `__init__.py`); `modal_app.py`, `analyze.py` and `reuse.py` only orchestrate, analyse or decide, so they are recorded (`code_files_sha256`) but may differ;
 (2) **configuration**: seed, token budget and the steps it gives, seq_len, rows, micro_rows, device, autocast, head_chunk, model size, tokenizer sha256, optimizer config, gradient clip, torch release;
-(3) **mix and weights**: sha256 of the mix yaml, its resolved lane weights, `exclude_packs`, sha256 of the Indic split csv, and sha256 of the `--doc-weights` file (or none);
+(3) **mix and weights**: sha256 of the mix yaml, its resolved lane weights, `exclude_packs`, sha256 of the Indic split csv, and sha256 of the `--doc-weights` file and of the `--anneal-keep` file (or none);
 (4) **shards**: the sha256 of every train shard-v1 manifest (it carries the payload's own hash), their count and one hash of the set;
 (5) **eval inputs**: sha256 of `heldout_v1.jsonl`, and the validation shard set (count and set hash), and the eval summaries must be of this manifest's model (`checkpoint_sha256` = `model_sha256`).
 Anything that differs, or that the old manifest does not record, makes `main` print `REFUSED <arm> s<seed>` with each key, old and new value (hashes cut to 12 characters) and exit 1; nothing is
@@ -264,7 +264,8 @@ documents for some packs; the WSD decay (the last `decay_frac` of the steps) is 
 - **Shares do not move.** Lane shares are those of `--weights`, and the pack shares inside a lane stay at the full token counts (or the
   `--doc-weights` values), so only which documents fill a named pack changes. Packs not in the file, and the Indic lane, are untouched
   (the file may not name an Indic pack).
-- Pieces already taken from a lane when the switch comes are delivered as they are; `sampler_summary.json` (`anneal.switch`) counts them.
+- Pieces already taken from a lane (ready) when the switch comes are delivered as they are (at most about one piece per lane); the untaken rest of an unlisted document of an annealed pack that a lane was in the middle of (its queue) is dropped, and subtracted from that pack's drawn count. `sampler_summary.json` (`anneal.switch`) counts both (`tokens_taken_before_switch`, `queued_tokens_dropped`).
+- `--anneal-keep` takes a `.csv` only. With `--doc-weights` too, each annealed pack needs a listed and an unlisted document with weight > 0, else the run is refused at start.
 - The arm is `<arm>+<file stem>-<sha8>`, after any doc-weights part; `analyze.py` compares it with the baseline and keeps it out of the fit.
 - Refused: a doc_id twice, a pack with no train shards, an Indic pack, a doc_id that is not a train document of its pack, a pack left with
   nothing for one phase. Without the file the sampler is unchanged (`tests/test_anneal.py`).

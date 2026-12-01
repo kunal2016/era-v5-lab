@@ -600,3 +600,15 @@ def test_anneal_keep_in_main_and_run_arm(M, monkeypatch):
     assert M.run_label("B0", "d5.csv", SHA, "d7_anneal_top10.csv", asha) == "B0+d5-ab12cd34+d7_anneal_top10-cd34ef56"
     with pytest.raises(SystemExit, match="not on the Volume"):
         M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, anneal_keep="other.csv")
+
+
+def test_anneal_keep_is_csv_only(M):
+    """D7: train_proxy reads the keep-list with csv; a .parquet (allowed for --doc-weights) is refused before anything is launched."""
+    for main_call in (lambda n: M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, anneal_keep=n),
+                      lambda n: M.run_arm("B0", 1234, 1_000_000, anneal_keep=n)):
+        with pytest.raises(SystemExit, match="--anneal-keep.*csv"):
+            main_call("keep.parquet")
+        with pytest.raises(SystemExit, match="--anneal-keep"):
+            main_call("../keep.csv")
+    assert M.check_anneal_keep_name("d7_anneal_top10.csv") == "d7_anneal_top10.csv" and M.check_anneal_keep_name("") == ""
+    assert M.check_doc_weights_name("w.parquet") == "w.parquet"   # --doc-weights still takes both

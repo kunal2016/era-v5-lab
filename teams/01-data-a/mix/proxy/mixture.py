@@ -36,8 +36,8 @@ How a batch is made (rows x seq_len target tokens, e.g. 16 x 1,024 = 16,384):
    decay), and from the switch serves only the listed documents: the switch rebuilds the pack's current epoch from its seeded permutation,
    keeping the listed documents, which have not been served yet. Packs the file does not name are not touched. Lane shares and the pack
    shares inside a lane stay those of the run without the file (the targets are the full token counts, or the doc-weights values), so
-   only which documents fill a pack changes. Pieces already taken from a pack when the switch comes are still delivered; the sampler
-   counts them (`anneal_switch`). Without the file nothing changes.
+   only which documents fill a pack changes. Pieces already taken (ready) when the switch comes are still delivered; the untaken rest of a
+   held-phase document of an annealed pack (a lane's queue) is dropped, and both are counted (`anneal_switch`). Without the file nothing changes.
 4. Batch. The five piece-lanes fill what Indic leaves of the batch from the pieces they have taken and not delivered yet: repeatedly the lane
    with the largest delivery debt (its cumulative target minus the tokens delivered so far, this batch included) gives
    its next piece. The picks are shuffled and cut at that size (the straddling piece is cut, its tail and the picks after it go back to their lanes). The Indic
@@ -326,6 +326,12 @@ class PackStream:
         if not np.any(self.anneal_mask & ok) or not np.any(~self.anneal_mask & ok):
             raise ValueError(f"pack {self.pack_id}: the anneal keep-list must leave documents for both phases (listed {int(self.anneal_mask.sum())} "
                              f"of {self.n_docs})")
+        if self.doc_weights is not None:  # with a doc-weights file too: each phase needs a document the file keeps (weight > 0)
+            kept = ok & (self.doc_w > 0)
+            if not np.any(self.anneal_mask & kept) or not np.any(~self.anneal_mask & kept):
+                raise ValueError(f"pack {self.pack_id}: with the doc-weights file, the anneal keep-list must leave a document with weight > 0 "
+                                 f"in both phases (listed {int(self.anneal_mask.sum())} of {self.n_docs}, listed with weight > 0: "
+                                 f"{int(np.sum(self.anneal_mask & kept))}, unlisted with weight > 0: {int(np.sum(~self.anneal_mask & kept))})")
         self.anneal_docs, self.anneal_tokens = int(self.anneal_mask.sum()), int(lens[self.anneal_mask].sum())
         self.phase = "hold"
 
@@ -662,11 +668,20 @@ class MixtureSampler:
 
     def _start_anneal(self):
         """The annealing switch, before this step's pieces are taken. Pieces already taken (ready or queued) are delivered as they are:
-        counted per lane in `anneal_switch`."""
+        counted per lane in `anneal_switch`. The untaken rest of a held-phase document of an annealed pack (a lane's `queue`) is dropped: it
+        is not a listed document, and one long document would otherwise keep being served for much of the decay (`queued_tokens_dropped`)."""
+        named = set(self.anneal_keep.by_pack)
+        dropped = {}
+        for lane, ls in self.lanes.items():  # the untaken rest of a held-phase document of an annealed pack is not served
+            rest = [p for p in ls.queue if p.pack in named]
+            if rest:
+                dropped[lane] = int(sum(len(p.tokens) for p in rest))
+                ls.drawn[ls.names.index(rest[0].pack)] -= dropped[lane]
+                ls.queue = deque(p for p in ls.queue if p.pack not in named)
         held = {lane: int(sum(len(p.tokens) for p in ls.ready) + sum(len(p.tokens) for p in ls.queue)) for lane, ls in self.lanes.items()}
         for k in self.anneal_keep.by_pack:
             self.packs[k].start_anneal()
-        self.anneal_switch = {"step": self.step, "tokens_taken_before_switch": held,
+        self.anneal_switch = {"step": self.step, "tokens_taken_before_switch": held, "queued_tokens_dropped": dropped,
                               "packs": {k: {"anneal_docs": self.packs[k].anneal_docs, "anneal_tokens": self.packs[k].anneal_tokens,
                                             "tokens_served_before_switch": self.packs[k].tokens_served}
                                         for k in sorted(self.anneal_keep.by_pack)}}

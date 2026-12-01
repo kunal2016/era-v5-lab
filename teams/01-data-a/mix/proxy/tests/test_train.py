@@ -171,3 +171,8 @@ def test_a_changed_weight_file_of_the_same_name_is_another_arm(tmp_path, shards,
 def test_allow_unmatched_without_a_file_warns(tmp_path, shards, synth_tokenizer, capsys):
     man = run(shards, tmp_path / "r", synth_tokenizer, steps=2, extra=["--allow-unmatched-doc-ids"])
     assert man["arm"] == "B0" and "--allow-unmatched-doc-ids has no effect without --doc-weights" in capsys.readouterr().err
+
+
+def test_anneal_keep_must_be_a_csv(tmp_path, shards, synth_tokenizer):
+    with pytest.raises(SystemExit, match="--anneal-keep.*csv"):
+        run(shards, tmp_path / "r", synth_tokenizer, steps=4, extra=["--anneal-keep", str(tmp_path / "keep.parquet")])

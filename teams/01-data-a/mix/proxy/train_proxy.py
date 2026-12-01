@@ -167,6 +167,8 @@ def main(argv=None):
     if a.allow_unmatched_doc_ids and not a.doc_weights:
         print("WARNING: --allow-unmatched-doc-ids has no effect without --doc-weights", file=sys.stderr, flush=True)
     dw = load_doc_weights(a.doc_weights) if a.doc_weights else None
+    if a.anneal_keep and not a.anneal_keep.lower().endswith(".csv"):
+        raise SystemExit(f"--anneal-keep {a.anneal_keep!r}: the keep-list must be a .csv with columns doc_id,pack_id (no .parquet)")
     ak = load_anneal_keep(a.anneal_keep) if a.anneal_keep else None
     ak_from = anneal_from_step(steps, OPTIM["decay_frac"]) if ak else None
     sampler = MixtureSampler(shards, mix, seed=a.seed, rows=a.rows, seq_len=a.seq_len, bos_id=tok.bos_id, eos_id=tok.eos_id,

@@ -272,6 +272,14 @@ def check_doc_weights_name(name):
     return name
 
 
+def check_anneal_keep_name(name):
+    """The anneal keep-list is a plain .csv file name inside /vol/doc_weights/ (train_proxy reads csv only)."""
+    if name and (Path(name).name != name or name in (".", "..") or not name.lower().endswith(".csv")):
+        raise SystemExit(f"--anneal-keep {name!r}: give the file name of a .csv (columns doc_id,pack_id; no .parquet) in /vol/doc_weights/ "
+                         f"(upload it with ::upload_doc_weights)")
+    return name
+
+
 def _stage_doc_weights(name):
     """Copy /vol/doc_weights/<name> to local disk; returns its local path."""
     src = Path(VOL_PATH, "doc_weights", name)
@@ -302,7 +310,7 @@ def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: 
     `doc_weights`: name of a per-document weight file in /vol/doc_weights/ (passed to train_proxy as --doc-weights; the run folder is then
     /vol/runs/<arm>+<file stem>-<sha8 of the file>/s<seed>, the same arm label train_proxy writes in the manifest)."""
     check_doc_weights_name(doc_weights)
-    check_doc_weights_name(anneal_keep)  # D7: the anneal keep-list (csv doc_id,pack_id) is uploaded the same way, to /vol/doc_weights/
+    check_anneal_keep_name(anneal_keep)  # D7: the anneal keep-list (csv doc_id,pack_id) is uploaded the same way, to /vol/doc_weights/
     volume.reload()
     sha, asha = "", ""
     for name in (doc_weights, anneal_keep):
@@ -503,7 +511,7 @@ def _reuse_differences(arm, seed, tokens, doc_weights, doc_sha, files, eval_h2, 
         h1_sha = cache["h1_sha"]
     if "h2" in parts:
         h2 = {sid: sha for sid, (_, sha) in all_shards.get("validation", {}).items()}
-    expected = R.expected_identity(code=R.local_code_sha256(), args={"seed": seed, "tokens": tokens, "device": "cuda"}, mix=mix, doc_weights_sha256=doc_sha or None,
+    expected = R.expected_identity(code=R.local_code_sha256(), args={"seed": seed, "tokens": tokens, "device": "cuda"}, mix=mix, doc_weights_sha256=doc_sha or None, anneal_keep_sha256=anneal_sha or None,
                                   train_shards=train, tokenizer_sha256=P1536_SHA256, torch_version=_torch_pin(), h1_file_sha256=h1_sha, h2_val_shards=h2)
     return R.reuse_differences(manifest, expected, summaries.get("h1"), summaries.get("h2"), eval_parts=tuple(parts))
 
@@ -523,7 +531,7 @@ def main(arms: str = DEFAULT_ARMS, seeds: str = DEFAULT_SEEDS, tokens: int = DEF
     `--doc-weights <name>`: every job trains with /vol/doc_weights/<name> (per-document weights); the runs are filed as <arm>+<name stem>-<sha8 of the file>.
     `--anneal-keep <name>` (D7): every job trains with the anneal keep-list /vol/doc_weights/<name>; the runs are filed with `+<name stem>-<sha8>` added."""
     check_doc_weights_name(doc_weights)
-    check_doc_weights_name(anneal_keep)
+    check_anneal_keep_name(anneal_keep)
     arm_list, seed_list = [a for a in arms.split(",") if a], [int(s) for s in seeds.split(",") if s]
     if tokens <= 0:
         raise SystemExit("--tokens must be positive (total training tokens per run, the same for every arm)")

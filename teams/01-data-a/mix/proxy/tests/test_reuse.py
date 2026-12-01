@@ -161,6 +161,18 @@ def test_changed_doc_weights_are_refused(run):
     assert diff_keys(run, other) == ["doc_weights.sha256"]  # the file under the same name was replaced
 
 
+def test_a_changed_anneal_keep_list_is_refused(run):
+    """D7: the keep-list (--anneal-keep) is part of the identity, not only of the folder label."""
+    sha = "ab" * 32
+    assert run[0]["anneal_keep"] is None and run[3]["anneal_keep.sha256"] is None  # plain runs say so
+    assert diff_keys(run, lambda m, h1, h2, e: m.__setitem__("anneal_keep", {"path": "/x/d7.csv", "sha256": sha})) == ["anneal_keep.sha256"]
+    assert diff_keys(run, lambda m, h1, h2, e: e.__setitem__("anneal_keep.sha256", sha)) == ["anneal_keep.sha256"]  # asked for now, none before
+    both = lambda m, h1, h2, e: (m.__setitem__("anneal_keep", {"sha256": sha}), e.__setitem__("anneal_keep.sha256", sha))  # noqa: E731
+    assert diff_keys(run, both) == []  # the same list: reused
+    other = lambda m, h1, h2, e: (m.__setitem__("anneal_keep", {"sha256": sha}), e.__setitem__("anneal_keep.sha256", "cd" * 32))  # noqa: E731
+    assert diff_keys(run, other) == ["anneal_keep.sha256"]  # another list under the same name
+
+
 def test_a_changed_shard_is_refused(run):
     sid = sorted(k for k in run[3] if k.startswith("shards.train_shard_manifests_sha256."))[0]
     assert diff_keys(run, lambda m, h1, h2, e: e.__setitem__(sid, "f" * 64)) == [sid]  # one shard's hash differs (set hash edited in below)
@@ -216,16 +228,18 @@ def test_a_key_missing_in_the_old_manifest_is_a_difference(run):
 
 
 def test_options_that_did_not_exist_in_the_16_original_runs_count_as_none(run):
-    """The original manifests have no `doc_weights` and no `indic_split_sha256`: absent means none, but only when none is asked for."""
+    """The original manifests have no `doc_weights`, `anneal_keep` and `indic_split_sha256`: absent means none, but only when none is asked for."""
     def legacy(m, h1, h2, e):
         m.pop("doc_weights")
+        m.pop("anneal_keep")
         m.pop("indic_split_sha256")
         m.pop("mix_name")
     assert diff_keys(run, legacy) == []
     sha = "ab" * 32
     assert diff_keys(run, lambda m, h1, h2, e: (legacy(m, h1, h2, e), e.__setitem__("doc_weights.sha256", sha))) == ["doc_weights.sha256"]
     assert diff_keys(run, lambda m, h1, h2, e: (legacy(m, h1, h2, e), e.__setitem__("mix.indic_split_sha256", sha))) == ["mix.indic_split_sha256"]
-    assert reuse.NONE_IF_ABSENT == {"doc_weights.sha256", "mix.indic_split_sha256"}
+    assert diff_keys(run, lambda m, h1, h2, e: (legacy(m, h1, h2, e), e.__setitem__("anneal_keep.sha256", sha))) == ["anneal_keep.sha256"]
+    assert reuse.NONE_IF_ABSENT == {"doc_weights.sha256", "mix.indic_split_sha256", "anneal_keep.sha256"}
 
 
 def test_the_h2_shard_list_is_recorded_from_now_on(run):

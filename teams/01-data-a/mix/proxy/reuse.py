@@ -15,13 +15,14 @@ Identity (flat keys; the first part of each key is the category):
                             micro_rows, device, autocast, head_chunk, model size, tokenizer), the optimizer config, the gradient clip, torch version
     mix.*                   sha256 of the mix yaml, the resolved lane weights, exclude_packs, sha256 of the Indic split csv (or none)
     doc_weights.sha256      sha256 of the per-document weight file, or none
+    anneal_keep.sha256      sha256 of the D7 annealing keep-list (--anneal-keep), or none
     shards.*                the train shards in use: per-shard sha256 of the shard-v1 manifest (it holds the payload's own hash), their count,
                             and one hash for the set
     eval.*                  H1: sha256 of heldout_v1.jsonl and the window length; H2: the validation shard set (count, and one hash of the
                             manifests); and the eval summary's checkpoint hash against the manifest's model hash
 
 `MISSING` (a key the old manifest does not record) is a difference, except for the keys in NONE_IF_ABSENT: they were first recorded after the
-16 original runs, and when the new request has no value for them (no doc-weights file, no Indic split) an old manifest that does not
+16 original runs, and when the new request has no value for them (no doc-weights file, no keep-list, no Indic split) an old manifest that does not
 mention them is the same: the old code could not take that option, or (Indic split) the yaml, whose sha256 is compared too, has none.
 """
 from __future__ import annotations
@@ -50,7 +51,7 @@ OPTIM_CONFIG = {"name": "muon", "lr": 0.001, "muon_lr": 0.006, "betas": [0.9, 0.
                 "schedule": "wsd", "warmup_frac": 0.05, "decay_frac": 0.1, "final_lr_frac": 0.0, "head_sgd": False}
 GRAD_CLIP = 1.0
 
-NONE_IF_ABSENT = frozenset({"doc_weights.sha256", "mix.indic_split_sha256"})
+NONE_IF_ABSENT = frozenset({"doc_weights.sha256", "mix.indic_split_sha256", "anneal_keep.sha256"})
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -112,11 +113,12 @@ def mix_identity(weights_yaml) -> dict:
 
 # ------------------------------------------------------------------------------------------------ the identities
 def expected_identity(*, code, args, mix, doc_weights_sha256, train_shards, tokenizer_sha256, torch_version,
-                      h1_file_sha256=None, h2_val_shards=None) -> dict:
+                      h1_file_sha256=None, h2_val_shards=None, anneal_keep_sha256=None) -> dict:
     """The identity a run asked for would record.
 
     code: {file: sha256} (local_code_sha256); args: {seed, tokens, ...} of train_proxy, the rest from TRAIN_DEFAULTS; mix: mix_identity();
-    doc_weights_sha256: str or None; train_shards: {shard_id: manifest sha256} of the shards the run would train on (excluded packs left out);
+    doc_weights_sha256, anneal_keep_sha256 (the D7 keep-list): str or None; train_shards: {shard_id: manifest sha256} of the shards the run
+    would train on (excluded packs left out);
     h1_file_sha256, h2_val_shards ({shard_id: manifest sha256} of the validation shards): None when that eval is not requested.
     """
     a = {**TRAIN_DEFAULTS, **args}
@@ -134,6 +136,7 @@ def expected_identity(*, code, args, mix, doc_weights_sha256, train_shards, toke
     ident.update({f"mix.{k}": _norm(v) for k, v in mix.items() if k != "lane_weights"})
     ident.update(flatten(mix["lane_weights"], "mix.lane_weights"))
     ident["doc_weights.sha256"] = doc_weights_sha256
+    ident["anneal_keep.sha256"] = anneal_keep_sha256
     ident.update({"shards.train_shards": len(train_shards), "shards.train_shard_set_sha256": set_sha256(train_shards)})
     ident.update({f"shards.train_shard_manifests_sha256.{k}": v for k, v in train_shards.items()})
     if h1_file_sha256 is not None:
@@ -169,6 +172,8 @@ def recorded_identity(manifest, h1=None, h2=None) -> dict:
         ident["mix.indic_split_sha256"] = manifest["indic_split_sha256"]
     if "doc_weights" in manifest:
         ident["doc_weights.sha256"] = (manifest["doc_weights"] or {}).get("sha256")
+    if "anneal_keep" in manifest:
+        ident["anneal_keep.sha256"] = (manifest["anneal_keep"] or {}).get("sha256")
     if "train_shards" in manifest:
         ident["shards.train_shards"] = manifest["train_shards"]
     if "train_shard_set_sha256" in manifest:
