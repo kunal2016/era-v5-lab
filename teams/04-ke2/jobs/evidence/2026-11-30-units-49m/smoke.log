@@ -2,7 +2,7 @@ commit daa0cb305422f3cde8c876e786f144a7620dd616
 python Python 3.11.15
 torch 2.13.0+cu130 tokenizers 0.22.2
 e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b  teams/03-tokenizer/release/tokenizer.json
-db9592eedaeff24a32c8fbc6490a141f002faeab79cde0728b9236c35d04a0fb  /mnt/c/Users/mukun/Downloads/KE2/superbpe262k_cap32_stage2.tokenizer.json
+db9592eedaeff24a32c8fbc6490a141f002faeab79cde0728b9236c35d04a0fb  <local>/superbpe262k_cap32_stage2.tokenizer.json
 == tests
 12 passed in 19.18s
 == tables
