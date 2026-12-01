@@ -582,3 +582,21 @@ def test_volume_shard_manifests_reads_only_shard_v1_manifests(M, monkeypatch):
     got = M._volume_shard_manifests()
     assert got == {"train": {"a-train-000000": ("a", hashlib.sha256(files["/shards/x/a-train-000000.json"]).hexdigest())},
                    "validation": {"a-validation-000000": ("a", hashlib.sha256(files["/shards/x/a-validation-000000.json"]).hexdigest())}}
+
+
+def test_anneal_keep_in_main_and_run_arm(M, monkeypatch):
+    """D7: the anneal keep-list is passed like a doc-weights file and files the runs under `+<stem>-<sha8>`; plain jobs stay 6-tuples."""
+    asha = "cd34ef56" + "0" * 56
+    monkeypatch.setattr(M, "_volume_doc_weights_sha", lambda name: {"d5.csv": SHA, "d7_anneal_top10.csv": asha}.get(name))
+    seen = []
+    monkeypatch.setattr(M, "_volume_run_files", lambda arm, seed: (seen.append(arm), set())[1])
+    fn = fake_fn([{"arm": "B0+d7_anneal_top10-cd34ef56", "seed": 1234, "h1_bpb": 1.0}])
+    plain = fn.starmap
+    fn.starmap = MagicMock(side_effect=plain)
+    monkeypatch.setattr(M, "run_arm", fn)
+    M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, anneal_keep="d7_anneal_top10.csv")
+    assert seen == ["B0+d7_anneal_top10-cd34ef56"]
+    assert fn.starmap.call_args[0][0] == [("B0", 1234, 1_000_000, True, 0, "", "d7_anneal_top10.csv")]
+    assert M.run_label("B0", "d5.csv", SHA, "d7_anneal_top10.csv", asha) == "B0+d5-ab12cd34+d7_anneal_top10-cd34ef56"
+    with pytest.raises(SystemExit, match="not on the Volume"):
+        M.main(arms="B0", seeds="1234", tokens=1_000_000, tok_s=200_000, anneal_keep="other.csv")

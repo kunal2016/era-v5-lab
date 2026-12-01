@@ -35,6 +35,20 @@ def doc_weights_arm(mix_name, path, sha256) -> str:
     return f"{mix_name}+{Path(path).stem}-{sha256[:8]}"
 
 
+def anneal_from_step(steps: int, decay_frac: float) -> int:
+    """First step of the WSD decay, 1-based: week2.optim.lr_scale is 1.0 up to step `steps - round(decay_frac * steps)` and below 1 from
+    the next one. D7's annealing switch (`--anneal-keep`) happens at this step."""
+    decay = round(decay_frac * steps)
+    if decay < 1 or decay >= steps:
+        raise ValueError(f"no decay phase to anneal in: {steps} steps with decay_frac {decay_frac}")
+    return steps - decay + 1
+
+
+def anneal_arm(arm, path, sha256) -> str:
+    """Arm of a run with an annealing keep-list: `<arm>+<file stem>-<first 8 hex of the file's sha256>`, as for a doc-weights file."""
+    return f"{arm}+{Path(path).stem}-{sha256[:8]}"
+
+
 def sha256_file(path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:

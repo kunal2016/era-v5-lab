@@ -258,6 +258,13 @@ def _sha256_of_file(path):
         return _sha256_of_chunks(iter(lambda: f.read(1 << 20), b""))
 
 
+def run_label(arm, doc_weights="", doc_sha="", anneal_keep="", anneal_sha=""):
+    """Run folder name with an optional doc-weights file and an optional anneal keep-list (D7): each adds `+<file stem>-<sha8>`, in that
+    order, as train_proxy names the arm."""
+    label = doc_weights_label(arm, doc_weights, doc_sha)
+    return doc_weights_label(label, anneal_keep, anneal_sha) if anneal_keep else label
+
+
 def check_doc_weights_name(name):
     """The doc-weights argument is a plain file name inside /vol/doc_weights/ (no folders, no '..')."""
     if name and (Path(name).name != name or name in (".", "..") or not name.lower().endswith((".csv", ".parquet"))):
@@ -290,19 +297,22 @@ def _prepare(weights, with_validation, train_docs=False):
 
 @app.function(image=image, gpu="H100", cpu=4, volumes={VOL_PATH: volume}, timeout=DEFAULT_RUN_TIMEOUT_MIN * 60, startup_timeout=STARTUP_TIMEOUT_S, retries=0,
               max_containers=DEFAULT_MAX_CONTAINERS)
-def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: int = 0, doc_weights: str = "") -> dict:
+def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: int = 0, doc_weights: str = "", anneal_keep: str = "") -> dict:
     """Train one (arm, seed) then score it on heldout_v1 (H1) and the validation shards (H2). A finished run is returned as is (`main` has already checked its identity: reuse.py).
     `doc_weights`: name of a per-document weight file in /vol/doc_weights/ (passed to train_proxy as --doc-weights; the run folder is then
     /vol/runs/<arm>+<file stem>-<sha8 of the file>/s<seed>, the same arm label train_proxy writes in the manifest)."""
     check_doc_weights_name(doc_weights)
+    check_doc_weights_name(anneal_keep)  # D7: the anneal keep-list (csv doc_id,pack_id) is uploaded the same way, to /vol/doc_weights/
     volume.reload()
-    sha = ""
+    sha, asha = "", ""
+    for name in (doc_weights, anneal_keep):
+        if name and not Path(VOL_PATH, "doc_weights", name).is_file():
+            raise FileNotFoundError(f"{Path(VOL_PATH, 'doc_weights', name)} is not on the Volume (upload it with `modal run modal_app.py::upload_doc_weights --file ...`)")
     if doc_weights:
-        src = Path(VOL_PATH, "doc_weights", doc_weights)
-        if not src.is_file():
-            raise FileNotFoundError(f"{src} is not on the Volume (upload it with `modal run modal_app.py::upload_doc_weights --file ...`)")
-        sha = _sha256_of_file(src)
-    label = doc_weights_label(arm, doc_weights, sha)
+        sha = _sha256_of_file(Path(VOL_PATH, "doc_weights", doc_weights))
+    if anneal_keep:
+        asha = _sha256_of_file(Path(VOL_PATH, "doc_weights", anneal_keep))
+    label = run_label(arm, doc_weights, sha, anneal_keep, asha)
     final = Path(VOL_PATH, "runs", label, f"s{seed}")
     present = {str(f.relative_to(final)) for f in final.rglob("*") if f.is_file()} if final.exists() else set()
     if run_is_complete(present, eval_h2):
@@ -310,7 +320,7 @@ def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: 
         return {"arm": label, "seed": seed, "h1_bpb": h1["pooled"]["bpb"], "cached": True}
     py = sys.executable
     weights = f"{REMOTE_REPO}/teams/01-data-a/mix/weights/{arm}.yaml"
-    prep = _prepare(weights, eval_h2, train_docs=bool(doc_weights))
+    prep = _prepare(weights, eval_h2, train_docs=bool(doc_weights or anneal_keep))
     out = LOCAL / "out" / label / f"s{seed}"
     if out.exists():
         shutil.rmtree(out)
@@ -320,6 +330,8 @@ def run_arm(arm: str, seed: int, tokens: int, eval_h2: bool = True, eval_every: 
         cmd += ["--eval-every", str(eval_every), "--heldout", str(LOCAL / "heldout")]
     if doc_weights:
         cmd += ["--doc-weights", str(_stage_doc_weights(doc_weights))]
+    if anneal_keep:
+        cmd += ["--anneal-keep", str(_stage_doc_weights(anneal_keep))]
     _run(cmd)
     cmd = [py, "eval_proxy.py", "--checkpoint", str(out / "model.pt"), "--out", str(out / "eval"), "--device", "cuda",
            "--heldout", str(LOCAL / "heldout")]
@@ -462,7 +474,7 @@ def _volume_file_sha256(path):
     return _sha256_of_chunks(volume.read_file(path))
 
 
-def _reuse_differences(arm, seed, tokens, doc_weights, doc_sha, files, eval_h2, cache):
+def _reuse_differences(arm, seed, tokens, doc_weights, doc_sha, files, eval_h2, cache, anneal_keep="", anneal_sha=""):
     """Compare the run on the Volume at runs/<label>/s<seed> with the run `main` would launch, locally and before any container starts:
     returns the (key, old, new) differences (reuse.reuse_differences), [] when the run may be reused or when there is no run_manifest.json
     to compare (nothing finished there, the job runs as before). Everything it reads on the Volume is read-only; `cache` holds what is the
@@ -471,7 +483,7 @@ def _reuse_differences(arm, seed, tokens, doc_weights, doc_sha, files, eval_h2, 
         return []
     R = _reuse()
     from common import P1536_SHA256  # noqa: PLC0415
-    label = doc_weights_label(arm, doc_weights, doc_sha)
+    label = run_label(arm, doc_weights, doc_sha, anneal_keep, anneal_sha)
     base = f"/runs/{label}/s{seed}"
     try:
         manifest = json.loads(_volume_read(f"{base}/run_manifest.json"))
@@ -506,10 +518,12 @@ def probe(arm: str = "B0", steps: int = PROBE_STEPS):
 def main(arms: str = DEFAULT_ARMS, seeds: str = DEFAULT_SEEDS, tokens: int = DEFAULT_TOKENS, tok_s: float = 0.0,
          max_usd: float = DEFAULT_MAX_USD, h100_usd_h: float = H100_USD_PER_HOUR, timeout_min: int = DEFAULT_RUN_TIMEOUT_MIN,
          max_containers: int = DEFAULT_MAX_CONTAINERS, no_h2: bool = False, eval_every: int = 0, dry_run: bool = False,
-         max_worst_usd: float = DEFAULT_MAX_WORST_USD, doc_weights: str = ""):
+         max_worst_usd: float = DEFAULT_MAX_WORST_USD, doc_weights: str = "", anneal_keep: str = ""):
     """One H100 job per (arm, seed) not yet finished on the Volume, after the cost guard. Launch with `modal run --detach modal_app.py::main`.
-    `--doc-weights <name>`: every job trains with /vol/doc_weights/<name> (per-document weights); the runs are filed as <arm>+<name stem>-<sha8 of the file>."""
+    `--doc-weights <name>`: every job trains with /vol/doc_weights/<name> (per-document weights); the runs are filed as <arm>+<name stem>-<sha8 of the file>.
+    `--anneal-keep <name>` (D7): every job trains with the anneal keep-list /vol/doc_weights/<name>; the runs are filed with `+<name stem>-<sha8>` added."""
     check_doc_weights_name(doc_weights)
+    check_doc_weights_name(anneal_keep)
     arm_list, seed_list = [a for a in arms.split(",") if a], [int(s) for s in seeds.split(",") if s]
     if tokens <= 0:
         raise SystemExit("--tokens must be positive (total training tokens per run, the same for every arm)")
@@ -520,18 +534,25 @@ def main(arms: str = DEFAULT_ARMS, seeds: str = DEFAULT_SEEDS, tokens: int = DEF
             raise SystemExit(f"--doc-weights: /doc_weights/{doc_weights} is not on the Volume. Upload it first: "
                              f"modal run modal_app.py::upload_doc_weights --file <{doc_weights}>. Nothing was launched.")
         print(f"doc weights {doc_weights}: sha256 {sha[:16]}, runs are filed as <arm>+{Path(doc_weights).stem}-{sha[:8]}")
+    asha = ""
+    if anneal_keep:
+        asha = _volume_doc_weights_sha(anneal_keep)
+        if not asha:
+            raise SystemExit(f"--anneal-keep: /doc_weights/{anneal_keep} is not on the Volume. Upload it first: "
+                             f"modal run modal_app.py::upload_doc_weights --file <{anneal_keep}>. Nothing was launched.")
+        print(f"anneal keep-list {anneal_keep}: sha256 {asha[:16]}, runs are filed as {run_label('<arm>', doc_weights, sha, anneal_keep, asha)}")
     jobs, skipped, refused, cache = [], [], [], {}
     for a in arm_list:
         for s in seed_list:
-            label = doc_weights_label(a, doc_weights, sha)
+            label = run_label(a, doc_weights, sha, anneal_keep, asha)
             files = _volume_run_files(label, s)
-            diffs = _reuse_differences(a, s, tokens, doc_weights, sha, files, not no_h2, cache)  # [] unless a manifest exists and differs
+            diffs = _reuse_differences(a, s, tokens, doc_weights, sha, files, not no_h2, cache, anneal_keep, asha)  # [] unless a manifest exists and differs
             if diffs:
                 refused.append((label, s, diffs))
             elif run_is_complete(files, not no_h2):
                 skipped.append((label, s))
             else:
-                jobs.append((a, s, tokens, not no_h2, eval_every, doc_weights))
+                jobs.append((a, s, tokens, not no_h2, eval_every, doc_weights) + ((anneal_keep,) if anneal_keep else ()))  # plain jobs as before
     if refused:
         for label, s, diffs in refused:
             print(f"REFUSED {label} s{s}: the run on the Volume is not the run asked for. Differs in:")
@@ -557,10 +578,10 @@ def main(arms: str = DEFAULT_ARMS, seeds: str = DEFAULT_SEEDS, tokens: int = DEF
     for job, r in zip(jobs, results):
         if isinstance(r, BaseException):
             failed.append(job)
-            print(f"FAILED {doc_weights_label(job[0], job[5], sha)} seed {job[1]}: {type(r).__name__}: {r}")
+            print(f"FAILED {run_label(job[0], job[5], sha, anneal_keep, asha)} seed {job[1]}: {type(r).__name__}: {r}")
         else:
             print(json.dumps(r))
-    print(f"{len(jobs) - len(failed)} of {len(jobs)} jobs finished; failed: {[(doc_weights_label(j[0], j[5], sha), j[1]) for j in failed] or 'none'}")
+    print(f"{len(jobs) - len(failed)} of {len(jobs)} jobs finished; failed: {[(run_label(j[0], j[5], sha, anneal_keep, asha), j[1]) for j in failed] or 'none'}")
     if failed:
         raise SystemExit(1)
 

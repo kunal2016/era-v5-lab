@@ -252,6 +252,28 @@ a 100M-token run (6,103 steps = 99,991,552 tokens) asks English for 49,995,776 t
 so the log says `lane english would REPEAT ... about 1.0 passes (the file causes this repeat)`. A 5-step MPS run with this file trained normally
 (loss 11.90 -> 11.13) and wrote the manifest. No file, 30 steps on the real shards: byte-identical batches to the code before this option.
 
+## Annealing keep-list (`--anneal-keep`, for D7)
+
+D7 asks whether training's last phase on the best documents helps. `--anneal-keep <csv>` (columns `doc_id,pack_id`) names those
+documents for some packs; the WSD decay (the last `decay_frac` of the steps) is the annealing phase.
+
+- **Before the decay** the named packs serve every document except the listed ones; **from its first step** (`common.anneal_from_step`:
+  `steps - round(decay_frac x steps) + 1`, step 5,494 of 6,103) they serve only the listed ones. The switch rebuilds the pack's current
+  epoch from its seeded permutation, so the listed documents, held back until then, are read once and nothing is read twice while
+  they last. A decay longer than the listed documents starts new epochs of them.
+- **Shares do not move.** Lane shares are those of `--weights`, and the pack shares inside a lane stay at the full token counts (or the
+  `--doc-weights` values), so only which documents fill a named pack changes. Packs not in the file, and the Indic lane, are untouched
+  (the file may not name an Indic pack).
+- Pieces already taken from a lane when the switch comes are delivered as they are; `sampler_summary.json` (`anneal.switch`) counts them.
+- The arm is `<arm>+<file stem>-<sha8>`, after any doc-weights part; `analyze.py` compares it with the baseline and keeps it out of the fit.
+- Refused: a doc_id twice, a pack with no train shards, an Indic pack, a doc_id that is not a train document of its pack, a pack left with
+  nothing for one phase. Without the file the sampler is unchanged (`tests/test_anneal.py`).
+
+On Modal, upload the file like a doc-weights file and pass its name:
+
+    modal run modal_app.py::upload_doc_weights --file d7_anneal_top10.csv
+    modal run --detach modal_app.py::main --arms B0 --seeds 1234,1235,1236 --anneal-keep d7_anneal_top10.csv
+
 ## Outputs of a run
 
 `metrics.jsonl` (step, loss, lr, tokens/s, optimizer share of step time, peak memory), `composition.jsonl`, `model.pt`,

@@ -31,6 +31,13 @@ How a batch is made (rows x seq_len target tokens, e.g. 16 x 1,024 = 16,384):
    it (w > 1 is refused). The seeded permutation of the pack is the SAME as without the file; dropped documents are skipped in it, so
    the kept documents keep their relative order. Lane shares are those of the mix file (the lane just draws from what is left); inside a lane the
    pack shares follow each pack's tokens AFTER the expected removals (token count minus sum of (1 - w) x length). Without the file nothing changes.
+3c. Annealing keep-list (optional, `--anneal-keep`, see AnnealKeep; D7). A `doc_id,pack_id` file names the annealing documents of
+   some packs. In those packs the walk skips the listed documents until the annealing switch (the first step of the learning-rate
+   decay), and from the switch serves only the listed documents: the switch rebuilds the pack's current epoch from its seeded permutation,
+   keeping the listed documents, which have not been served yet. Packs the file does not name are not touched. Lane shares and the pack
+   shares inside a lane stay those of the run without the file (the targets are the full token counts, or the doc-weights values), so
+   only which documents fill a pack changes. Pieces already taken from a pack when the switch comes are still delivered; the sampler
+   counts them (`anneal_switch`). Without the file nothing changes.
 4. Batch. The five piece-lanes fill what Indic leaves of the batch from the pieces they have taken and not delivered yet: repeatedly the lane
    with the largest delivery debt (its cumulative target minus the tokens delivered so far, this batch included) gives
    its next piece. The picks are shuffled and cut at that size (the straddling piece is cut, its tail and the picks after it go back to their lanes). The Indic
@@ -195,6 +202,47 @@ def load_doc_weights(path) -> DocWeights:
     return DocWeights(out, str(path), sha256_file(path), rows, n0, len(out) - n0 - n1, n1)
 
 
+@dataclass
+class AnnealKeep:
+    """The annealing keep-list of D7: per pack, the doc_ids served from the annealing switch on (and held back before it). Built by
+    `load_anneal_keep`."""
+    by_pack: dict
+    path: str
+    sha256: str
+    rows: int
+
+    def counts(self) -> dict:
+        return {"rows": self.rows, "packs": len(self.by_pack), "docs_by_pack": {k: len(v) for k, v in sorted(self.by_pack.items())}}
+
+
+def load_anneal_keep(path) -> AnnealKeep:
+    """Read an annealing keep-list (csv, columns doc_id, pack_id). Refuses: no rows, missing columns, an empty or padded doc_id or pack_id,
+    a doc_id listed twice."""
+    path = Path(path).expanduser()
+    by_pack, seen, bad, dup, rows = {}, set(), [], [], 0
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        r = csv.DictReader(f)
+        if not r.fieldnames or not {"doc_id", "pack_id"} <= set(r.fieldnames):
+            raise ValueError(f"{path}: need columns doc_id,pack_id, got {r.fieldnames}")
+        for row in r:
+            rows += 1
+            d, k = row["doc_id"], row["pack_id"]
+            if not d or not k or d.strip() != d or k.strip() != k:
+                bad.append((d, k))
+            elif d in seen:
+                dup.append(d)
+            else:
+                seen.add(d)
+                by_pack.setdefault(k, set()).add(d)
+    if not rows:
+        raise ValueError(f"{path}: no rows")
+    if bad:
+        raise ValueError(f"{path}: {len(bad)} row(s) with an empty or padded doc_id or pack_id, e.g. {bad[:3]}")
+    if dup:
+        raise ValueError(f"{path}: {len(dup)} doc_id(s) appear more than once, e.g. {dup[:3]}")
+    return AnnealKeep(by_pack, str(path), sha256_file(path), rows)
+
+
 def _mix64(x):
     """splitmix64 finalizer on a uint64 array (wrap-around arithmetic)."""
     with np.errstate(over="ignore"):
@@ -234,7 +282,7 @@ def shard_doc_ids(shard) -> list:
 class PackStream:
     """The documents of one pack (all its train shards), walked in seeded permutations, one epoch after another."""
 
-    def __init__(self, pack_id, shards, seed, doc_weights: DocWeights | None = None):
+    def __init__(self, pack_id, shards, seed, doc_weights: DocWeights | None = None, anneal_ids: set | None = None):
         self.pack_id, self.seed = pack_id, seed
         self.shards = sorted(shards, key=lambda s: s.shard_id)
         self.tokens = [open_shard(s.bin_path) for s in self.shards]
@@ -254,7 +302,59 @@ class PackStream:
         self.matched_ids = set()  # doc_ids of the weight file that are documents of this pack
         if doc_weights is not None:
             self._init_doc_weights(doc_weights)
+        self.anneal_mask, self.phase = None, None  # with a keep-list: bool per document (listed), and "hold" until the switch, then "anneal"
+        if anneal_ids is not None:
+            self._init_anneal(anneal_ids)
         self._new_epoch()
+
+    def _init_anneal(self, ids: set):
+        """Mark the listed documents of this pack; refuse a doc_id that is not in it, and a pack that would have nothing to serve in a phase."""
+        self.anneal_mask = np.zeros(self.n_docs, dtype=bool)
+        lens = np.concatenate([np.diff(np.asarray(ix)) for ix in self.idx]).astype(np.int64)
+        g, found = 0, set()
+        for s in self.shards:
+            for doc_id in shard_doc_ids(s):
+                if doc_id in ids:
+                    self.anneal_mask[g] = True
+                    found.add(doc_id)
+                g += 1
+        missing = ids - found
+        if missing:
+            raise ValueError(f"pack {self.pack_id}: {len(missing)} doc_id(s) of the anneal keep-list are not train documents of this pack, "
+                             f"e.g. {sorted(missing)[:3]}")
+        ok = lens >= 2
+        if not np.any(self.anneal_mask & ok) or not np.any(~self.anneal_mask & ok):
+            raise ValueError(f"pack {self.pack_id}: the anneal keep-list must leave documents for both phases (listed {int(self.anneal_mask.sum())} "
+                             f"of {self.n_docs})")
+        self.anneal_docs, self.anneal_tokens = int(self.anneal_mask.sum()), int(lens[self.anneal_mask].sum())
+        self.phase = "hold"
+
+    def start_anneal(self):
+        """The annealing switch: from now on only the listed documents. The current epoch is rebuilt from its seeded permutation (the same
+        one), keeping the listed documents, none of which has been served (they were held back)."""
+        if self.anneal_mask is None:
+            raise ValueError(f"pack {self.pack_id} has no anneal keep-list")
+        self.phase = "anneal"
+        self.perm, self.pos = self._epoch_perm(self.epoch), 0
+        if not len(self.perm):  # cannot happen with doc weights in {0, 1}; with fractional weights the epoch may keep none: go on
+            self._new_epoch()
+
+    def _phase_keep(self):
+        """Bool per document for the current phase of the keep-list (None without one)."""
+        if self.anneal_mask is None:
+            return None
+        return ~self.anneal_mask if self.phase == "hold" else self.anneal_mask
+
+    def _epoch_perm(self, epoch):
+        """The seeded permutation of `epoch` with the documents this epoch keeps: doc weights and the keep-list phase. Without either, the
+        full permutation (unchanged from the sampler without them)."""
+        rng = np.random.default_rng(np.random.SeedSequence([self.seed, zlib.crc32(self.pack_id.encode()), epoch]))
+        perm = rng.permutation(self.n_docs).astype(np.int64)
+        keep = self._epoch_keep(epoch) if self.doc_weights is not None else None
+        phase = self._phase_keep()
+        if phase is not None:
+            keep = phase if keep is None else keep & phase
+        return perm if keep is None else perm[keep[perm]]
 
     def _init_doc_weights(self, dw: DocWeights):
         """Per document: its weight (1 if the file does not name it), length, hash key. Sets `doc_w`, `doc_len`, `doc_key`, `frac_idx`
@@ -309,15 +409,16 @@ class PackStream:
         """Start the next epoch. Without a weight file this is the full permutation of the pack's documents. With one, the epoch keeps the
         documents the seeded hash lets through; if a pack of tiny fractional weights keeps none in an epoch (nothing to serve), the next
         epoch is started, up to MAX_EMPTY_EPOCHS in a row, then a clear error."""
-        for _ in range(MAX_EMPTY_EPOCHS if self.doc_weights is not None else 1):
+        for _ in range(MAX_EMPTY_EPOCHS if (self.doc_weights is not None or self.anneal_mask is not None) else 1):
             self.epoch += 1
-            rng = np.random.default_rng(np.random.SeedSequence([self.seed, zlib.crc32(self.pack_id.encode()), self.epoch]))
-            self.perm, self.pos = rng.permutation(self.n_docs).astype(np.int64), 0
-            if self.doc_weights is None:
+            if self.doc_weights is None and self.anneal_mask is None:
+                rng = np.random.default_rng(np.random.SeedSequence([self.seed, zlib.crc32(self.pack_id.encode()), self.epoch]))
+                self.perm, self.pos = rng.permutation(self.n_docs).astype(np.int64), 0
                 return
-            keep = self._epoch_keep(self.epoch)  # the permutation is the one without the file; dropped documents are skipped in it
-            self.perm = self.perm[keep[self.perm]]
-            if self.epoch == 0:
+            # the permutation is the one without the files; dropped and held-back documents are skipped in it
+            self.perm, self.pos = self._epoch_perm(self.epoch), 0
+            if self.epoch == 0 and self.doc_weights is not None:
+                keep = self._epoch_keep(self.epoch)
                 self.epoch0_docs, self.epoch0_tokens = int(keep.sum()), int(self.doc_len[keep].sum())
             if len(self.perm):
                 return
@@ -448,9 +549,15 @@ class Batch:
 
 class MixtureSampler:
     def __init__(self, shards, weights: MixWeights, *, seed, rows, seq_len, bos_id, eos_id=None,
-                 doc_weights: DocWeights | None = None, max_unmatched_frac: float = 0.01):
+                 doc_weights: DocWeights | None = None, max_unmatched_frac: float = 0.01,
+                 anneal_keep: AnnealKeep | None = None, anneal_from_step: int | None = None):
         self.w, self.seed, self.rows, self.seq, self.bos = weights, seed, rows, seq_len, bos_id
         self.doc_weights = doc_weights
+        self.anneal_keep, self.anneal_from_step, self.anneal_switch = anneal_keep, anneal_from_step, None
+        if (anneal_keep is None) != (anneal_from_step is None):
+            raise ValueError("anneal_keep and anneal_from_step go together")
+        if anneal_from_step is not None and anneal_from_step < 2:
+            raise ValueError(f"anneal_from_step {anneal_from_step}: the switch needs at least one step before it")
         self.n = rows * seq_len
         by_pack = {}
         for s in shards:
@@ -467,7 +574,15 @@ class MixtureSampler:
             if missing:
                 raise ValueError(f"the Indic split csv omits {len(missing)} Indic pack(s) that are in the shards and not "
                                  f"excluded: {missing}. List each with a weight (0 to leave it out) or add it to exclude_packs.")
-        self.packs = {k: PackStream(k, v, seed, doc_weights) for k, v in sorted(by_pack.items())}
+        if anneal_keep is not None:
+            unknown = sorted(set(anneal_keep.by_pack) - set(by_pack))
+            if unknown:
+                raise ValueError(f"{anneal_keep.path}: names pack(s) with no train shards in this run: {unknown}")
+            indic = sorted(k for k in anneal_keep.by_pack if lane_of[k] == EXACT_LANE)
+            if indic:
+                raise ValueError(f"{anneal_keep.path}: names Indic pack(s) {indic}; the Indic lane keeps its exact split and is not annealed")
+        self.packs = {k: PackStream(k, v, seed, doc_weights, None if anneal_keep is None else anneal_keep.by_pack.get(k))
+                      for k, v in sorted(by_pack.items())}
         self.unmatched_ids = 0
         if doc_weights is not None:
             matched = set().union(*(p.matched_ids for p in self.packs.values()))
@@ -545,8 +660,21 @@ class MixtureSampler:
             self.lanes[p.lane].delivered += len(p.tokens)
         return kept
 
+    def _start_anneal(self):
+        """The annealing switch, before this step's pieces are taken. Pieces already taken (ready or queued) are delivered as they are:
+        counted per lane in `anneal_switch`."""
+        held = {lane: int(sum(len(p.tokens) for p in ls.ready) + sum(len(p.tokens) for p in ls.queue)) for lane, ls in self.lanes.items()}
+        for k in self.anneal_keep.by_pack:
+            self.packs[k].start_anneal()
+        self.anneal_switch = {"step": self.step, "tokens_taken_before_switch": held,
+                              "packs": {k: {"anneal_docs": self.packs[k].anneal_docs, "anneal_tokens": self.packs[k].anneal_tokens,
+                                            "tokens_served_before_switch": self.packs[k].tokens_served}
+                                        for k in sorted(self.anneal_keep.by_pack)}}
+
     def next_batch(self) -> Batch:
         self.step += 1
+        if self.anneal_from_step is not None and self.step == self.anneal_from_step:
+            self._start_anneal()
         # Indic: exact quota, floor of the cumulative target (1,310 or 1,311 of 16,384)
         q = int(np.floor(self.exact_w * self.n * self.step + 1e-9)) - int(np.floor(self.exact_w * self.n * (self.step - 1) + 1e-9))
         pieces = self.exact.take(q) if self.exact and q > 0 else []
@@ -640,5 +768,10 @@ class MixtureSampler:
                 "lane_tokens_delivered": {lane: ls.delivered for lane, ls in self.lanes.items()},
                 "exact_lane": {"lane": EXACT_LANE, "tokens": self.exact.taken if self.exact else 0},
                 "piece_len": self.seq, "steps": self.step,
+                **({"anneal": {"file": self.anneal_keep.path, "sha256": self.anneal_keep.sha256, "from_step": self.anneal_from_step,
+                               "switch": self.anneal_switch,
+                               "tokens_served_after_switch": {k: self.packs[k].tokens_served - self.anneal_switch["packs"][k]["tokens_served_before_switch"]
+                                                              for k in sorted(self.anneal_keep.by_pack)} if self.anneal_switch else None}}
+                   if self.anneal_keep is not None else {}),
                 "lane_pack_targets": {lane: dict(zip(ls.names, [float(x) for x in ls.target]))
                                       for lane, ls in {**self.lanes, **({EXACT_LANE: self.exact} if self.exact else {})}.items()}}

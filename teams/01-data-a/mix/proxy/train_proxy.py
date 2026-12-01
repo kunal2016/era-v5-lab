@@ -5,6 +5,8 @@
 
 Optional --doc-weights <csv|parquet doc_id,weight>: per-document weights (0 drops, 0 < w < 1 keeps with probability w per epoch by a
 seeded hash, 1 or absent keeps, > 1 refused); lane shares stay those of --weights (mixture.py, README "Per-document weights").
+Optional --anneal-keep <csv doc_id,pack_id> (D7): the listed documents are held back until the first step of the learning-rate decay
+and are then the only documents of their packs; other packs and all shares stay as without it (mixture.py 3c, README "Annealing keep-list").
 Every arm and seed takes the same number of steps: steps = tokens // (seq_len * rows). The seed sets the model
 initialisation (drawn on the CPU, so it is the same on every device) and the data order (mixture.py).
 Optimizer and schedule are Team 5's (teams/05-architecture/harness/week2/optim.py): Muon on every 2D matrix, AdamW on
@@ -29,8 +31,8 @@ sys.path.insert(0, str(HERE))
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from common import P1536_SHA256, REPO, TEAMS, code_provenance, discover_shards, doc_weights_arm, git_info, load_tokenizer_info, sha256_file, shard_set_sha256  # noqa: E402
-from mixture import MixtureSampler, load_doc_weights, load_weights  # noqa: E402
+from common import P1536_SHA256, REPO, TEAMS, anneal_arm, anneal_from_step, code_provenance, discover_shards, doc_weights_arm, git_info, load_tokenizer_info, sha256_file, shard_set_sha256  # noqa: E402
+from mixture import MixtureSampler, load_anneal_keep, load_doc_weights, load_weights  # noqa: E402
 from model import ModelConfig, ProxyLM, autocast_ctx  # noqa: E402
 from reuse import indic_split_sha256  # noqa: E402
 
@@ -114,6 +116,10 @@ def parse_args(argv=None):
                    "Needs <shard>.docs.parquet beside the train shards. The lane shares stay those of --weights.")
     p.add_argument("--allow-unmatched-doc-ids", action="store_true",
                    help="with --doc-weights: do not refuse when more than 1%% of its doc_ids match no train-shard document")
+    p.add_argument("--anneal-keep", default=None, help="D7: csv with columns doc_id,pack_id. In the packs it names, the listed documents are "
+                   "held back until the first step of the learning-rate decay and are the only ones served from it on; other packs, lane shares "
+                   "and pack shares inside a lane are unchanged. Needs <shard>.docs.parquet beside the train shards. Its own arm: "
+                   "<arm>+<file stem>-<sha8>.")
     p.add_argument("--tokens", type=int, required=True, help="total training tokens (rounded down to whole steps)")
     p.add_argument("--seq-len", type=int, default=1024)
     p.add_argument("--rows", type=int, default=16, help="rows per optimizer step")
@@ -161,8 +167,11 @@ def main(argv=None):
     if a.allow_unmatched_doc_ids and not a.doc_weights:
         print("WARNING: --allow-unmatched-doc-ids has no effect without --doc-weights", file=sys.stderr, flush=True)
     dw = load_doc_weights(a.doc_weights) if a.doc_weights else None
+    ak = load_anneal_keep(a.anneal_keep) if a.anneal_keep else None
+    ak_from = anneal_from_step(steps, OPTIM["decay_frac"]) if ak else None
     sampler = MixtureSampler(shards, mix, seed=a.seed, rows=a.rows, seq_len=a.seq_len, bos_id=tok.bos_id, eos_id=tok.eos_id,
-                             doc_weights=dw, max_unmatched_frac=1.0 if a.allow_unmatched_doc_ids else 0.01)
+                             doc_weights=dw, max_unmatched_frac=1.0 if a.allow_unmatched_doc_ids else 0.01,
+                             anneal_keep=ak, anneal_from_step=ak_from)
     arm = mix.name
     dw_report = None
     if dw is not None:
@@ -171,6 +180,13 @@ def main(argv=None):
         arm = doc_weights_arm(mix.name, dw.path, dw.sha256)
         dw_report = sampler.doc_weights_report(steps * step_tokens)
         print_doc_weights_report(dw, dw_report, arm)
+    if ak is not None:
+        arm = anneal_arm(arm, ak.path, ak.sha256)
+        print(f"[{arm}] anneal keep-list {ak.path} sha256 {ak.sha256[:16]}: {ak.rows:,} documents in {len(ak.by_pack)} packs, held back until "
+              f"step {ak_from} (first decay step of {steps}), then served alone in their packs", flush=True)
+        for k in sorted(ak.by_pack):
+            p = sampler.packs[k]
+            print(f"    {k:22s} {p.anneal_docs:>8,} docs {p.anneal_tokens:>13,} tokens of {p.token_count:>13,}", flush=True)
 
     cfg = ModelConfig(vocab_size=tok.vocab_size, n_layer=a.n_layer, d_model=a.d_model, n_head=a.n_head, ffn_hidden=a.ffn_hidden)
     torch.manual_seed(a.seed)
@@ -262,6 +278,8 @@ def main(argv=None):
         "exclude_packs": list(mix.exclude_packs), "indic_split_sha256": indic_split_sha256(a.weights), **code_provenance(a.weights),
         "doc_weights": None if dw is None else {"path": dw.path, "sha256": dw.sha256, **dw.counts(), "doc_ids_unmatched": sampler.unmatched_ids,
                                                 "allow_unmatched": a.allow_unmatched_doc_ids, "report": dw_report},
+        "anneal_keep": None if ak is None else {"path": ak.path, "sha256": ak.sha256, **ak.counts(), "from_step": ak_from,
+                                                "switch": sampler.anneal_switch},
         "train_shards": len(shards), "train_shard_manifests_sha256": {s.shard_id: s.manifest_sha256 for s in shards},
         "train_shard_set_sha256": shard_set_sha256(shards),
         "tokenizer_sha256": tok.sha256, "vocab_size": tok.vocab_size, "bos_id": tok.bos_id, "eos_id": tok.eos_id,
