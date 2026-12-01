@@ -1,7 +1,8 @@
 """Unit-list experiments (src/units): table, counts, the three unseen-unit methods, and one end-to-end smoke run.
 
 Everything runs on a tiny ByteLevel BPE built here (p1536's special-token names, a handful of merged units on top),
-on CPU, in well under a minute. No test needs the real p1536 or the 262k list.
+on CPU, in well under a minute. No test needs the real p1536 or the 262k list, and none uses kronecker_embeddings, so
+the tests are marked no_kronecker and run without it (see conftest.py).
 """
 
 import json
@@ -13,6 +14,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 from tokenizers import Tokenizer, decoders, models, normalizers, pre_tokenizers, trainers
 
@@ -28,6 +30,8 @@ from units.unitvocab import UnitVocab, table_content_sha256  # noqa: E402
 WORDS = ["the", "cat", "sat", "on", "a", "mat", "and", "the", "dog", "ran", "to", "the", "park", "while", "birds",
          "sang", "in", "the", "tall", "green", "trees"]
 NEW = [("the", "Ġcat"), ("Ġthe", "Ġcat"), ("Ġsat", "Ġon"), ("Ġthe", "Ġpark"), ("Ġtall", "Ġgreen"), (".", "Ġthe")]
+pytestmark = pytest.mark.no_kronecker
+
 SMOKE_ARM = TEAMS / "05-architecture/configs/arms/kas_v2_smoke.yaml"
 
 
