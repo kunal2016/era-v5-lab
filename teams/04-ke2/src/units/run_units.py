@@ -19,6 +19,8 @@ Python process; start a new process per arm, as the job request does.
 from __future__ import annotations
 
 import argparse
+import atexit
+import json
 import sys
 from pathlib import Path
 
@@ -43,6 +45,8 @@ def parse(argv):
     p.add_argument("--min-count", type=int, default=1)
     p.add_argument("--holdout-frac", type=float, default=0.0, help="share of new units kept out of training")
     p.add_argument("--holdout-seed", type=int, default=0)
+    p.add_argument("--memory-out", type=Path,
+                   help="write the process's peak GPU memory (torch.cuda.max_memory_allocated/reserved) here at exit")
     unit_args = p.parse_args(argv[:split])
     rest = argv[split + 1 :]
     if "--tokenizer-release" not in rest:
@@ -50,11 +54,28 @@ def parse(argv):
     return unit_args, rest
 
 
+def write_memory(path):
+    """Peak GPU memory of this process, written at exit (also after the trainer's own SIGTERM stop)."""
+    import torch
+
+    data = {"device": "cpu"}
+    if torch.cuda.is_available() and torch.cuda.is_initialized():
+        data = {
+            "device": torch.cuda.get_device_name(),
+            "max_allocated_gb": torch.cuda.max_memory_allocated() / 1024**3,
+            "max_reserved_gb": torch.cuda.max_memory_reserved() / 1024**3,
+        }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf8")
+
+
 def main(argv=None):
     unit_args, rest = parse(list(sys.argv[1:] if argv is None else argv))
     settings = UnitSettings(unit_args.units_tokenizer, unit_args.base_tokenizer, unit_args.counts,
                             method=unit_args.method, min_count=unit_args.min_count,
                             holdout_frac=unit_args.holdout_frac, holdout_seed=unit_args.holdout_seed)
+    if unit_args.memory_out is not None:
+        atexit.register(write_memory, unit_args.memory_out)
     import train_week2
 
     install(settings, train_module=train_week2)

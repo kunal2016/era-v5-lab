@@ -70,7 +70,15 @@ def runtime_file(arm, steps):
     return path
 
 
-def summary(rows, evals, steps, bytes_per_token):
+def peak_gb(run_dir):
+    """torch.cuda.max_memory_allocated of the arm's process (run_units.py --memory-out); None on CPU."""
+    path = run_dir / "peak_memory.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf8")).get("max_allocated_gb")
+
+
+def summary(rows, evals, steps, bytes_per_token, run_dir):
     train = [r for r in rows if "perf/step_ms" in r]
     late = train[len(train) // 10 :] or train
     ms = sum(r["perf/step_ms"] for r in late)
@@ -81,7 +89,7 @@ def summary(rows, evals, steps, bytes_per_token):
         "eval_steps": [e["step"] for e in evals[:POINTS]],
         "tokens_per_second_median": statistics.median(r["tokens_per_second"] for r in late) if late else None,
         "bytes_per_second": (sum(r["train/utf8_bytes"] for r in late) / (ms / 1000)) if late and ms else None,
-        "gpu_peak_gb": max((r.get("gpu_peak_gb", 0.0) for r in rows), default=None),
+        "gpu_peak_gb": peak_gb(run_dir),
         "train_bytes_per_token": bytes_per_token,
     }
 
@@ -159,6 +167,8 @@ def main(argv=None):
             counts[arm],
             "--method",
             "plain",
+            "--memory-out",
+            out / arm / "peak_memory.json",
             "--",
             "--config",
             CONFIG,
@@ -269,7 +279,9 @@ def main(argv=None):
     }
     for arm in ("A0", "A1"):
         rows, evals = eval_rows(out / arm)
-        result["arms"][arm] = summary(rows, evals, steps[arm], src[arm]["bytes"] / max(1, src[arm]["tokens"]))
+        result["arms"][arm] = summary(
+            rows, evals, steps[arm], src[arm]["bytes"] / max(1, src[arm]["tokens"]), out / arm
+        )
     (out / "screen.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
     (out / "screen.md").write_text(report(result), encoding="utf8")
     print(report(result))
