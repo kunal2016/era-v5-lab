@@ -36,6 +36,7 @@ TEAMS = UNITS.parents[2]
 TEAM5 = TEAMS / "05-architecture"
 CONFIG = TEAM5 / "configs/arms/ke2_units/u49m_screen.yaml"
 POINTS = 3
+POSITIONS_PER_STEP = 8 * 1024  # u49m.yaml: batch 8 x context 1,024
 
 
 def sha256(path):
@@ -196,6 +197,9 @@ def main(argv=None):
     # 2. steps: same text bytes for both arms
     ratio = summ["A1"]["tokens"] / summ["A0"]["tokens"]
     steps = {"A0": a.a0_steps, "A1": POINTS * max(1, round(a.a0_steps * ratio / POINTS))}
+    passes = a.a0_steps * POSITIONS_PER_STEP / max(1, summ["A0"]["tokens"])
+    if passes > 1:
+        print(f"WARNING: A0 reads the training text {passes:.2f} times; a screen wants under one pass", flush=True)
 
     # 3-4. one process per arm
     procs, logs = {}, {}
@@ -319,6 +323,7 @@ def main(argv=None):
             "p1536_tokens": summ["A0"]["tokens"],
             "u262k_tokens": summ["A1"]["tokens"],
             "p1536_tokens_per_262k_token": 1 / ratio,
+            "passes": passes,
         },
         "arms": {},
         "commands": commands,
@@ -363,7 +368,8 @@ def report(r):
         "",
         f"Training text {r['train_text']['file']} (sha256 {r['train_text']['sha256'][:12]}…, "
         f"{r['train_text']['bytes']:,} bytes): p1536 needs {r['train_text']['p1536_tokens_per_262k_token']:.3f} "
-        "times the 262k list's tokens. Both arms train on the same text bytes.",
+        "times the 262k list's tokens. Both arms train on the same text bytes; A0 reads it "
+        f"{r['train_text']['passes']:.2f} times.",
         "",
         "| Arm | Steps | bpb at 10M | bpb at 20M | bpb at 30M | tokens/s | bytes/s | peak GB |",
         "|---|---:|---:|---:|---:|---:|---:|---:|",
