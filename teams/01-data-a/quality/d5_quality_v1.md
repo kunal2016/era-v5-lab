@@ -1,16 +1,18 @@
 # D5 v1: does data quality beat data volume? (quality classifiers, proxy runs)
 
 > **Setup.** 92M dense proxy (d512, 8 layers, tied embeddings; 24.9M without the embedding), 100M tokens per run,
-> seeds 1234 and 1235, Team 5's Muon/AdamW and WSD schedule, on D6's train shards (`d6-sample33-noh3`: 1,012,619
-> documents, 887,558,196 tokens, 33 packs) with D6's baseline mix B0. The same setup as D6, so every arm compares with
-> D6's B0 runs paired by seed (TSAI, 30 Nov: 92M and 100M tokens accepted for D5 and D6; not the brief's 49M / 500M).
+> seeds 1234, 1235 and 1236, Team 5's Muon/AdamW and WSD schedule, on D6's train shards (`d6-sample33-noh3`: 1,012,619
+> documents, 887,558,196 tokens, 33 packs) with D6's baseline mix B0, trainer at #1046 `5746c990`. The same setup as D6, so
+> every arm compares with D6's B0 runs paired by seed (TSAI, 30 Nov: 92M and 100M tokens accepted for D5 and D6; not the brief's 49M / 500M).
 
-**Status:** scores, tiers and weight files done; the four proxy runs are with D6's trainer. Results go in section 6.
+**Answer:** dropping each scored pack's lowest-scoring 20% of tokens gives a small, consistent gain: the 5-lane objective is
+0.0065 bits per byte (0.5%) below B0, lower in all three seeds, mostly on code and math. It does not pass D6's decision rule,
+because B0's own seed range is 0.0090. Down-weighting the same documents to 0.5 shows no measurable effect (section 6).
 
 ## 1. The question
 
 If the lowest-quality documents of each pack are removed, or seen less often, does a small model trained on the same
-number of tokens do better than the baseline? Two arms against D6's B0, two seeds each:
+number of tokens do better than the baseline? Two arms against D6's B0, three seeds each:
 
 | Arm | Bottom-tier documents | Everything else | Weight file |
 |---|---|---|---|
@@ -111,21 +113,75 @@ sci-finepdfs reaches 21.0% because the document that crosses 20% is a long PDF. 
 - **Classifiers are not trained on everything here.** FineWeb-Edu was trained on web pages, not PDFs or Q&A; Stack-Edu
   scores notebooks with its Python model. Scores of those packs rank documents within the pack; they are not absolute.
 - **float16 scores** can differ from float32 in the third decimal, which moves a few documents across the 20% line.
-- **Two seeds.** D6's paired seed differences set how small an effect can be told from noise; the analysis reports
+- **Three seeds.** D6's paired seed differences set how small an effect can be told from noise; the analysis reports
   intervals, not a single number.
 - **Same evaluation as D6.** heldout_v1 bits per byte per slice and lane, and the validation shards, through D6's
   `analyze.py`, paired by seed against B0.
 
 ## 6. Results
 
-_Pending: the four runs (drop and down-weight × seeds 1234, 1235). The table takes D6's `analyze.py` output for the two
-arms against B0: delta bpb per lane (english, code, code-adjacent, math, science, Indic) and pooled, mean and half-range
-over seeds, and the verdict per lane._
+*Setup: 92M dense (92,021,248 parameters; d512, 8 layers, 8 heads, tied embeddings), 99,991,552 tokens per run (6,103 steps ×
+16 × 1,024), seeds 1234, 1235 and 1236, Muon 0.006 on 2D matrices and AdamW 0.001, WSD schedule (5% warmup, 10% decay), gradient
+clip 1.0; D6's shards and trainer (#1046 `5746c990`), Modal H100. Every run read its weight file with 0 unmatched doc_ids and
+no lane repeated a document.*
 
-| Arm | english | code | code-adjacent | math | science | Indic | pooled |
-|---|---|---|---|---|---|---|---|
-| drop (bottom 20%) | | | | | | | |
-| down-weight (bottom 20% at 0.5) | | | | | | | |
+**Drop: a small, consistent gain that does not pass the rule. Down-weight: no measurable effect.**
+
+The 5-lane objective is the mean bits per byte over english, code, math and science on held-out text and code-adjacent on the
+validation shards, paired by seed against B0:
+
+| Arm | seed 1234 | seed 1235 | seed 1236 | mean | relative |
+|---|---|---|---|---|---|
+| drop (bottom 20%) | -0.0028 | -0.0120 | -0.0046 | **-0.0065** | -0.51% |
+| down-weight (bottom 20% at 0.5) | +0.0025 | -0.0134 | -0.0010 | -0.0039 | -0.31% |
+
+B0's own objective ranges 0.0090 over the three seeds (1.2743 to 1.2833), so neither mean passes D6's rule. Seed 1235 carries
+most of each gain: without it, drop is -0.0037 and down-weight +0.0008. About 60% of seed 1235's gain is held-out math, where
+B0's seed-1235 run is unusually high (1.5565 against 1.5277 and 1.5227).
+
+By lane, a delta counts (**bold**, \*) only if it is larger than the larger seed range of the arm and B0 and its 95% interval
+excludes 0 (D6's rule). Drop passes on held-out code (-0.0145) and validation math (-0.0099); down-weight passes nowhere.
+
+**Held-out text (H1, `heldout_v1`): delta vs B0 in bits per byte [95% document-bootstrap interval]; threshold = the larger seed range**
+
+| Lane | B0 (mean of 3) | drop | down-weight | threshold (drop / down) |
+|---|---|---|---|---|
+| english | 1.4576 | +0.0025 [+0.0002, +0.0048] | +0.0011 [-0.0007, +0.0030] | 0.0065 / 0.0061 |
+| code | 1.1317 | **-0.0145 [-0.0175, -0.0115]** * | -0.0102 [-0.0128, -0.0078] | 0.0103 / 0.0163 |
+| math | 1.5356 | -0.0122 [-0.0172, -0.0076] | -0.0036 [-0.0087, +0.0011] | 0.0338 / 0.0338 |
+| science | 1.2275 | -0.0015 [-0.0034, +0.0005] | -0.0024 [-0.0041, -0.0006] | 0.0063 / 0.0059 |
+| indic | 1.0658 | -0.0012 [-0.0039, +0.0020] | -0.0071 [-0.0089, -0.0056] | 0.0299 / 0.0218 |
+| pooled (all) | 1.1388 | -0.0026 [-0.0047, -0.0002] | -0.0062 [-0.0077, -0.0050] | 0.0229 / 0.0165 |
+
+**Validation shards (H2): delta vs B0 in bits per byte [95% document-bootstrap interval]; threshold = the larger seed range**
+
+| Lane | B0 (mean of 3) | drop | down-weight | threshold (drop / down) |
+|---|---|---|---|---|
+| english | 1.2994 | -0.0024 [-0.0032, -0.0016] | -0.0017 [-0.0023, -0.0012] | 0.0050 / 0.0042 |
+| code | 0.9666 | -0.0091 [-0.0109, -0.0065] | -0.0073 [-0.0079, -0.0066] | 0.0094 / 0.0147 |
+| code-adjacent | 1.0389 | -0.0067 [-0.0078, -0.0056] | -0.0045 [-0.0052, -0.0039] | 0.0080 / 0.0141 |
+| math | 1.4445 | **-0.0099 [-0.0133, -0.0064]** * | -0.0077 [-0.0096, -0.0060] | 0.0058 / 0.0093 |
+| science | 1.3660 | +0.0094 [+0.0038, +0.0144] | +0.0038 [+0.0006, +0.0064] | 0.0114 / 0.0101 |
+| indic | 0.8483 | -0.0046 [-0.0052, -0.0041] | -0.0042 [-0.0049, -0.0038] | 0.0265 / 0.0321 |
+| pooled (all) | 0.9800 | -0.0065 [-0.0074, -0.0053] | -0.0054 [-0.0058, -0.0050] | 0.0126 / 0.0178 |
+
+**Reading it.**
+- **Drop helps code and math most,** the lanes where the bottom tier was mostly int_score 1-2 (sections 3 and 4). English,
+  whose tier was 99% int_score 3, shows nothing (+0.0025 held-out, -0.0024 validation, neither passes).
+- **Science gets slightly worse on validation (+0.0094 for drop, not passing).** Its tier was 25.7% of its documents, the
+  largest share of documents of any pack, because PDFs are long.
+- **The code-adjacent gain is mostly the unscored pack.** On validation, cadj-commits improves by 0.0130 for drop
+  (notebooks 0.0021, StackExchange 0.0043). Thinning the two scored packs raised commits' share of the lane from 31% to 36%,
+  the shift section 4 expected, so that part is a mix effect, not a quality effect.
+- **Only bits per byte were measured,** no task set; a quality filter's gains often show more on tasks than on perplexity.
+
+**Conclusion for the production corpus.** At this proxy size, removing the bottom 20% by classifier score is safe (no lane gets
+measurably worse) and is the better of the two arms, but its gain cannot be told from seed noise under D6's rule. More seeds
+would not lower a range-based bar, so the runs stop here. If the full corpus is filtered, drop (not down-weight) is the arm to
+use, starting with code and math, and the result should be re-checked on a task benchmark at a larger scale.
+
+Run files and analysis: `d5_runs_v2.tar.gz` (sha256 `6245aae03d9df01a5a15eaee8730e3536b94b111431efc49c01e209e66b096ae`) on
+D6's `d6-v1` release; the summary table is in `jobs/logs/2026-12-01-d5-quality/proxy_runs/analysis_summary.csv`.
 
 ## 7. Reproduce
 
