@@ -124,7 +124,8 @@ switch at most two pieces (1,163 tokens) per lane of unlisted documents get thro
 **Tests.** `--anneal-keep` has 16 test functions (more cases through parameters) in `mix/proxy/tests/test_anneal.py` (held back then alone, no repeats, shares unchanged, the
 switch at the first decay step, the queue drop, refusals, doc weights together) plus `test_modal_app.py` and `test_reuse.py` (the
 keep-list sha in the reuse identity). On `e08f039a` with the real-shard check: 208 passed, 1 skipped (Linux). The switch step was
-checked against Team 5's `lr_scale` for 427 run lengths. `quality/tests/test_anneal_tiers.py`: 6 tests for the keep-list builder.
+checked against Team 5's `lr_scale` for 427 run lengths. `quality/tests/test_anneal_tiers.py`: 6 tests for the keep-list builder; `quality/tests/test_d7_check.py`: 3 tests for the
+reproduction script (9 passed).
 
 ## 5. Limitations
 
@@ -136,12 +137,37 @@ checked against Team 5's `lr_scale` for 427 run lengths. `quality/tests/test_ann
   inputs; the B0 sampler replays exactly under `e08f039a`.
 - The classifiers rank documents within a pack; FineWeb-Edu was not trained on PDFs or Q&A (D5's report, section 5).
 
+**Why science and English got worse.** The setup behaved as designed (section 3: no repeats, lane shares unchanged, the science top
+tier only 18-21% used, the queued tail dropped rather than trained on), and the loss is consistent across seeds (H1 science +0.0127,
++0.0071, +0.0112; H2 science +0.0130), so the cause is which documents the top tier picked, not the trainer:
+
+- **The science pack was ranked by a classifier built for something else.** `sci-finepdfs` is scored by FineWeb-Edu, which rates the
+  educational value of web pages and was not trained on PDFs. Its top tier is 692 documents (3.96M tokens): all of int score 3-4 and
+  the top of score 2 (cut 2.24).
+- **The tier is a narrower register than either test set.** Compared with the pack's other D6 train documents (5,137), the tier has
+  fewer digits (1.4% of characters against 2.1%; held-out finepdfs 2.0%), longer documents (median 8,069 characters against 5,791),
+  more school and education vocabulary (for example, words such as "students" appear in 26% of tier documents against 14%), and
+  almost none of the legal, financial and meeting-minutes vocabulary that is common in the rest. Research-paper-like documents are
+  still a minority (about 9% against 5%). H1 science is peS2o research abstracts and H2 science is held-out finepdfs; neither looks
+  like the tier.
+- **The decay sets the final loss.** In D7 the whole science share of the last 10% of steps came from that slice, so the model ends
+  fitted to it and loses on both science sets.
+- **The same pattern holds by classifier.** English is also ranked by FineWeb-Edu and also got worse, on C4 (H1) and held-out English
+  (H2). Math (FineMath) and code (Stack-Edu), ranked by classifiers built for their domain, did not get worse past the rule, and math
+  moved slightly the other way.
+
+This is consistent with the numbers but not proven: the direct check, whether D7's extra H2 science loss sits in the held-out
+documents with many numbers or tables, needs B0's per-document H2 scores (`h2_docs.csv.gz` in D6's B0 runs), which this report does
+not include. The feature comparison was run on the sample-v0 text of the D6 train documents; no document text is committed.
+
 ## 6. Unfinished
 
 - `--anneal-keep` lives on the fork (#2 → D6's branch); it reaches main only if D6's #1046 takes it. With no benefit shown, merging it is
   optional.
-- No per-phase repeat report when a keep-list is smaller than the decay (not needed here: the decay needs about 10M tokens against 69.0M
-  listed, and the replay shows no repeats).
+- The trainer does not warn when a keep-list is smaller than the decay needs; repeats would then show only in the sampler summary
+  (`d7_check.py phases`). Not reached here: the decay drew about 10M tokens against 69.0M listed, and every pack stayed in epoch 0.
+- D7 used B0 only. W1 stays experimental under D6 (supply feasibility, independent verification, adoption); D7 makes no claim about
+  annealing on W1 and none is planned, given this result.
 
 ## 7. Reproduce
 
