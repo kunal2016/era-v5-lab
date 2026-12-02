@@ -80,6 +80,102 @@
    "indic": 0.0364
   }
  },
+ "indic_by_language_4_reads": {
+  "hi": {
+   "share": 0.0124,
+   "unique_needed_B": 62.2,
+   "supply_S0_B": 76.9,
+   "reads_S0": 3.2,
+   "new_partly_B": 12.8,
+   "gap_S0_S1_B": 0.0,
+   "gap_S2_B": 0.0
+  },
+  "gu": {
+   "share": 0.0083,
+   "unique_needed_B": 41.6,
+   "supply_S0_B": 1.6,
+   "reads_S0": 106.4,
+   "new_partly_B": 8.1,
+   "gap_S0_S1_B": 40.0,
+   "gap_S2_B": 31.9
+  },
+  "bn": {
+   "share": 0.0077,
+   "unique_needed_B": 38.3,
+   "supply_S0_B": 20.4,
+   "reads_S0": 7.5,
+   "new_partly_B": 29.3,
+   "gap_S0_S1_B": 17.9,
+   "gap_S2_B": 0.0
+  },
+  "ml": {
+   "share": 0.0076,
+   "unique_needed_B": 38.2,
+   "supply_S0_B": 2.4,
+   "reads_S0": 64.3,
+   "new_partly_B": 11.9,
+   "gap_S0_S1_B": 35.8,
+   "gap_S2_B": 23.9
+  },
+  "mr": {
+   "share": 0.0076,
+   "unique_needed_B": 38.1,
+   "supply_S0_B": 6.1,
+   "reads_S0": 25.0,
+   "new_partly_B": 7.1,
+   "gap_S0_S1_B": 32.0,
+   "gap_S2_B": 24.9
+  },
+  "or": {
+   "share": 0.0076,
+   "unique_needed_B": 37.9,
+   "supply_S0_B": 0.6,
+   "reads_S0": 254.0,
+   "new_partly_B": 2.0,
+   "gap_S0_S1_B": 37.3,
+   "gap_S2_B": 35.3
+  },
+  "kn": {
+   "share": 0.0074,
+   "unique_needed_B": 36.9,
+   "supply_S0_B": 9.4,
+   "reads_S0": 15.7,
+   "new_partly_B": 5.4,
+   "gap_S0_S1_B": 27.5,
+   "gap_S2_B": 22.1
+  },
+  "te": {
+   "share": 0.0073,
+   "unique_needed_B": 36.5,
+   "supply_S0_B": 12.1,
+   "reads_S0": 12.1,
+   "new_partly_B": 7.6,
+   "gap_S0_S1_B": 24.4,
+   "gap_S2_B": 16.8
+  },
+  "ta": {
+   "share": 0.0073,
+   "unique_needed_B": 36.3,
+   "supply_S0_B": 14.6,
+   "reads_S0": 10.0,
+   "new_partly_B": 11.9,
+   "gap_S0_S1_B": 21.7,
+   "gap_S2_B": 9.8
+  },
+  "sa": {
+   "share": 0.0068,
+   "unique_needed_B": 34.2,
+   "supply_S0_B": 0.1,
+   "reads_S0": 2307.9,
+   "new_partly_B": 2.5,
+   "gap_S0_S1_B": 34.1,
+   "gap_S2_B": 31.6
+  }
+ },
+ "indic_gap_sum_of_languages_4_reads_B": {
+  "gap_S0_S1_B": 270.7,
+  "gap_S2_B": 196.3
+ },
  "tried_range": {
   "english": [
    0.3,

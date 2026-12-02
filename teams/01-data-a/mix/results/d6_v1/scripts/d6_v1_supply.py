@@ -4,7 +4,7 @@ r"""D6: W1 against #959's merged supply, and a supply-constrained alternative (V
         --out teams/01-data-a/mix/results/d6_v1/analysis/supply
 
 Supply: #959 as merged (teams/01-data-a/supply/supply_by_part.md, raw p1536 tokens, B), three tiers per lane:
-  S0  the 38 packs (guaranteed: measured and in production)
+  S0  the 38 packs: #959's estimate of their full-source supply (measured p1536 rates x full source sizes; not all of it staged)
   S1  S0 + new sources marked "yes" (sure to be new; B2 #974 onboards the non-Indic ones)
   S2  S1 + new sources marked "partly" (may overlap text already counted, so an upper bound; commitpack full is 0.94T of it)
 Lanes as #959 maps them to D6: english = English real + synthetic, code = code + synthetic code. Post-training sets TSAI reserves
@@ -14,7 +14,7 @@ Mixes scored with D6's own fit (analyze.py: bpb = alpha + sum_l beta_l ln w_l ov
   B0, W1                      as run
   capped-S0/S1/S2             every lane at or under its 4-read supply cap, Indic 8%, the rest placed by the fit: EXTRAPOLATED
                               (code, code-adjacent and math caps sit below every share the runs tried)
-  W1s-S2 / W1s-S1             the best mix with every lane inside the tried range and under the tier's cap where the range allows;
+  W1s-S2 / W1s-S1             near-feasible candidates, not feasible mixes: the best mix with every lane inside the tried range and under the tier's cap where the range allows;
                               code is held at its lowest tried share (0.10, mix Cdn), the nearest the runs come to the supply
 Numbers only; no data is read except the 16 runs' per-document scores (the release d6-v1, d6_v1_docs.tar.gz).
 """
@@ -37,6 +37,15 @@ _YES = {"english": 6.8 + 54.8, "code": 121.0 + 36.8, "code-adjacent": 20.4, "mat
 _PARTLY = {"english": 17361.4, "code": 0.0, "code-adjacent": 1017.8, "math": 144.6, "science": 37.3, "indic": 98.6}
 _S0 = {"english": 3664.0 + 1900.0, "code": 84.3, "code-adjacent": 11.0, "math": 219.4, "science": 1206.9, "indic": 144.1}
 SUPPLY = {"S0": _S0, "S1": {l: _S0[l] + _YES[l] for l in _S0}, "S2": {l: _S0[l] + _YES[l] + _PARTLY[l] for l in _S0}}
+# Indic per language, copied from #959's table "each language against its share of the 8%" (Data B's indic_share_v2.csv), 4 reads:
+# (share of every batch, unique needed B, supply in the 38 B, reads needed now, new "partly" B, gap now B, gap with all new B).
+# No language has "yes" new supply, so S1 = S0. Indic is 0.08 in every mix here, so these gaps hold for B0, W1 and W1s alike.
+INDIC_LANG = {"hi": (0.0124, 62.2, 76.9, 3.2, 12.8, 0.0, 0.0), "gu": (0.0083, 41.6, 1.6, 106.4, 8.1, 40.0, 31.9),
+              "bn": (0.0077, 38.3, 20.4, 7.5, 29.3, 17.9, 0.0), "ml": (0.0076, 38.2, 2.4, 64.3, 11.9, 35.8, 23.9),
+              "mr": (0.0076, 38.1, 6.1, 25.0, 7.1, 32.0, 24.9), "or": (0.0076, 37.9, 0.6, 254.0, 2.0, 37.3, 35.3),
+              "kn": (0.0074, 36.9, 9.4, 15.7, 5.4, 27.5, 22.1), "te": (0.0073, 36.5, 12.1, 12.1, 7.6, 24.4, 16.8),
+              "ta": (0.0073, 36.3, 14.6, 10.0, 11.9, 21.7, 9.8), "sa": (0.0068, 34.2, 0.1, 2307.9, 2.5, 34.1, 31.6)}
+INDIC_LANG_TOTAL = {"gap_S0_S1_B": 270.7, "gap_S2_B": 196.3}
 B0 = {"english": .50, "code": .22, "code-adjacent": .05, "math": .08, "science": .07, "indic": .08}
 W1 = {"english": .335, "code": .292, "code-adjacent": .100, "math": .148, "science": .045, "indic": .08}
 SHORT = ("code", "code-adjacent", "math")
@@ -55,6 +64,11 @@ def score(fit, obj, w, tier, tried, base):
             "reads": {l: round(w[l] * T / SUPPLY[tier][l], 1) for l in A.LANES},
             "unique_still_needed_4_reads_B": {l: round(max(0.0, w[l] * T / READS - SUPPLY[tier][l]), 1) for l in A.LANES},
             "unique_still_needed_3_reads_B": {l: round(max(0.0, w[l] * T / 3 - SUPPLY[tier][l]), 1) for l in A.LANES}}
+
+
+def indic_by_language():
+    keys = ("share", "unique_needed_B", "supply_S0_B", "reads_S0", "new_partly_B", "gap_S0_S1_B", "gap_S2_B")
+    return {lang: dict(zip(keys, v)) for lang, v in INDIC_LANG.items()}, INDIC_LANG_TOTAL
 
 
 def capped(fit, obj, tier):
@@ -98,6 +112,7 @@ def main(argv=None):
     res = {"supply_source": SUPPLY_SRC, "stage1_B": T, "reads_rule": READS, "supply_B": SUPPLY,
            "cap_4_reads": {t: {l: round(v, 4) for l, v in caps(t).items()} for t in SUPPLY},
            "cap_3_reads": {t: {l: round(v, 4) for l, v in caps(t, 3).items()} for t in SUPPLY},
+           "indic_by_language_4_reads": indic_by_language()[0], "indic_gap_sum_of_languages_4_reads_B": indic_by_language()[1],
            "tried_range": tried, "objective": obj, "mixes": {}}
     for t in SUPPLY:
         res["mixes"][f"B0@{t}"] = score(fit, obj, B0, t, tried, B0)
