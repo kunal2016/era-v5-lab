@@ -211,6 +211,13 @@ Re-optimised over 2,000 parameter draws (2.5 / 50 / 97.5 percentile): english 0.
 * **Indic.** Pooled +0.008 (t 3.7 on the pooled paired noise), but almost all of it is Punjabi (+0.071), which has no training pack here and is worse than B0 in all nine other mixes too (+0.015 to +0.080 on average); without Punjabi the change is +0.0015 (t 0.7), and H2 Indic is +0.0015 (t 0.6). The Marathi flag (+0.0022, t 4.3) is at the level one of 14 rows can reach by chance.
 * **Sswap: science tokens help, a little.** With English held at 0.50, doubling science lowered H1 sci by 0.005 and H2 science by 0.006, in both seeds (fit: 0.005 and 0.008), at a cost of +0.055 on code (fit +0.049). So Sup's science loss most likely came from its English cut; part of Sswap's gain may come from its English bpb also improving (by 0.002).
 * **B0 seed 1236** gives the 3-seed B0 ranges used above. Its Indic (indic_mean 1.055, Bengali 0.891) is close to seed 1235's (1.057, 0.898), not to seed 1234's (1.076, 1.025): seed 1234 is the high one, so the seed shift seen in section 8 is not an oddity of seed 1235.
+* **Independent check of the six runs.** Recomputed from the per-document scores with the method and code of #1085's
+  `check/d6_bootstrap_check.py` (not this note's analysis code) by `check/d6_check_runs.py`; 161 numbers compared with
+  `results/d6_v1/analysis/check/check.json`, 160 agree (points exactly, interval bounds within 0.001). W1's objective reproduces:
+  -0.0095 / -0.0096 / -0.0080, mean -0.0090 [-0.0117, -0.0063]. The one difference is a rule choice: Sswap's H2 English (-0.0025)
+  counts there because its bar is B0's range on Sswap's 2 seeds (0.0012), against B0's 3-seed range here (0.0039); no conclusion
+  changes. Report: [`check/results/d6_v1_check/check_runs_report.md`](check/results/d6_v1_check/check_runs_report.md); the script
+  imports `d6_bootstrap_check.py` from #1085 (on main).
 * Nothing here changes the production mix. W1 stays a candidate until the plan's other two conditions (a feasible production mix, section 12, and TSAI's approval) are met. If it is handed over, the file is [`handover/W1_loader.yaml`](handover/W1_loader.yaml), in Team 6's loader format (#991).
 
 **The criteria, as written before the runs** (kept as they were). The criteria below were written before the runs; I propose them for review. Pairing by seed needs a B0 run at every seed used. **They are frozen in [`d6_check_plan_v1.md`](d6_check_plan_v1.md)**, pushed before the first launch, which also adds a second seed for Sswap, each seed's deltas and rules for lane-level regressions; where the two differ, the plan holds.
@@ -325,3 +332,77 @@ About $15–16 of Modal H100 time for the probe and the 16 runs (about 11 minute
 - **Arm comparisons are unaffected.** The Indic share and split are the same in every arm (per-pack tokens served are identical across the 8 arms at seed 1234).
 - **The Indic bpb values belong to the proxy's split,** not to #1038's.
 - **The check runs keep the proxy's split,** so they compare with the 16 runs.
+
+## 13. Supply-constrained alternative to W1 (#959 as merged, #974)
+
+Vijay's review asks for the supply check against #959 as merged, estimated and possibly overlapping supply apart, and a mix that fits it. Supply is
+#959's `supply/supply_by_part.md` at `110730e9` (raw p1536 tokens). The figures for the 38 packs are the ones section 12 used; the
+new-source figures are the merged ones. Lanes as #959 maps them (english = real + synthetic, code = code + synthetic code); post-training
+sets TSAI reserves are left out. Stage 1 = 20T; reads = share x 20T / supply; at most 4 reads, the existing repeat rule, which this
+section keeps (any change needs TSAI's approval).
+
+| Supply tier | code | code-adjacent | math | science | Indic | What it takes |
+|---|---:|---:|---:|---:|---:|---|
+| S0, the 38 packs: estimated full-source supply | 84.3B: 1.7% | 11.0B: 0.2% | 219.4B: 4.4% | 1,206.9B: 24.1% | 144.1B: 2.9% | nothing |
+| S1, + new sources sure to be new | 242.1B: 4.8% | 31.4B: 0.6% | 253.9B: 5.1% | 1,290.3B: 25.8% | 144.1B: 2.9% | B2 (#974) onboarding them; today only pilots |
+| S2, + sources that may overlap | 242.1B: 4.8% | 1,049.2B: 21.0% | 398.5B: 8.0% | 1,327.6B: 26.6% | 242.7B: 4.9% | S1, plus commitpack (full, 0.94T) and Nemotron-CC-Math surviving dedup |
+
+Max share at 4 reads after each figure. English is never short (S0: 111% of 20T). S0 is #959's estimate of the 38 packs' full
+sources (measured p1536 rates times full source sizes), not what is staged today (for example, staged English is fineweb-edu only).
+
+**Mixes, scored with D6's fit** (the 16 runs, W1's five-lane objective; change against B0 in bits per byte, negative = better):
+
+| Mix | english | code | code-adj | math | science | Objective vs B0 | Reads: code / code-adj / math / Indic | Still short at 4 reads |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| B0 | 0.50 | 0.22 | 0.05 | 0.08 | 0.07 | 0 | S0 52 / 91 / 7.3 / 11.1; S2 18.2 / 1.0 / 4.0 / 6.6 | S2: code 858B, Indic 157B |
+| W1 | 0.335 | 0.292 | 0.10 | 0.148 | 0.045 | -0.0208 | S0 69 / 182 / 13.5 / 11.1; S2 24.1 / 1.9 / 7.4 / 6.6 | S2: code 1,218B, math 342B, Indic 157B |
+| capped-S0, extrapolated | 0.837 | 0.017 | 0.002 | 0.044 | 0.02 | +0.130 | 4 / 4 / 4 / 11.1 | Indic 256B |
+| capped-S1, extrapolated | 0.795 | 0.048 | 0.006 | 0.051 | 0.02 | +0.077 | 4 / 4 / 4 / 11.1 | Indic 256B |
+| capped-S2, extrapolated | 0.562 | 0.048 | 0.210 | 0.080 | 0.02 | +0.001 | 4 / 4 / 4 / 6.6 | Indic 157B |
+| **W1s (S2), near-feasible candidate** | **0.595** | **0.10** | **0.10** | **0.080** | **0.045** | **-0.0012** | **8.3 / 1.9 / 4.0 / 6.6** | **code 258B, Indic 157B** |
+| W1s (S1), near-feasible candidate | 0.651 | 0.10 | 0.032 | 0.051 | 0.086 | +0.030 | 8.3 / 20.4 / 4.0 / 11.1 | code 258B, code-adj 129B, Indic 256B |
+
+Indic is 0.08 in every mix. "Capped" mixes put code, code-adjacent and math at their 4-read cap and let the fit place the rest; their caps
+sit below every share the runs tried (code 0.10, code-adjacent 0.032, math 0.051), so their numbers are extrapolation. W1s keeps every
+lane inside the tried range: code at its lowest tried share (0.10, as in Cdn), the other lanes under the tier's cap where the range allows.
+
+- **With the estimated supply of the 38 packs (S0) or sure-new supply (S1), no mix inside the tried range fits 4 reads.** Code alone breaks it: its lowest
+  tried share needs 8.3 reads of S1 code (23.7 of S0). A mix that fits is far outside the runs, and the fit, taken that far, puts it
+  0.08 to 0.13 bpb worse than B0.
+- **W1s (S2) is a near-feasible candidate, not a feasible mix.** It needs commitpack (full) and the math sources that may overlap to survive dedup and
+  be onboarded by B2 (#974). Then everything but code and Indic fits 4 reads.
+  - Predicted objective -0.0012 against B0: a tie, within the fit's leave-one-mix-out error (0.003 to 0.009 on the objective). Cdn,
+    the run nearest it on code, measured +0.0053.
+  - The trade by lane: code +0.070 (worse), against english -0.022, science -0.016, code-adjacent -0.024, math -0.013.
+  - It gives up almost all of W1's predicted gain (-0.0208), because W1's gain is mostly code and code-adjacent share.
+  - It is still short at 4 reads: code is read 8.3 times (258B more unique code needed), and Indic 6.6 times on aggregate (157B
+    short; 196.3B summed by language, table below).
+  - It reads code less than B0 does (8.3 against 18.2 on S2), so it is closer to feasible than B0, at the same predicted bpb.
+- **What would close the code gap under the 4-read rule:** 258B more unique code, about 1.6 times the code the sure new sources add
+  (158B, synthetic code included), or a code share under 0.05, which the runs never tried.
+- **So W1 stays the mix the proxy prefers; it is not feasible on any tier.** No mix the runs support is feasible on
+  any tier either; W1s (S2) is the nearest, conditional on commitpack's dedup, more code and more Indic in nine of ten languages. A proxy run of W1s would replace the predicted -0.0012 with a measurement;
+  it is not run here.
+
+**Indic by language** (#959's table, Data B's `indic_share_v2.csv` split of the 8%, 4 reads). Indic is 0.08 in every mix above, so
+this holds for B0, W1 and W1s alike. The aggregate gap understates it, because Hindi's surplus cannot fill another language.
+
+| Language | Share of every batch | Unique needed (B) | Supply in the 38 (B) | Reads needed now | Gap, S0/S1 (B) | Gap, S2 (B) |
+|---|---:|---:|---:|---:|---:|---:|
+| Hindi | 1.24% | 62.2 | 76.9 | 3.2 | 0.0 | 0.0 |
+| Gujarati | 0.83% | 41.6 | 1.6 | 106.4 | 40.0 | 31.9 |
+| Bengali | 0.77% | 38.3 | 20.4 | 7.5 | 17.9 | 0.0 |
+| Malayalam | 0.76% | 38.2 | 2.4 | 64.3 | 35.8 | 23.9 |
+| Marathi | 0.76% | 38.1 | 6.1 | 25.0 | 32.0 | 24.9 |
+| Odia | 0.76% | 37.9 | 0.6 | 254.0 | 37.3 | 35.3 |
+| Kannada | 0.74% | 36.9 | 9.4 | 15.7 | 27.5 | 22.1 |
+| Telugu | 0.73% | 36.5 | 12.1 | 12.1 | 24.4 | 16.8 |
+| Tamil | 0.73% | 36.3 | 14.6 | 10.0 | 21.7 | 9.8 |
+| Sanskrit | 0.68% | 34.2 | 0.1 | 2,307.9 | 34.1 | 31.6 |
+| **All** | **8.00%** | **400.0** | **144.1** | **11.1** | **270.7** | **196.3** |
+
+Aggregate against per-language gap: 256B against 270.7B (S0/S1), 157B against 196.3B (S2). Only Hindi meets its share now; with every
+new source Bengali does too. No new Indic source counts as sure new, so S1 = S0 for Indic.
+
+Reproduce: `python teams/01-data-a/mix/results/d6_v1/scripts/d6_v1_supply.py --runs-dir <the 16 runs with their per-document files> --out
+teams/01-data-a/mix/results/d6_v1/analysis/supply` writes `analysis/supply/supply_alternative.json` (every number in this section; the Indic per-language figures are copied from #959).

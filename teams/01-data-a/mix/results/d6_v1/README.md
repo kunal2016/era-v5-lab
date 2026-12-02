@@ -23,6 +23,7 @@ analysis/                    outputs of analyze.py and of the scripts below, for
   loo_by_arm.csv               leave-one-mix-out: predicted and observed value per left-out mix and target
   loo_summary.csv              per target: leave-one-mix-out RMS, largest miss, seed SD of a 2-seed mean, ratio
   loo_objective_by_arm.csv     leave-one-mix-out error of the objective itself (6-lane and 5-lane)
+  supply/supply_alternative.json   d6_v1_supply.py: W1, B0 and the supply-constrained mixes against #959's merged supply (S0/S1/S2), reads and gaps (write-up section 13)
   observed_objective_by_run.csv   observed lane bpb and the two objectives for each of the 16 runs
   fitted_vs_observed_gain_by_arm.csv   fitted against observed objective gain over B0, per mix
   paired_noise_by_target.csv   SE of a 2-seed mean delta from the seed-paired differences, and the t of each arm
