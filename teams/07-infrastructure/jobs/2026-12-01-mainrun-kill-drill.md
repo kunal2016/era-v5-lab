@@ -29,7 +29,7 @@ Precision:       the main run's own
 Measures:        the time of the kill; latest.json and commits.jsonl right after it; a listing of the checkpoint folder right after it; commits.jsonl again after the restart's first commit; the step the restart restored from (restore.done event, from the events after the kill); the trainer's metrics.jsonl for the killed attempt and the restarted attempt; the output of the pin steps and pins.json
 Expected result: exit 75 from the wrapper after the kill (cause "crash"), one Slurm requeue, start mode "resume"; the restart restores the step latest.json pointed to at the kill (K); commits.jsonl after the restart has a step above K with a higher epoch than K's; the redone steps give bit-equal losses to the first pass (any difference is a FAIL and is reported with the largest difference); pins.json = [0, K], and the retention --dry-run lists both step 0's and step K's folders under "protected"
 Outputs:         text and JSON files only, listed under "What to return". No checkpoints.
-Test log:        the steps below were rehearsed on a short train_week2.py run (Colab T4, smoke mode, restart by hand) on 1 Dec: all checks pass (jobs/mainrun_drill_rehearsal/test-log.md). Not yet tested on the main-run launch path (Slurm or queue_runner.sh, the node's PID check, 8 GPUs, bf16). A similar restart (SIGKILL and hang, with the small test trainer under ckpt/supervisor.py) passed on 1 GPU in #1020 (GPU PASS on a Colab T4, 30 Nov) and #1080 (GPU PASS).
+Test log:        the steps below were rehearsed on a short train_week2.py run (one 16 GB cloud GPU on Colab, smoke mode, restart by hand) on 1 Dec: all checks pass (jobs/mainrun_drill_rehearsal/test-log.md). Not yet tested on the main-run launch path (Slurm or queue_runner.sh, the node's PID check, 8 GPUs, bf16). A similar restart (SIGKILL and hang, with the small test trainer under ckpt/supervisor.py) passed on 1 GPU in #1020 (GPU PASS on Colab, 30 Nov) and #1080 (GPU PASS).
 ```
 
 ## Before the drill
@@ -125,5 +125,11 @@ Into one folder, e.g. `mainrun-drill/`:
 6. `attempt0/metrics.jsonl`, `attempt0/manifest.json` from `/var/log/v5/out/<RUN_ID>/<JOBID>.<r>/train/` (the killed
    attempt), and `attempt1/metrics.jsonl`, `attempt1/manifest.json` from `<JOBID>.<r+1>/train/` (the restart)
 7. The text output of the pin steps (parts 1 and 2), and `pins.json`
+8. Every line of both attempts' trainer logs that says `out of memory` (or a note that there is none). The
+   rehearsal's restart logged one CUDA out-of-memory warning during a save; it was harmless there, but on the main
+   run it must be reported.
 
-Results go to `results/restore_mainrun.md`.
+Results go to `results/restore_mainrun.md`. `check_drill.py` was written for dry run 2, so its paste block starts
+with `--- paste into results/restore_dryrun2.md ---`: paste that table under a heading that names the main run and
+`<RUN_ID>`, not into `restore_dryrun2.md`. When returned `manifest.json` files are committed, replace the GPU model
+they name with a generic class.

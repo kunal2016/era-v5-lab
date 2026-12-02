@@ -6,8 +6,8 @@ This is a rehearsal of the request's steps on a short run. It is not the main ru
 
 ## What was run
 
-- Notebook: [rehearsal_colab.ipynb](rehearsal_colab.ipynb), run top to bottom on a Colab T4 (15.6 GB).
-- Trainer: `teams/05-architecture/harness/train_week2.py` from lab main, with dry run 2's arm (`dryrun2.yaml`) and `run.dtype: fp32` (the T4 has no fast bf16). `--smoke --smoke-steps 80`, `--checkpoint-at-start`, `--checkpoint-interval-s 120`, tokenizer frozen p1536.
+- Notebook: [rehearsal_colab.ipynb](rehearsal_colab.ipynb), run top to bottom on Colab, one 16 GB cloud GPU.
+- Trainer: `teams/05-architecture/harness/train_week2.py` from lab main, with dry run 2's arm (`dryrun2.yaml`) and `run.dtype: fp32` (that GPU has no fast bf16). `--smoke --smoke-steps 80`, `--checkpoint-at-start`, `--checkpoint-interval-s 120`, tokenizer frozen p1536.
 - Training text: up to the first 1,500 Markdown files of the repo, one document each. Held-out text: Team 05's smoke fixture.
 - Checkpoint store: a local folder (`/content/store`), run ID `rehearsal-1`, `RUN_ID` and `V5_EVENTS_DIR` set.
 - The restart was done by hand: the same command with `--resume-committed` and a new `--out`. No Slurm, no scheduler.
@@ -44,10 +44,12 @@ Everything the request asks for worked in order. Files: [evidence/](evidence/).
 
 - Only steps 24 to 34 could be compared, because the killed attempt flushed its metrics up to step 34 (every 10 steps).
 - Attempt 1's log has one CUDA allocator out-of-memory warning during a save (1 GB request, 0.78 GB free). The run went on, and its saves and results are unaffected. Training stalled about 2 s per save; each commit took about 100 s to finish on Colab's disk. The final save at step 80 waited 66 s for the one before (`checkpoint.backpressure`).
+- The two attempts' `manifest.json` files are not committed: they name the GPU model. `check_drill.py` does not read
+  them. The notebook still copies them into the downloaded zip.
 - `events/rehearsal-1.jsonl` also holds events written by the `ckpt.py` commands (`provenance_unknown`, `retention`). `check_drill.py` ignores them.
 
 ## What this does not test
 
 - The main run's launch path: Slurm or `queue_runner.sh`, `srun`, a restart done by the system, 8 GPUs, bf16, the 600 s interval, the real training text.
 - The PID check on the main-run node. Here the trainer had no worker processes. The check must still be run on the node before the kill, as the request says.
-- Whether the restart restores the same loss on the main-run hardware; this run is one T4.
+- Whether the restart restores the same loss on the main-run hardware; this run is one 16 GB cloud GPU.
