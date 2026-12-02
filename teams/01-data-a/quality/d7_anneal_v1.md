@@ -17,8 +17,10 @@ The brief asks whether training's last, low-learning-rate phase on the best 5-10
 
 1. **Annealing phase = the WSD decay:** the last 10% of steps, from step 5,494 of 6,103 (about 10M tokens), where the learning rate
    already falls to 0.
-2. **Annealing data = the top tier from D5's scores:** in each of the 11 scored packs, the highest-scoring 10% of tokens among D6's
-   train documents (`anneal_tiers.py`; 76,466 documents, 69.0M tokens; `d7_anneal_top10.csv`, sha256 `f1ee3070…`).
+2. **Annealing data = the top tier from D5's scores.** "Top 10%" is measured **by tokens, within each scored pack**: in each of the 11
+   scored packs, D6's train documents are ranked by their classifier score, highest first (ties by doc_id), and the tier takes
+   documents until it holds 10% of that pack's tokens (the document that crosses the line is included). It is not 10% of documents,
+   and not 10% of the corpus or a lane (`anneal_tiers.py`; 76,466 documents, 69.0M tokens; `d7_anneal_top10.csv`, sha256 `f1ee3070…`).
 3. **Held back, then alone:** before the switch the scored packs serve everything except their top tier; from the switch they serve
    only it. The arm sees almost the same documents as B0, in a different order, and nothing is read twice.
 4. **Shares fixed:** lane shares and each pack's share inside its lane stay B0's (D5 showed a share shift can pass for a quality
@@ -73,7 +75,38 @@ of the arm and B0, and the interval excludes 0).
 - **Consistent with D5.** D5 found that removing the bottom 20% helps a little at most; concentrating the end of training on the top
   10% narrows what the model sees last, and the proxy's evaluation sets are broader than the top tier.
 
-## 3. Execution and evidence
+## 3. Tokens per phase, shares and repeats (the runs' sampler summaries)
+
+The switch came at step 5,494 in all three runs, and **no pack in any run left its first epoch**: no document of any of the 33 packs was
+read twice. Lane shares are B0's in every run: Indic is the trainer's exact lane (7,999,324 tokens, 8.0%), and over the other five
+lanes delivered tokens are english 0.5435, code 0.2391, code-adjacent 0.0543, math 0.0870 and science 0.0761, which is B0's
+0.50 / 0.22 / 0.05 / 0.08 / 0.07 divided by 0.92. The lane weights do not change at the switch; only which documents a pack serves. Per annealed pack, tokens drawn from the
+pack before and after the switch (seed 1234; the other seeds are within 0.1 percentage points, except science: 16.0-16.8% before, 17.7-21.0% after):
+
+| Pack | Before the switch | Share of the pack | After the switch | Share of its top tier |
+|---|---|---|---|---|
+| en-fineweb-edu | 45,014,097 | 63.7% | 4,999,248 | 70.7% |
+| math-megamath | 7,200,965 | 34.6% | 799,274 | 38.4% |
+| sci-finepdfs | 6,304,513 | 16.0% | 830,589 | 21.0% |
+| code-cpp | 3,696,813 | 4.1% | 409,885 | 4.5% |
+| code-go | 3,143,656 | 4.1% | 349,686 | 4.5% |
+| code-java | 3,100,968 | 4.1% | 339,369 | 4.5% |
+| code-js-ts | 3,218,236 | 4.1% | 365,977 | 4.6% |
+| code-python | 3,349,494 | 4.1% | 377,217 | 4.6% |
+| code-rust | 3,291,105 | 4.1% | 360,191 | 4.5% |
+| cadj-notebooks | 1,566,303 | 4.2% | 173,194 | 4.7% |
+| cadj-stackexchange | 1,530,867 | 4.2% | 170,774 | 4.7% |
+
+- **Before the switch** the annealed packs drew only from their other 90% (held back by the sampler); English used 45.0M of the 63.6M
+  unlisted tokens, so no repeat.
+- **After the switch** English drew 5.0M of its 7.07M top tier (70.7%), math 38%, science 18-21%, code and code-adjacent under 5%: the
+  top tier was never exhausted, so no repeat there either.
+- **Pack shares inside a lane held.** In the code lane the decay's pack shares are within 0.4 percentage points of B0's targets
+  (e.g. code-cpp 0.1861 against 0.1867, code-python 0.1713 against 0.1693).
+- "Drawn" counts tokens taken from the pack into its lane, including the queued tail dropped at the switch (section 4); per-seed values
+  for every pack are in `jobs/logs/2026-12-02-d7-anneal/proxy_runs/anneal_phases.json`.
+
+## 4. Execution and evidence
 
 | What | Identity |
 |---|---|
@@ -93,7 +126,7 @@ switch at the first decay step, the queue drop, refusals, doc weights together) 
 keep-list sha in the reuse identity). On `e08f039a` with the real-shard check: 208 passed, 1 skipped (Linux). The switch step was
 checked against Team 5's `lr_scale` for 427 run lengths. `quality/tests/test_anneal_tiers.py`: 6 tests for the keep-list builder.
 
-## 4. Limitations
+## 5. Limitations
 
 - One 100M-token proxy (92M dense) and one recipe: top 10%, switched at the decay start, lane shares fixed. Not tested: top 5%, a
   mixed annealing set, other lane shares in the decay, a longer decay, or a larger model.
@@ -103,20 +136,31 @@ checked against Team 5's `lr_scale` for 427 run lengths. `quality/tests/test_ann
   inputs; the B0 sampler replays exactly under `e08f039a`.
 - The classifiers rank documents within a pack; FineWeb-Edu was not trained on PDFs or Q&A (D5's report, section 5).
 
-## 5. Unfinished
+## 6. Unfinished
 
 - `--anneal-keep` lives on the fork (#2 → D6's branch); it reaches main only if D6's #1046 takes it. With no benefit shown, merging it is
   optional.
 - No per-phase repeat report when a keep-list is smaller than the decay (not needed here: the decay needs about 10M tokens against 69.0M
   listed, and the replay shows no repeats).
 
-## 6. Reproduce
+## 7. Reproduce
 
 ```bash
-# keep-list (CPU, seconds)
+# 1. keep-list (CPU, seconds)
 python -I teams/01-data-a/quality/anneal_tiers.py --scores out/d5_scores/scores \
     --train-ids d6_train_doc_ids.parquet --share 0.10 --out out/d7_tiers
-# runs (D6's trainer at e08f039a, mix/proxy/README.md "Annealing keep-list")
+# 2. runs (D6's trainer at e08f039a, mix/proxy/README.md "Annealing keep-list")
 modal run modal_app.py::upload_doc_weights --file d7_anneal_top10.csv
 modal run --detach modal_app.py::main --arms B0 --seeds 1234,1235,1236 --anneal-keep d7_anneal_top10.csv
+# 3. analysis: D6's analyze.py over a folder holding B0/s123{4,5,6} (D6's runs) and B0+d7_anneal_top10-f1ee3070/s123{4,5,6}
+#    (d7_runs_v1.tar.gz), at e08f039a; it writes analysis_summary.csv (deltas, 95% intervals, seed ranges, the rule's flags)
+python teams/01-data-a/mix/proxy/analyze.py --runs-dir <runs> --baseline B0 --out <runs>/analysis --bootstrap 10000
+# 4. the 5-lane objective and lane table of section 2, from the committed analysis_summary.csv
+python -I teams/01-data-a/quality/d7_check.py objective \
+    --analysis teams/01-data-a/jobs/logs/2026-12-02-d7-anneal/proxy_runs/analysis_summary.csv
+# 5. section 3's phase table, from the runs' sampler_summary.json
+python -I teams/01-data-a/quality/d7_check.py phases --runs <unpacked d7_runs_v1>/runs --out anneal_phases.json
 ```
+
+Steps 4 and 5 reproduce the report's numbers exactly; `d7_runs_v1.tar.gz` also holds an independent recompute from the per-document
+scores (`recompute_d7.py <runs> 10000`, which reads B0's and D7's `eval/h1_docs.csv` and `eval/h2_docs.csv.gz`).
