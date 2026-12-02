@@ -71,9 +71,53 @@ of the arm and B0, and the interval excludes 0).
   better in all three seeds; H1 -0.0105 rests on B0's outlying seed-1235 math run).
 - **A shift, not a verdict on quality.** Inside each annealed pack, validation documents that resemble the top tier got better and the
   rest got worse (D6's analysis on the run files), so the losses read as the model moving toward the top tier's distribution in the
-  last 10% of training. That test does not explain the H1 science loss.
+  last 10% of training. That test does not cover H1 science; section 5 gives the likely reason for it.
 - **Consistent with D5.** D5 found that removing the bottom 20% helps a little at most; concentrating the end of training on the top
   10% narrows what the model sees last, and the proxy's evaluation sets are broader than the top tier.
+- **Indic is a control, and it held.** Indic was not scored or annealed and kept its 8% exact lane; it moved +0.0017 (H1) and +0.0003
+  (H2), far inside its seed range (0.022, 0.026). The changes above are in the annealed lanes, not a general drift between the runs.
+
+**Same scores, three uses.** D5's two arms and D7 use the same classifier scores against the same B0 runs and seeds. Delta against B0
+in bits per byte; \* = past D6's rule.
+
+| Lane | D5 drop bottom 20% | D5 down-weight bottom 20% to 0.5 | D7 anneal on top 10% | Classifier |
+|---|---|---|---|---|
+| H1 english | +0.0025 | +0.0011 | **+0.0146** \* | FineWeb-Edu |
+| H1 code | **-0.0145** \* | -0.0102 | -0.0012 | Stack-Edu |
+| H1 math | -0.0122 | -0.0036 | -0.0105 | FineMath |
+| H1 science | -0.0015 | -0.0024 | **+0.0103** \* | FineWeb-Edu |
+| H2 english | -0.0024 | -0.0017 | **+0.0051** \* | FineWeb-Edu |
+| H2 code | -0.0091 | -0.0073 | +0.0044 | Stack-Edu |
+| H2 code-adjacent | -0.0067 | -0.0045 | +0.0032 | Stack-Edu / FineWeb-Edu / none |
+| H2 math | **-0.0099** \* | -0.0077 | -0.0041 | FineMath |
+| H2 science | +0.0094 | +0.0038 | **+0.0130** \* | FineWeb-Edu |
+| H2 pooled | -0.0065 | -0.0054 | +0.0031 | |
+
+- Removing or down-weighting the lowest-scored documents is neutral to slightly better almost everywhere; ending training on the
+  highest-scored ones is worse in every FineWeb-Edu lane. The scores are useful for what to leave out, not for what to finish on.
+- Math is the one lane where all three uses point the same way (better), and it is ranked by a classifier built for math.
+- H2 science is worse in all three arms (+0.0094 when the bottom 20% is dropped): the finepdfs documents FineWeb-Edu rates low are part
+  of what held-out finepdfs looks like, so leaving them out or finishing without them both cost on that set (section 5).
+
+**Where each top tier starts.** The cut is the score of the last document in; the tier's documents are 9-20% of a pack's because
+document length differs with score.
+
+| Pack | Classifier | Score cut | Tier documents (share) | Tier tokens by int score |
+|---|---|---|---|---|
+| en-fineweb-edu | FineWeb-Edu | 3.59 | 6,815 (9.6%) | 4: 7.02M, 5: 0.05M |
+| sci-finepdfs | FineWeb-Edu | 2.24 | 692 (11.9%) | 2: 1.54M, 3: 2.16M, 4: 0.27M |
+| cadj-stackexchange | FineWeb-Edu | 2.30 | 3,660 (8.9%) | 2: 1.29M, 3: 2.27M, 4: 0.06M |
+| math-megamath | FineMath | 3.91 | 1,662 (11.2%) | 4: 1.58M, 5: 0.50M |
+| cadj-notebooks | Stack-Edu Python | 3.68 | 1,700 (11.0%) | 4: 3.62M, 5: 0.09M |
+| code-python | Stack-Edu Python | 3.01 | 11,615 (16.1%) | 3: 6.14M, 4: 2.00M, 5: 0.07M |
+| code-cpp | Stack-Edu C++ | 2.63 | 11,141 (20.4%) | 3: 8.79M, 4: 0.29M |
+| code-go | Stack-Edu Go | 2.72 | 10,348 (13.5%) | 3: 7.51M, 4: 0.19M |
+| code-java | Stack-Edu Java | 2.69 | 12,018 (14.2%) | 3: 6.66M, 4: 0.92M |
+| code-js-ts | Stack-Edu JavaScript | 2.60 | 10,354 (8.9%) | 3: 7.70M, 4: 0.19M |
+| code-rust | Stack-Edu Rust | 2.96 | 6,461 (11.1%) | 3: 7.39M, 4: 0.66M |
+
+The English tier is almost entirely score 4, already the top of a pack that FineWeb-Edu itself filtered at 3, so it is the narrowest
+slice of the run; the science and Stack Exchange tiers reach down to score 2.
 
 ## 3. Tokens per phase, shares and repeats (the runs' sampler summaries)
 
