@@ -176,7 +176,12 @@ def load_runtime(arm_path, runtime_path=None):
             "attn_gate_init",
             "head_mode",
             "kas_prior",
+            "kas_tok_dropout",
+            "ngram_memory",
+            "cross_layer",
+            "mtp_mode",
             "qk_norm",
+            "track_attn_scores",
         ],
         "lead model",
     )
@@ -208,6 +213,7 @@ def load_runtime(arm_path, runtime_path=None):
             "weight_decay",
             "muon_lr",
             "router_on_muon",
+            "router_adamw_ablation",
             "schedule",
             "warmup_frac",
             "decay_frac",
@@ -241,6 +247,7 @@ def load_runtime(arm_path, runtime_path=None):
             "pack",
             "pack_pool",
             "head_chunk",
+            "head_chunk_budget_mb",
         ],
         "lead run",
     )
@@ -293,7 +300,12 @@ def load_runtime(arm_path, runtime_path=None):
         "attn_gate_init",
             "head_mode",
             "kas_prior",
+            "kas_tok_dropout",
+            "ngram_memory",
+            "cross_layer",
+            "mtp_mode",
             "qk_norm",
+            "track_attn_scores",
     ]:
         if key in src:
             model[key] = (
@@ -494,6 +506,28 @@ def validate(c):
         errors.append("kas_prior requires kas_v2 and a mapping")
     if m.get("head_mode") == "kas_v2" and m.get("ke_max_pos") != 32:
         errors.append("kas_v2 requires ke_max_pos 32")
+    if "kas_tok_dropout" in m:
+        if m.get("head_mode") != "kas_v2":
+            errors.append("kas_tok_dropout requires head_mode kas_v2")
+        elif not number(m["kas_tok_dropout"]) or not 0 <= m["kas_tok_dropout"] < 1:
+            errors.append("kas_tok_dropout must be a finite number in [0, 1)")
+    g = m.get("ngram_memory")
+    if g is not None:
+        if not isinstance(g, dict) or set(g) != {"n", "buckets", "dim"}:
+            errors.append("ngram_memory needs exactly the keys n, buckets and dim")
+        elif not (positive(g["n"]) and 2 <= g["n"] <= 4 and positive(g["buckets"]) and positive(g["dim"])):
+            errors.append("ngram_memory: n must be 2, 3 or 4; buckets and dim positive integers")
+    if m.get("cross_layer") not in (None, "dwa"):
+        errors.append("cross_layer must be absent or dwa (depth-weighted mix of earlier layers' outputs)")
+    # Team 4 design task 4: mtp_mode picks the MTP scorer; shared_block reuses the output head (model.py SharedMTPBlock).
+    mode = m.get("mtp_mode")
+    if mode is not None:
+        if mode not in ("linear", "shared_block"):
+            errors.append("mtp_mode must be linear or shared_block")
+        elif m.get("mtp") is not True:
+            errors.append("mtp_mode set while mtp is off")
+        elif mode == "shared_block" and not (number(m.get("mtp_weight")) and m["mtp_weight"] > 0):
+            errors.append("mtp_mode shared_block needs mtp_weight > 0: the block shares the head, so it cannot be frozen")
     if m.get("embedding") not in KE2_EMBEDDING_NAMES:
         errors.append(
             "Arm embedding must be ke2, or the older name ke1: "
@@ -522,8 +556,18 @@ def validate(c):
             errors.append("run.pack_pool must be a whole number of at least 1")
         if r.get("tst"):
             errors.append("run.pack with run.tst is not tested; turn one off")
+    abl = o.get("router_adamw_ablation")
+    if abl is not None and type(abl) is not bool:
+        errors.append("optim.router_adamw_ablation must be true or false")
+    elif abl and o.get("name") != "muon":
+        errors.append("optim.router_adamw_ablation applies to Muon runs only")
+    elif abl and o.get("router_on_muon") is True:
+        errors.append("optim.router_adamw_ablation puts the router on AdamW; router_on_muon true contradicts it")
+    elif abl and o.get("mask_idle_rows") == "exact":
+        # A7x masks the routers' Muon rows; with the router on AdamW it has nothing to act on (A8, #1093).
+        errors.append("optim.mask_idle_rows exact cannot run with optim.router_adamw_ablation (the router is on AdamW)")
     if o.get("name") == "muon":
-        if o.get("router_on_muon", True) is not True:
+        if o.get("router_on_muon", True) is not True and not abl:
             errors.append("Muon requires router_on_muon=true: every 2D matrix uses Muon")
         if o.get("head_sgd", False):
             errors.append("Muon does not support head_sgd: every 2D matrix uses Muon")
@@ -556,9 +600,14 @@ def validate(c):
             errors.append("tst needs block_size of at least two bags")
     elif r.get("tst_bag") is not None or r.get("tst_frac") is not None:
         errors.append("tst_bag or tst_frac set while tst is off would be ignored")
-    hc = r.get("head_chunk")
-    if hc is not None and (type(hc) is not int or hc < 0):
-        errors.append("run.head_chunk must be a whole number of positions >= 0 (0 = off)")
+    hc, budget = r.get("head_chunk"), r.get("head_chunk_budget_mb")
+    if hc == "auto":
+        if not number(budget) or budget <= 0:
+            errors.append("run.head_chunk auto needs run.head_chunk_budget_mb, a number of megabytes > 0")
+    elif hc is not None and (type(hc) is not int or hc < 0):
+        errors.append("run.head_chunk must be a whole number of positions >= 0 (0 = off) or auto")
+    elif budget is not None:
+        errors.append("run.head_chunk_budget_mb applies to run.head_chunk: auto only")
     head_sgd = o.get("head_sgd")
     if head_sgd is not None and type(head_sgd) is not bool:
         errors.append("optim.head_sgd must be true or false")
@@ -621,6 +670,8 @@ def validate(c):
         errors.append("Invalid time cap")
     if "qk_norm" in c["model"] and not isinstance(c["model"]["qk_norm"], bool):
         errors.append("model.qk_norm must be true or false")
+    if "track_attn_scores" in c["model"] and not isinstance(c["model"]["track_attn_scores"], bool):
+        errors.append("model.track_attn_scores must be true or false")
     if "z_loss_weight" in r:
         # T4 test 1 (#893): output z-loss, PaLM's weight 1e-4. Present (even 0.0) means mean z is logged.
         if not number(r["z_loss_weight"]) or r["z_loss_weight"] < 0:
