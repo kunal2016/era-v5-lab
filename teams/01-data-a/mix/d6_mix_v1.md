@@ -211,6 +211,13 @@ Re-optimised over 2,000 parameter draws (2.5 / 50 / 97.5 percentile): english 0.
 * **Indic.** Pooled +0.008 (t 3.7 on the pooled paired noise), but almost all of it is Punjabi (+0.071), which has no training pack here and is worse than B0 in all nine other mixes too (+0.015 to +0.080 on average); without Punjabi the change is +0.0015 (t 0.7), and H2 Indic is +0.0015 (t 0.6). The Marathi flag (+0.0022, t 4.3) is at the level one of 14 rows can reach by chance.
 * **Sswap: science tokens help, a little.** With English held at 0.50, doubling science lowered H1 sci by 0.005 and H2 science by 0.006, in both seeds (fit: 0.005 and 0.008), at a cost of +0.055 on code (fit +0.049). So Sup's science loss most likely came from its English cut; part of Sswap's gain may come from its English bpb also improving (by 0.002).
 * **B0 seed 1236** gives the 3-seed B0 ranges used above. Its Indic (indic_mean 1.055, Bengali 0.891) is close to seed 1235's (1.057, 0.898), not to seed 1234's (1.076, 1.025): seed 1234 is the high one, so the seed shift seen in section 8 is not an oddity of seed 1235.
+* **Independent check of the six runs.** Recomputed from the per-document scores with the method and code of #1085's
+  `check/d6_bootstrap_check.py` (not this note's analysis code) by `check/d6_check_runs.py`; 161 numbers compared with
+  `results/d6_v1/analysis/check/check.json`, 160 agree (points exactly, interval bounds within 0.001). W1's objective reproduces:
+  -0.0095 / -0.0096 / -0.0080, mean -0.0090 [-0.0117, -0.0063]. The one difference is a rule choice: Sswap's H2 English (-0.0025)
+  counts there because its bar is B0's range on Sswap's 2 seeds (0.0012), against B0's 3-seed range here (0.0039); no conclusion
+  changes. Report: [`check/results/d6_v1_check/check_runs_report.md`](check/results/d6_v1_check/check_runs_report.md); the script
+  imports `d6_bootstrap_check.py` from #1085 (on main).
 * Nothing here changes the production mix. W1 stays a candidate until the plan's other two conditions (a feasible production mix, section 12, and TSAI's approval) are met. If it is handed over, the file is [`handover/W1_loader.yaml`](handover/W1_loader.yaml), in Team 6's loader format (#991).
 
 **The criteria, as written before the runs** (kept as they were). The criteria below were written before the runs; I propose them for review. Pairing by seed needs a B0 run at every seed used. **They are frozen in [`d6_check_plan_v1.md`](d6_check_plan_v1.md)**, pushed before the first launch, which also adds a second seed for Sswap, each seed's deltas and rules for lane-level regressions; where the two differ, the plan holds.
