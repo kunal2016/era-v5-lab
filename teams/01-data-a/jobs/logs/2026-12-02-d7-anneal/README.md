@@ -20,7 +20,7 @@ Inputs: D5's scores (`jobs/logs/2026-12-01-d5-quality/quality_summary.json`) and
 Every listed doc_id is a train document of the pack it names (0 missing, 0 in another pack). A download from release `d7-anneal-v1` of
 kunal2016/era-v5-lab was checked against the sha256 above.
 
-## Run 2: proxy runs (1 Dec, Modal H100)
+## Run 2: proxy runs (1 Dec, one cloud GPU on Modal)
 
 B0 + `--anneal-keep d7_anneal_top10.csv`, seeds 1234, 1235 and 1236, trainer `e08f039a` (sourav-dhar/era-v5-lab, branch
 `g1-d7-anneal-run`, on #2), compared with D6's B0 runs of the same seeds. Each run manifest records commit `e08f039a`, keep-list

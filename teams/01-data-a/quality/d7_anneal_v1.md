@@ -4,7 +4,7 @@
 > (6,103 steps × 16 × 1,024), seeds 1234, 1235 and 1236, Team 5's Muon/AdamW and WSD schedule (5% warmup, 10% decay), on D6's train
 > shards (`d6-sample33-noh3`: 1,012,619 documents, 887,558,196 tokens, 33 packs) with D6's baseline mix B0, compared with D6's B0 runs
 > paired by seed. Execution revision: `e08f039a` (D6's trainer `5746c990` + `--anneal-keep` + the review fixes; sourav-dhar/era-v5-lab#2),
-> Modal H100. The same setup as D5 and D6 (TSAI, 30 Nov).
+> one cloud GPU on Modal. The same setup as D5 and D6 (TSAI, 30 Nov).
 
 **Answer: no demonstrated benefit.** Annealing on each scored pack's top 10% leaves the 5-lane objective 0.0033 bits per byte
 **worse** than B0 (inside the seed range, so not a counted change), makes English and science worse past D6's decision rule, and
@@ -77,7 +77,7 @@ of the arm and B0, and the interval excludes 0).
 - **Indic is a control, and it held.** Indic was not scored or annealed and kept its 8% exact lane; it moved +0.0017 (H1) and +0.0003
   (H2), far inside its seed range (0.022, 0.026). The changes above are in the annealed lanes, not a general drift between the runs.
 
-**Same scores, three uses.** D5's two arms and D7 use the same classifier scores against the same B0 runs and seeds. Delta against B0
+**Same scores, three uses.** D5's two arms and D7 use the same classifier scores against the same B0 runs and seeds. The D5 columns are from D5's report (#1150). Delta against B0
 in bits per byte; \* = past D6's rule.
 
 | Lane | D5 drop bottom 20% | D5 down-weight bottom 20% to 0.5 | D7 anneal on top 10% | Classifier |
@@ -177,7 +177,7 @@ reproduction script (9 passed).
   mixed annealing set, other lane shares in the decay, a longer decay, or a larger model.
 - Bits per byte only; no task set.
 - Three seeds; B0's seed range (0.0090) is larger than the objective's change.
-- B0 and D7 ran in different Modal workspaces and on different commits, with the same GPU type (H100), torch, shards and evaluation
+- B0 and D7 ran in different Modal workspaces and on different commits, on the same type of cloud GPU, with the same torch, shards and evaluation
   inputs; the B0 sampler replays exactly under `e08f039a`.
 - The classifiers rank documents within a pack; FineWeb-Edu was not trained on PDFs or Q&A (D5's report, section 5).
 
