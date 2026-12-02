@@ -325,3 +325,54 @@ About $15–16 of Modal H100 time for the probe and the 16 runs (about 11 minute
 - **Arm comparisons are unaffected.** The Indic share and split are the same in every arm (per-pack tokens served are identical across the 8 arms at seed 1234).
 - **The Indic bpb values belong to the proxy's split,** not to #1038's.
 - **The check runs keep the proxy's split,** so they compare with the 16 runs.
+
+## 13. Supply-constrained alternative to W1 (#959 as merged, #974)
+
+Vijay's review asks for the supply check against #959 as merged, guaranteed and possible supply apart, and a mix that fits it. Supply is
+#959's `supply/supply_by_part.md` at `110730e9` (raw p1536 tokens). The figures for the 38 packs are the ones section 12 used; the
+new-source figures are the merged ones. Lanes as #959 maps them (english = real + synthetic, code = code + synthetic code); post-training
+sets TSAI reserves are left out. Stage 1 = 20T; reads = share x 20T / supply; at most 4 reads.
+
+| Supply tier | code | code-adjacent | math | science | Indic | What it takes |
+|---|---:|---:|---:|---:|---:|---|
+| S0, the 38 packs (guaranteed) | 84.3B: 1.7% | 11.0B: 0.2% | 219.4B: 4.4% | 1,206.9B: 24.1% | 144.1B: 2.9% | nothing |
+| S1, + new sources sure to be new | 242.1B: 4.8% | 31.4B: 0.6% | 253.9B: 5.1% | 1,290.3B: 25.8% | 144.1B: 2.9% | B2 (#974) onboarding them; today only pilots |
+| S2, + sources that may overlap | 242.1B: 4.8% | 1,049.2B: 21.0% | 398.5B: 8.0% | 1,327.6B: 26.6% | 242.7B: 4.9% | S1, plus commitpack (full, 0.94T) and Nemotron-CC-Math surviving dedup |
+
+Max share at 4 reads after each figure. English is never short (S0: 111% of 20T).
+
+**Mixes, scored with D6's fit** (the 16 runs, W1's five-lane objective; change against B0 in bits per byte, negative = better):
+
+| Mix | english | code | code-adj | math | science | Objective vs B0 | Reads: code / code-adj / math / Indic | Still short at 4 reads |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| B0 | 0.50 | 0.22 | 0.05 | 0.08 | 0.07 | 0 | S0 52 / 91 / 7.3 / 11.1; S2 18.2 / 1.0 / 4.0 / 6.6 | S2: code 858B, Indic 157B |
+| W1 | 0.335 | 0.292 | 0.10 | 0.148 | 0.045 | -0.0208 | S0 69 / 182 / 13.5 / 11.1; S2 24.1 / 1.9 / 7.4 / 6.6 | S2: code 1,218B, math 342B, Indic 157B |
+| capped-S0, extrapolated | 0.837 | 0.017 | 0.002 | 0.044 | 0.02 | +0.130 | 4 / 4 / 4 / 11.1 | Indic 256B |
+| capped-S1, extrapolated | 0.795 | 0.048 | 0.006 | 0.051 | 0.02 | +0.077 | 4 / 4 / 4 / 11.1 | Indic 256B |
+| capped-S2, extrapolated | 0.562 | 0.048 | 0.210 | 0.080 | 0.02 | +0.001 | 4 / 4 / 4 / 6.6 | Indic 157B |
+| **W1s (S2), in the tried range** | **0.595** | **0.10** | **0.10** | **0.080** | **0.045** | **-0.0012** | **8.3 / 1.9 / 4.0 / 6.6** | **code 258B, Indic 157B** |
+| W1s (S1), in the tried range | 0.651 | 0.10 | 0.032 | 0.051 | 0.086 | +0.030 | 8.3 / 20.4 / 4.0 / 11.1 | code 258B, code-adj 129B, Indic 256B |
+
+Indic is 0.08 in every mix. "Capped" mixes put code, code-adjacent and math at their 4-read cap and let the fit place the rest; their caps
+sit below every share the runs tried (code 0.10, code-adjacent 0.032, math 0.051), so their numbers are extrapolation. W1s keeps every
+lane inside the tried range: code at its lowest tried share (0.10, as in Cdn), the other lanes under the tier's cap where the range allows.
+
+- **With guaranteed supply (S0) or sure-new supply (S1), no mix inside the tried range fits 4 reads.** Code alone breaks it: its lowest
+  tried share needs 8.3 reads of S1 code (23.7 of S0). A mix that fits is far outside the runs, and the fit, taken that far, puts it
+  0.08 to 0.13 bpb worse than B0.
+- **W1s (S2) is the supply-constrained alternative.** It needs commitpack (full) and the math sources that may overlap to survive dedup and
+  be onboarded by B2 (#974). Then everything but code and Indic fits 4 reads.
+  - Predicted objective -0.0012 against B0: a tie, within the fit's leave-one-mix-out error (0.003 to 0.009 on the objective). Cdn,
+    the run nearest it on code, measured +0.0053.
+  - The trade by lane: code +0.070 (worse), against english -0.022, science -0.016, code-adjacent -0.024, math -0.013.
+  - It gives up almost all of W1's predicted gain (-0.0208), because W1's gain is mostly code and code-adjacent share.
+  - It is still short: code is read 8.3 times (258B more unique code for 4 reads, 425B for 3), and Indic 6.6 times (157B short).
+  - It reads code less than B0 does (8.3 against 18.2 on S2), so it is closer to feasible than B0, at the same predicted bpb.
+- **What would close the code gap:** 258B more unique code, about 1.6 times the code the sure new sources add (158B, synthetic code included), or reading code
+  8 times (worth about 83% per read by #959's repeat table), or a code share under 0.05, which the runs never tried.
+- **So W1 stays the mix the proxy prefers; it is not feasible on any tier.** If a supply-feasible mix is wanted now, W1s (S2) is the
+  candidate, conditional on commitpack's dedup and on more code. A proxy run of W1s would replace the predicted -0.0012 with a measurement;
+  it is not run here.
+
+Reproduce: `python teams/01-data-a/mix/results/d6_v1/scripts/d6_v1_supply.py --runs-dir <the 16 runs with their per-document files> --out
+teams/01-data-a/mix/results/d6_v1/analysis/supply` writes `analysis/supply/supply_alternative.json` (every number in this section).
