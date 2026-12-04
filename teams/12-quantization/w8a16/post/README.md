@@ -1,6 +1,6 @@
 # W8A16 run of dryrun2-1234: log, model file shas, and the two result numbers
 
-The procedure of `../kaggle_cells_w8a16_run.md` was run on one local GPU (1 GPU, 22 GB, compute capability 8.6, so the 8.0 minimum for `experts_int8` is met) instead of Kaggle. Both runs (bf16 baseline and W8A16 = vLLM `experts_int8`) completed with exit code 0, and Team 9's `minibench_compare.py` produced `compare.json`.
+The procedure of `../kaggle_cells_w8a16_run.md` was run on one local GPU (1 GPU, 22 GB, a GPU of compute capability 8.0 or higher, which `experts_int8` requires) instead of Kaggle. Both runs (bf16 baseline and W8A16 = vLLM `experts_int8`) completed with exit code 0, and Team 9's `minibench_compare.py` produced `compare.json`.
 
 Software: vLLM 0.33.0, torch 2.14.0+cu130, Python 3.12 (uv venvs). Settings: `--dtype bfloat16 --profile quick --batch 4`, `max_model_len` 2048, `enforce_eager`. Both runs on the same GPU.
 
@@ -10,6 +10,8 @@ Software: vLLM 0.33.0, torch 2.14.0+cu130, Python 3.12 (uv venvs). Settings: `--
 |---|---|
 | Held-out bits per byte delta (`heldout_bpb_delta["val/bpb"]`) | **+0.000282** (0.0002823984) |
 | Largest task gold-text bits per byte delta | **+0.01282** on `arith_v1_sub2`, 95% interval [-0.00400, +0.04129] (the interval includes 0) |
+
+The 20-item task with the largest delta has a 95% interval that includes 0.
 
 For the reader: the largest task difference comes from a 20-item task and is not distinguishable from zero. The README of the procedure puts the scoring-path noise floor at 0.0022 bits per byte on a task and 0.00001 on the held-out text, so the held-out delta (0.00028) is above that floor but very small, and `arith_v1_sub2` is above the floor with an interval too wide to call.
 
