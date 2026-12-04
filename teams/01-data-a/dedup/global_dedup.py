@@ -18,6 +18,10 @@ HOW IT WORKS (minhash_overlap.py's steps 2 to 5 and dedup.py, with the text read
      the source_priority_v1.md rules 0 to 4 (held-out first, licence, url, longer, pack order), empty documents set aside.
   6. drop_list.csv: dedup.py's remove list, each row with why it is dropped and which copy is kept.
 
+NOT APPLIED: H3 (the same text in another language, h3.py). This job reads only signature files, never text, and TSAI's
+decision of 4 Dec is that the per-document drop list covers H1 and H2 only. So corpus-v1's hi-en removal (rule 0: a
+train document that translates a held-out one, #860) is not in this drop list. The summary says so ("not_applied").
+
     python teams/01-data-a/dedup/global_dedup.py --config <config.json>
 
 CONFIG (JSON; keys starting with "_" are comments; paths relative to the repository root, outputs inside out/)
@@ -74,6 +78,11 @@ from minhash_overlap import band_pairs, exact_jaccard, mixed_code_job, peak_rss_
 from overlap_rules import THRESHOLDS, domain  # noqa: E402
 
 REPO = HERE.parents[2]
+NOT_APPLIED = {
+    "H3": "not applied: H3 (the same text in another language, dedup/h3.py) compares text with an encoder, and this job "
+          "reads only signature files. TSAI's decision of 4 Dec: the per-document drop list covers H1 (exact) and H2 "
+          "(near) duplicates only. So corpus-v1's hi-en removal (rule 0: a train document that translates a held-out "
+          "one, #860) is not in this drop list; h3.py is unchanged and is not run."}
 DEFAULTS = {"signatures": None, "store": "", "queue": "", "out": "out/global_dedup", "splits": ["train", "heldout"], "bands": 32,
             "rows_per_band": None, "manifest": "", "allow_no_manifest": False,
             "max_bucket": 2000, "workers": 0, "expected_packs": [], "inputs": "",
@@ -509,7 +518,7 @@ def run(cfg):
                                                          "outputs": files}, indent=2) + "\n", encoding="utf-8")
     dcfg = {**dedup.DEFAULTS, **{k: cfg[k] for k in DEDUP_KEYS},
             "results": str(Path(cfg["out"]) / "overlap"), "inputs": cfg["inputs"], "out": str(Path(cfg["out"]) / "dedup")}
-    dcfg.pop("h3", None)
+    dcfg.pop("h3", None)   # H3 is not applied here (NOT_APPLIED): the drop list covers H1 and H2 only
     def urls_of(docs):
         """Rule 2's urls from the has-url bytes, in read_urls' shape: a known url is "url", an empty one "" (dedup.py only
         asks whether it is empty). Parts are counted as read_urls counts them, by the url column the cleaned part had."""
@@ -572,6 +581,7 @@ def run(cfg):
                 "word_candidate_pairs_representatives": int(len(ra)), "word_candidate_pairs": int(len(wa)),
                 "p_found_at": {f"{x:.2f}": 1 - (1 - x ** r) ** cfg["bands"] for x in (0.7, 0.8, 0.85, 0.9)}},
         "mixed_code_text_pairs_unresolved": unresolved,
+        "not_applied": NOT_APPLIED,
         "rule2_url_from": "cleaned parts (inputs)" if cfg["inputs"] else "signature files (has-url bytes)",
         "same_as_single_machine_path": unresolved == 0 and r * cfg["bands"] == hashes
                                        or "not guaranteed: " + "; ".join(

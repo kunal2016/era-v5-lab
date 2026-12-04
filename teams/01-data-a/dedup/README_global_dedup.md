@@ -14,6 +14,19 @@ LSH job that writes ONE drop list of exact and near duplicates, without rewritin
 The shard step, or the loader, leaves out every document in `drop_list.csv`, matched on `(pack_id, split, part, row_in_part,
 doc_id)`. No part and no shard is rewritten.
 
+## What this drop list does not do: H3
+
+**H3 (the same text in another language) is not applied.** The drop list holds H1 (exact) and H2 (near) duplicates only.
+
+- **What is left out:** corpus-v1's hi-en removal. In the batch path, `dedup/h3.py` compares `ind-hi-fw2` and
+  `en-fineweb-edu` with the LaBSE encoder, and `dedup.py` removes a train document that translates a held-out one
+  (rule 0, hi-en only, #860). None of that happens here, so such a train document stays in the corpus.
+- **Why:** this job reads only the signature files, never text, and H3 needs the text and an encoder. TSAI's decision of
+  4 Dec is that the per-document drop list covers H1 and H2 only, with no H3 route in this job. `h3.py` is unchanged and
+  is not run.
+- **Where it shows:** every `global_dedup_summary.json` carries `"not_applied": {"H3": ...}` with this reason. A config
+  with an `h3` key is refused (unknown key).
+
 ## Same decisions as today
 
 Nothing about what counts as a duplicate changes. The signature files hold exactly what `minhash_overlap.py`'s step 1
