@@ -109,7 +109,7 @@ pairs; with dedup.py's rules in Python at about 1 KB each, about 4 GB. A corpus 
 union-find on compact integer arrays (about 50 bytes per document in a pair, 0.6 GB for 12 M), then the survivor rules
 per component as independent jobs, since rules 0 to 4 decide within one cluster.
 
-**Temporary disk.** Per stage, at N documents (the signature files themselves, 5.4 to 7.2 KB per document, are inputs and
+**Temporary disk.** Per stage, at N documents (the signature files themselves, 5.9 to 7.2 KB per document, are inputs and
 are not counted):
 
 | Stage | Written | Bytes | At 20 M docs | At 120 M docs |
@@ -120,8 +120,8 @@ are not counted):
 | 3 to 4. Candidate pairs | (part, row) x 2 per pair, before and after dedup | 16 B per pair; **estimate**: 0.05 to 2.9 pairs per document at 32x4, taken from the two small runs (4,796 band pairs for 100,940 documents; 621,194 for 213,398), about 6.7x fewer at 21x6 (one run); not measured at scale | up to 0.9 GB | up to 5.6 GB |
 | 5. Qualifying pairs | pair, rule, similarity | about 40 B per pair | small | about 0.05 GB |
 
-Run band by band, the job needs **under 10 GB of scratch disk at 120 M documents**, next to the signature files (650 to
-860 GB at that size). Each sort is per bucket, so it needs about twice one bucket in memory or scratch, set by P.
+Run band by band, the job needs **under 10 GB of scratch disk at 120 M documents**, next to the signature files (704 to
+864 GB at that size). Each sort is per bucket, so it needs about twice one bucket in memory or scratch, set by P.
 
 Pair ids become (part, row), 16 bytes, so nothing overflows (#1143 review point 1). Each stage is a list of independent
 jobs (one per bucket or part pair), resumable per job like the clean job, so it runs on one machine one bucket at a time or
