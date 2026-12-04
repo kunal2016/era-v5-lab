@@ -94,6 +94,14 @@ files using the first 126 hashes, which are not the hashes a 126-hash signing dr
 `inputs` (cleaned parts, optional: rule 2's url and the rare text/code pairs), and `dedup.py`'s `cross_pack`, `pack_order`,
 `licence_usable`, `default_licence_usable`, `gold_dirs`. Example: `global_dedup.json`.
 
+## Writing the outputs
+
+`drop_list.csv` and `global_dedup_summary.json` are each written to a temporary file next to them, flushed to disk and
+renamed over the old one, so a reader sees the old file or the whole new one, never part of it. The summary is written
+last and names the drop list's sha256, so it is the run's "complete" mark; a rerun removes the old summary before it
+writes anything, so a run that stops midway leaves no summary at all, never an old "complete" next to new files. (On
+Windows the summary is now written with `\n` line ends, as `drop_list.csv` already was.)
+
 ## Limits
 
 - **One machine, in memory.** The global job holds the document table and the candidate pairs in memory, as

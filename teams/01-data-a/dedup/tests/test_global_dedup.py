@@ -534,3 +534,36 @@ def test_a_streamed_run_takes_store_and_queue_only(tmp_path):
         gd.load_config(gd_config(tmp_path, signatures=None, allow_no_manifest=False, store="store"))
     with pytest.raises(gd.Fatal, match="queue is for a streamed run"):
         gd.load_config(gd_config(tmp_path, queue="q.jsonl"))
+
+
+def test_write_atomic_leaves_the_old_file_or_the_whole_new_one(tmp_path):
+    p = tmp_path / "drop_list.csv"
+    gd.write_atomic(p, lambda f: f.write("old\n"))
+
+    def breaks(f):
+        f.write("half of the new")
+        raise OSError("disk full")
+
+    with pytest.raises(OSError):
+        gd.write_atomic(p, breaks)
+    assert p.read_text() == "old\n" and [x.name for x in tmp_path.iterdir()] == ["drop_list.csv"]
+    gd.write_atomic(p, lambda f: f.write("new\n"))
+    assert p.read_bytes() == b"new\n" and [x.name for x in tmp_path.iterdir()] == ["drop_list.csv"]
+
+
+def test_a_rerun_that_stops_midway_leaves_no_complete_summary(tmp_path, monkeypatch):
+    parts = sample()
+    write(tmp_path, parts)
+    sign_all(tmp_path, parts)
+    first = run_gd(monkeypatch, tmp_path, gd_config(tmp_path))
+    out = tmp_path / "out/gd"
+    assert first["status"] == "complete" and (out / "global_dedup_summary.json").is_file()
+
+    def stops(cfg):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(dedup, "run", stops)
+    with pytest.raises(KeyboardInterrupt):
+        run_gd(monkeypatch, tmp_path, gd_config(tmp_path))
+    assert not (out / "global_dedup_summary.json").exists()                  # no old "complete" next to new files
+    assert not list(out.glob(".*.tmp"))
