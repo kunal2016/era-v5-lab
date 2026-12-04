@@ -36,9 +36,11 @@ Docs are encoded with encode_batch(add_special_tokens=False); each doc ends with
 No BOS and no language tag. The normalizer is inside tokenizer.json, so no normalizer is applied here.
 
 A doc is left out, counted, and listed by doc_id in the quality report when:
-  - secret:     its text looks like it holds an email address or a secret (pr-guard's patterns);
-  - empty:      it encodes to no tokens;
-  - special:    a special id appears inside it (tokenizers turns a literal "<|im_start|>" in the text into a special id);
+  - secret:     a credential pattern matches its text: AWS, PEM private key header, GitHub (also fine-grained), Google AIza, sk- and Stripe
+                live keys, Slack tokens and webhook URLs, JWTs. This backstop covers keys only; email policy is separate.
+  - empty:      it encodes to no tokens (a doc of its EOS alone would add nothing to training);
+  - special:    a special id appears inside it (tokenizers turns a literal "<|im_start|>" in the text into a special id; the
+                cleaner should have removed the string, so this is the backstop: the id cannot go into a shard);
   - roundtrip:  decode(ids) is not the tokenizer-normalized text;
   - oversize:   it alone (with its EOS) is more than --tokens, so it fits in no shard (listed with its n_tokens);
   - not_in_slice: a heldout doc outside the validation slice (only with --validation-fraction below 1; checked first;
@@ -84,15 +86,23 @@ from dataio.loader import HEADER_BYTES, open_shard  # noqa: E402
 from dataio.prepare_fineweb import write_shard  # noqa: E402
 
 BATCH = 256
-LEFT_OUT = ("secret", "empty", "special", "roundtrip", "oversize")  # the reasons a doc is left out
+LEFT_OUT = ("secret", "empty", "special", "roundtrip", "oversize")
 SHARD_SPLIT = {"train": "train", "heldout": "validation"}  # the pipeline's split folder -> the manifest's split
-# pr-guard's secret and email patterns (.github/workflows/pr-guard.yml)
-SECRET = re.compile("|".join([
+
+
+# The credential formats of the backstop after cleaning. The first five are the old check's and are matched without regard to case, as before.
+# The others are formats that cleaner v1.3 masks and the first five do not name (Google, GitHub fine-grained, Stripe live keys, JWTs) and Slack
+# webhook URLs; they are matched exactly, like the cleaner's own patterns.
+KEY_FORMS = (
     r"AKIA[0-9A-Z]{16}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"gh[pousr]_[A-Za-z0-9]{30,}", r"\bsk-[A-Za-z0-9_-]{20,}",
     r"xox[baprs]-[A-Za-z0-9-]{10,}",
-    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9][A-Za-z0-9._%+-]*@(?!users\.noreply\.github\.com\b|example\.(?:com|org)\b)"
-    r"(?:[A-Za-z0-9-]+\.)+(?:com|org|net|edu|gov|mil|int|in|io|ai|co|uk|us|me|dev|app|info|biz|ac|ca|au|de|fr|jp|sg|ae)\b"]),
-    re.IGNORECASE)
+    r"(?-i:\bAIza[0-9A-Za-z_-]{35})",
+    r"(?-i:\bgithub_pat_[A-Za-z0-9_]{40,})",
+    r"(?-i:\b[rs]k_live_[0-9A-Za-z]{16,})",
+    r"(?-i:https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{16,})",
+    r"(?-i:\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})",
+)
+KEY_PATTERN = re.compile("|".join(KEY_FORMS), re.IGNORECASE)
 
 
 def sha(path):
@@ -215,10 +225,10 @@ def main(argv=None):
             if k not in encoded:
                 cur["not_in_slice"] += 1  # counted, not listed: reconcile_shards.py recomputes them
                 continue
-            ids = encoded[k].ids
-            if SECRET.search(text):
+            if KEY_PATTERN.search(text):
                 left_out["secret"].append(doc_id)
                 continue
+            ids = encoded[k].ids
             if not ids:
                 left_out["empty"].append(doc_id)
                 continue
@@ -362,7 +372,7 @@ def finish(a, ctx, shard_id, cur, rows_end):
              f"up to {a.tokens:,} tokens a shard.\n\n",
              f"Tokenizer `{tok_sha[:12]}`" + (" (**not the sha256 given: test only**)" if tok_sha != ctx["spec"].tokenizer_sha256 else " (the sha256 given)") +
              f"; EOS `{ctx['eos']}` id {ctx['spec'].eos_id} after each doc; no BOS, no language tag.\n\n",
-             f"Left out: {lo['secret']} secret-like, {lo['empty']} empty, {lo['special']} with a special id inside, "
+             f"Left out: {lo['secret']} key-like, {lo['empty']} empty, {lo['special']} with a special id inside, "
              f"{lo['roundtrip']} not round-tripping, {lo['oversize']} longer than a shard"
              + (f", {lo['not_in_slice']} outside the validation slice (fraction {ctx['slice']['fraction']}, seed "
                 f"{ctx['slice']['seed']})" if ctx["slice"] else "") +
