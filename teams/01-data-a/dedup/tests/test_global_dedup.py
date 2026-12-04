@@ -614,13 +614,14 @@ def test_a_part_signed_in_an_older_format_is_named_and_must_be_signed_again(tmp_
 
 
 def rg_sample():
-    """sample() with en-a's part cut into two row-group sub-parts, named <part>__rg<NNNN>.parquet, and a third sub-part
-    holding a copy of a document of the first, so a duplicate pair spans two sub-parts of one source file."""
+    """sample() with en-a's part cut into sub-parts by ranges of row groups, named <part>__rg<first>-<last>.parquet
+    (__rg0000-0004: row groups 0 to 4), the last one holding a copy of a document of the first, so a duplicate pair
+    spans two sub-parts of one source file."""
     parts = sample()
     docs = parts.pop("train/en-a/part-00000.parquet")
-    parts["train/en-a/part-00000__rg0000.parquet"] = docs[:3]
-    parts["train/en-a/part-00000__rg0001.parquet"] = docs[3:]
-    parts["train/en-a/part-00000__rg0002.parquet"] = [("a-copy", docs[0][1])]
+    parts["train/en-a/part-00000__rg0000-0004.parquet"] = docs[:3]
+    parts["train/en-a/part-00000__rg0005-0009.parquet"] = docs[3:]
+    parts["train/en-a/part-00000__rg0010-0010.parquet"] = [("a-copy", docs[0][1])]
     return parts
 
 
@@ -637,8 +638,9 @@ def test_sub_parts_named_with_an_rg_suffix_are_parts_like_any_other(tmp_path, mo
     assert (tmp_path / "out/gd/dedup/remove_list.csv").read_bytes() == (tmp_path / "out/v1dedup/remove_list.csv").read_bytes()
     drops = read_csv(tmp_path / "out/gd/drop_list.csv")
     named = {r["part"] for r in drops} | {r["kept_part"] for r in drops if r["kept_part"]}
-    assert any("__rg0002" in n for n in named) and all(n.endswith(".parquet") for n in named)
-    assert {p["part"] for p in s["signature_parts"]} >= {f"train/en-a/part-00000__rg000{i}.parquet" for i in range(3)}
+    assert any("__rg0010-0010" in n for n in named) and all(n.endswith(".parquet") for n in named)
+    assert {p["part"] for p in s["signature_parts"]} >= {f"train/en-a/part-00000__rg{r}.parquet"
+                                                         for r in ("0000-0004", "0005-0009", "0010-0010")}
     stream_store(tmp_path, parts)                                         # the same parts streamed: the same drop list
     run_gd(monkeypatch, tmp_path, stream_config(tmp_path))
     assert (tmp_path / "out/gd_stream/drop_list.csv").read_bytes() == (tmp_path / "out/gd/drop_list.csv").read_bytes()
