@@ -86,6 +86,21 @@ class Fatal(Exception):
     pass
 
 
+def write_atomic(path, write):
+    """write(f) into a temporary file next to path, flushed to disk, then renamed over path: a reader sees the old file or
+    the whole new one, never part of it, and a run that stops leaves no partial file under path's name."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", newline="", encoding="utf-8") as f:
+            write(f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def load_config(path):
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
     unknown = sorted(k for k in raw if not k.startswith("_") and k not in DEFAULTS)
@@ -462,6 +477,9 @@ def run(cfg):
     t = time.time()
     ov = out / "overlap"
     ov.mkdir(parents=True, exist_ok=True)
+    # the summary is the run's "complete" mark and names the drop list's sha256: an earlier run's summary goes before any
+    # output of this run is written, so a run that stops midway never leaves an old "complete" next to new files
+    (out / "global_dedup_summary.json").unlink(missing_ok=True)
     ids = [f"{p}-{d}" for p, d in zip(D["pack"].tolist(), D["doc_id"].tolist())]
     pq.write_table(pa.table({"row": np.arange(N), "id": ids, "doc_id": D["doc_id"].tolist(), "pack": D["pack"].tolist(),
                              "split": D["split"].tolist(), "part": D["part"].tolist(), "row_in_part": D["row"],
@@ -501,11 +519,12 @@ def run(cfg):
                           *("" if e.get(f) is None else e[f] for f in ("kept_pack_id", "kept_split", "kept_part", "kept_row_in_part",
                                                                          "kept_id"))])
             by_reason[reason] += 1; by_pack[r_["pack_id"]] += 1
-    with (out / "drop_list.csv").open("w", newline="", encoding="utf-8") as f:
+    def drop_list(f):
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["pack_id", "split", "part", "row_in_part", "doc_id", "reason", "priority_rule", "similarity", "stage",
                     "kept_pack_id", "kept_split", "kept_part", "kept_row_in_part", "kept_doc_id"])
         w.writerows(drops)
+    write_atomic(out / "drop_list.csv", drop_list)
 
     per_pack = Counter(D["pack"].tolist())
     dsum = json.loads((dd / "dedup_summary.json").read_text(encoding="utf-8"))
@@ -554,7 +573,7 @@ def run(cfg):
         "versions": {"python": platform.python_version(), "numpy": np.__version__, "pyarrow": pa.__version__},
         "outputs": {"drop_list.csv": {"rows": len(drops), "sha256": sha256_file(out / "drop_list.csv")}},
     }
-    (out / "global_dedup_summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n", encoding="utf-8")
+    write_atomic(out / "global_dedup_summary.json", lambda f: f.write(json.dumps(summary, indent=2, default=str) + "\n"))
     if summary["status"] != "complete":
         raise Fatal(f"invariant check failed: {invariants}")
     return summary
