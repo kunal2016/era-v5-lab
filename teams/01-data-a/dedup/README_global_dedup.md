@@ -47,6 +47,27 @@ signature files were made from. Each `.json` must be the record of the part at i
 a part again when its cleaned part changed. Spool files of a part that fails are removed; a resumed clean job and every
 back-fill remove those of a killed worker.
 
+## Signatures made in an older format must be made again
+
+The global job reads only the current format (`part_signature/3`). A part signed in an older one is refused by name:
+`<split>/<pack>/<part>: format part_signature/2, sign again with /3`. **Every part and run-of-record signature made with
+`part_signature/2` (before #1390) must be signed again**; the global job never mixes formats, and it never reads a
+format-2 part:
+
+- cleaned parts still on disk: the back-fill,
+  `python -I teams/01-data-a/dedup/part_signature.py --inputs <cleaned root> --out <signature root>`. It signs again
+  every part whose `.json` is missing, in another format, or made from another version of the cleaned part;
+- a clean run in progress: a resume stops and names each part whose signature files do not verify ("its MinHash signature
+  files are missing or do not match the part"); delete that part and its report, as the message says, and resume: the
+  part is cleaned and signed again in the current format;
+- a streamed part (its cleaned part deleted after upload): stream it again with the current main, so its upload carries
+  format-3 files. This includes the rehearsal part of the corpus-v1-stream-v13 run of record (#1382), whose committed
+  record shows `part_signature/2`.
+
+Part names are paths, so a sub-part cut from one source file (for example by row groups,
+`<part>__rg0003.parquet`) is a part like any other: it is signed, matched and listed under its own name
+(`test_sub_parts_named_with_an_rg_suffix_are_parts_like_any_other`).
+
 ## A streamed run (R7)
 
 In a streamed run (`teams/02-data-b/pipeline/stream_v1.py`) each worker cleans, filters and shards one part, uploads the

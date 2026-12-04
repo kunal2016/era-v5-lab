@@ -248,6 +248,13 @@ def run(cfg):
     for split, part, stem, rel, root in found:
         rec = part_signature.verify(root, rel)
         if rec is None:
+            try:   # name the usual cause: files signed in an older format (part_signature.py's FORMAT is the only one read)
+                fmt = json.loads(stem.with_suffix(".json").read_text(encoding="utf-8")).get("format")
+            except (OSError, ValueError, AttributeError):
+                fmt = None
+            if fmt and fmt != part_signature.FORMAT:
+                raise Fatal(f"{rel}: format {fmt}, sign again with /{part_signature.FORMAT.rsplit('/', 1)[1]} "
+                            f"({part_signature.FORMAT}: the clean job with \"minhash\" on, or part_signature.py's back-fill)")
             raise Fatal(f"signature files of {rel} are missing or do not match their .json")
         if rec["part"].replace("\\", "/")[: -len(".parquet")] != rel:
             raise Fatal(f"{rel}.json is not a part's record: it maps onto {rec['part']} (a leftover file, such as a "
