@@ -65,7 +65,7 @@ format-2 part:
   record shows `part_signature/2`.
 
 Part names are paths, so a sub-part cut from one source file (for example by row groups,
-`<part>__rg0003.parquet`) is a part like any other: it is signed, matched and listed under its own name
+`<part>__rg0000-0004.parquet`, row groups 0 to 4) is a part like any other: it is signed, matched and listed under its own name
 (`test_sub_parts_named_with_an_rg_suffix_are_parts_like_any_other`).
 
 ## A streamed run (R7)
