@@ -599,3 +599,46 @@ def test_a_rerun_that_stops_midway_leaves_no_complete_summary(tmp_path, monkeypa
         run_gd(monkeypatch, tmp_path, gd_config(tmp_path))
     assert not (out / "global_dedup_summary.json").exists()                  # no old "complete" next to new files
     assert not list(out.glob(".*.tmp"))
+
+
+def test_a_part_signed_in_an_older_format_is_named_and_must_be_signed_again(tmp_path, monkeypatch):
+    parts = sample()
+    write(tmp_path, parts)
+    sign_all(tmp_path, parts)
+    p = ps.stem_of(tmp_path / "out/sig", "train/en-a/part-00000.parquet").with_suffix(".json")
+    p.write_text(json.dumps(dict(json.loads(p.read_text()), format="part_signature/2")))
+    with pytest.raises(gd.Fatal, match="train/en-a/part-00000: format part_signature/2, sign again with /3"):
+        run_gd(monkeypatch, tmp_path, gd_config(tmp_path))
+    sign_all(tmp_path, {"train/en-a/part-00000.parquet": parts["train/en-a/part-00000.parquet"]}, out="out/sig")  # signing again
+    assert run_gd(monkeypatch, tmp_path, gd_config(tmp_path))["status"] == "complete"
+
+
+def rg_sample():
+    """sample() with en-a's part cut into two row-group sub-parts, named <part>__rg<NNNN>.parquet, and a third sub-part
+    holding a copy of a document of the first, so a duplicate pair spans two sub-parts of one source file."""
+    parts = sample()
+    docs = parts.pop("train/en-a/part-00000.parquet")
+    parts["train/en-a/part-00000__rg0000.parquet"] = docs[:3]
+    parts["train/en-a/part-00000__rg0001.parquet"] = docs[3:]
+    parts["train/en-a/part-00000__rg0002.parquet"] = [("a-copy", docs[0][1])]
+    return parts
+
+
+def test_sub_parts_named_with_an_rg_suffix_are_parts_like_any_other(tmp_path, monkeypatch):
+    parts = rg_sample()
+    write(tmp_path, parts)
+    v1, _ = run_mh(monkeypatch, tmp_path, config(tmp_path, "mh", "out/mh", workers=1))
+    monkeypatch.setattr(dedup, "REPO", tmp_path)
+    dedup.run({**dedup.DEFAULTS, "results": "out/mh", "inputs": "inputs/cleaned", "out": "out/v1dedup", "pack_order": PACKS,
+               "default_licence_usable": True})
+    sign_all(tmp_path, parts)
+    s = run_gd(monkeypatch, tmp_path, gd_config(tmp_path))
+    assert (tmp_path / "out/gd/overlap/overlap_matches.csv").read_bytes() == (v1 / "overlap_matches.csv").read_bytes()
+    assert (tmp_path / "out/gd/dedup/remove_list.csv").read_bytes() == (tmp_path / "out/v1dedup/remove_list.csv").read_bytes()
+    drops = read_csv(tmp_path / "out/gd/drop_list.csv")
+    named = {r["part"] for r in drops} | {r["kept_part"] for r in drops if r["kept_part"]}
+    assert any("__rg0002" in n for n in named) and all(n.endswith(".parquet") for n in named)
+    assert {p["part"] for p in s["signature_parts"]} >= {f"train/en-a/part-00000__rg000{i}.parquet" for i in range(3)}
+    stream_store(tmp_path, parts)                                         # the same parts streamed: the same drop list
+    run_gd(monkeypatch, tmp_path, stream_config(tmp_path))
+    assert (tmp_path / "out/gd_stream/drop_list.csv").read_bytes() == (tmp_path / "out/gd/drop_list.csv").read_bytes()
