@@ -644,3 +644,15 @@ def test_sub_parts_named_with_an_rg_suffix_are_parts_like_any_other(tmp_path, mo
     stream_store(tmp_path, parts)                                         # the same parts streamed: the same drop list
     run_gd(monkeypatch, tmp_path, stream_config(tmp_path))
     assert (tmp_path / "out/gd_stream/drop_list.csv").read_bytes() == (tmp_path / "out/gd/drop_list.csv").read_bytes()
+
+
+def test_the_summary_says_h3_is_not_applied_and_an_h3_setting_is_refused(tmp_path, monkeypatch):
+    """TSAI, 4 Dec: the per-document drop list covers H1 and H2 only. Every summary says what is not applied, and why."""
+    parts = sample()
+    write(tmp_path, parts)
+    sign_all(tmp_path, parts)
+    s = run_gd(monkeypatch, tmp_path, gd_config(tmp_path))
+    h3 = s["not_applied"]["H3"]
+    assert h3.startswith("not applied") and "hi-en" in h3 and "H1" in h3 and "H2" in h3
+    with pytest.raises(gd.Fatal, match="unknown keys.*h3"):
+        gd.load_config(gd_config(tmp_path, h3={"matches": "h3_matches.csv", "remove": {"hi-en": True}}))
