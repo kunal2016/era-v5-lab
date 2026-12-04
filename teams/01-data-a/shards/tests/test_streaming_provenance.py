@@ -378,6 +378,23 @@ def test_reconcile_names_the_applied_drop_list_in_every_part_manifest(streamed, 
     assert {p: p.read_bytes() for p in store.rglob("parts/**/*.json")} == before
 
 
+def test_reconcile_reports_what_the_global_dedup_is_not_sure_of_and_unreadable_files(streamed, tmp_path):
+    store, cleaned = streamed
+    dl, gs = global_dedup(tmp_path / "gd", cleaned, [])
+    limits = {"same_as_single_machine_path": "not guaranteed: no inputs, so rule 2 (url) decides nothing",
+              "mixed_code_text_pairs_unresolved": 2, "text_reread": {"documents": 0, "parts": 0}}
+    summary = json.loads(gs.read_text(encoding="utf-8"))
+    gs.write_text(json.dumps({**summary, **limits}), encoding="utf-8")
+    r = rdl.reconcile(store, dl, gs)
+    assert r["ok"] and r["global_dedup_limits"] == limits and r["counts"]["unreadable_json"] == 0
+    (store / "pk-a" / "notes.json").write_text("{not json", encoding="utf-8")       # not a part manifest: counted
+    r = rdl.reconcile(store, dl, gs)
+    assert r["ok"] and r["counts"]["unreadable_json"] == 1
+    (store / "pk-a" / "parts" / "train" / "cut.parquet.json").write_text('{"schema": "part-prov', encoding="utf-8")
+    r = rdl.reconcile(store, dl, gs, stamp=True)                                       # a part manifest cut short: refused
+    assert not r["ok"] and not r["stamped"] and any("not valid JSON, in a parts/ folder" in p for p in r["problems"])
+
+
 def test_reconcile_refuses_a_part_manifest_that_names_another_drop_list(streamed, tmp_path):
     store, cleaned = streamed
     dl, gs = global_dedup(tmp_path / "gd1", cleaned, [])
