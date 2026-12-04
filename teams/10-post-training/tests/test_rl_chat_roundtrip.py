@@ -29,7 +29,9 @@ def _load(name: str, path: Path):
 rr = _load("g10_rl_roundtrip_test", CF / "rl_roundtrip.py")
 TOK = TEAM.parents[1] / "teams" / "03-tokenizer" / "release" / "tokenizer.json"
 HAVE_P1536 = TOK.is_file() and hashlib.sha256(TOK.read_bytes()).hexdigest() == rr.P1536_SHA256
-needs_p1536 = pytest.mark.skipif(not HAVE_P1536, reason="frozen p1536 tokenizer not in this checkout")
+HAVE_TOKENIZERS = importlib.util.find_spec("tokenizers") is not None
+needs_p1536 = pytest.mark.skipif(not (HAVE_P1536 and HAVE_TOKENIZERS),
+                                 reason="needs the frozen p1536 tokenizer in this checkout and the tokenizers package")
 TOOL_HISTORY = rr.cases()[3][1]  # user, assistant tool call, tool result
 
 
@@ -85,3 +87,11 @@ def test_the_adapter_compiles_the_template_in_the_serving_env():
     source = (CF / "chat_template.jinja").read_text(encoding="utf-8")
     prefix = ta_env.compile_template(source).render(messages=TOOL_HISTORY, effort="4k", add_generation_prompt=True)
     assert prefix.endswith(rr.OPENER) and prefix.startswith(rr.render.render(TOOL_HISTORY, effort="4k")[:-len("<|endoftext|>")])
+
+
+def test_rl_job_measures_prompt_lengths_in_the_serving_env():
+    """capstone/rl_job_v1.prompt_lengths filters the RL pool by prefix length: it must build the same prefix as the
+    sampler (team5_adapter), so both compile the template with template_env."""
+    src = (TEAM / "capstone" / "rl_job_v1.py").read_text(encoding="utf-8")
+    body = src[src.index("def prompt_lengths"):src.index("def pool_step")]
+    assert "template_env.compile_template(" in body and "Environment()" not in body
