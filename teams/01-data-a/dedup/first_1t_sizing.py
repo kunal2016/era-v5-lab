@@ -45,7 +45,8 @@ BAND_PAIRS = round(2.9 / C21, 2)            # band pairs per document before ded
                                             # subset's 2.9 at 32x4 (all 38 packs measure 0.06 at 21x6, 0.68 at 32x4)
 IN_PAIRS = 0.0017          # share of documents in a qualifying pair: 2,420 of 1,409,779 (#1487). #1339's 3.4% counted a
                            # byte copy of one part (train/ind-gu-fw2/part-00000_part1, 22,773 documents) twice
-DEDUP_KB = 1.0             # dedup.py's memory per document in a pair (Python objects)
+DEDUP_KB = 3.0             # the last step's memory per document in a pair, the pairs included: 3,018 B measured at 1.1
+                           # pairs per document (jobs/logs/2026-12-05-r2b-21x6-sizing/measure_dedup_memory.py)
 H1_BYTES, KEY_BYTES = 44, 16   # step 1: (sha, row, lane) per document; step 2: (band key, row) per document of one band
 DOCS_PER_BUCKET = 20e6     # global_dedup_sharded.py's default: buckets = documents / 20 M
 # a lane without inventory packs that have a tokens-per-document size takes the supply list's packs of this part

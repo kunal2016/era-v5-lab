@@ -122,9 +122,10 @@ measured sizes so each bucket fits the worker's budget (for example 4 GB).
 **Stage 6's memory.** Rule 1 (licence) drops whole packs' train documents, so it is written part by part without
 holding anything. The clusters hold only documents in qualifying pairs: on all 38 packs of sample v0 without its
 duplicated part, 2,420 of 1,409,779 documents (0.17%) are in a qualifying pair (#1487; #1339's 47,984, 3.4%, counted the
-22,773 documents of a byte-copied part twice). At 120 M documents that is about 0.2 M documents in pairs; with dedup.py's
-rules in Python at about 1 KB each, about 0.2 GB. A larger corpus usually holds more copies than the sample: 10x the
-sample's share is still 2 GB. A corpus with far more near copies is handled by splitting stage 6 by connected component:
+22,773 documents of a byte-copied part twice). At 120 M documents that is about 0.2 M documents in pairs; at **3.0 KB
+each, measured** with the pairs included (3,018 B at 1.1 pairs per document, from 50 k to 800 k documents in pairs:
+`jobs/logs/2026-12-05-r2b-21x6-sizing/dedup_memory.txt`; it was assumed 1 KB before), about 0.6 GB. A larger corpus
+usually holds more copies than the sample: 10x the sample's share is about 6 GB. A corpus with far more near copies is handled by splitting stage 6 by connected component:
 union-find on compact integer arrays (about 50 bytes per document in a pair, 0.6 GB for 12 M), then the survivor rules
 per component as independent jobs, since rules 0 to 4 decide within one cluster.
 
@@ -210,21 +211,22 @@ hours = reading every signature file once at 43 MB/s a worker + 19 us a document
 
 | Lane | Documents | Signature files | Scratch disk | Largest job's memory | dedup step's memory | Hours, 1 worker | Hours, 16 workers |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Web (en-fineweb-edu) | 214 M | 1,261 to 1,539 GB | 4.5 GB | 0.8 GB | 0.4 GB | 9.3 to 11.2 | 0.6 to 0.7 |
-| Code | 76 M | 450 to 549 GB | 1.6 GB | 0.5 GB | 0.1 GB | 3.3 to 4.0 | 0.2 to 0.25 |
-| Math | 57 M | 333 to 407 GB | 1.2 GB | 0.4 GB | 0.1 GB | 2.5 to 3.0 | 0.15 to 0.2 |
+| Web (en-fineweb-edu) | 214 M | 1,261 to 1,539 GB | 4.5 GB | 0.8 GB | 1.1 GB | 9.3 to 11.2 | 0.6 to 0.7 |
+| Code | 76 M | 450 to 549 GB | 1.6 GB | 0.5 GB | 0.4 GB | 3.3 to 4.0 | 0.2 to 0.25 |
+| Math | 57 M | 333 to 407 GB | 1.2 GB | 0.4 GB | 0.3 GB | 2.5 to 3.0 | 0.15 to 0.2 |
 | Science | 9 M | 51 to 63 GB | 0.2 GB | 0.3 GB | under 0.1 GB | 0.4 to 0.5 | under 0.1 |
 | Code-adjacent | 1.5 M | 9 to 11 GB | under 0.1 GB | 0.3 GB | under 0.1 GB | 0.1 | under 0.1 |
-| Each Indic language (largest: hi) | 1 to 11 M | up to 81 GB | up to 0.2 GB | 0.3 GB | under 0.1 GB | up to 0.6 | under 0.1 |
-| **All lanes** | **422 M** | **2.5 to 3.0 TB** | **27 GB** (18.5 GB of it step 2's) | **2.0 GB** | **0.7 GB** | **18 to 22** | **1.2 to 1.4** |
+| Each Indic language (largest: hi) | 1 to 11 M | up to 81 GB | up to 0.2 GB | 0.3 GB | up to 0.1 GB | up to 0.6 | under 0.1 |
+| **All lanes** | **422 M** | **2.5 to 3.0 TB** | **27 GB** (18.5 GB of it step 1's sha records) | **2.0 GB** | **2.1 GB** | **18 to 22** | **1.2 to 1.4** |
 
-The first version of this table (#1456) gave 45 GB of scratch and 14.3 GB for the dedup step, from 32x4 band pairs and
-#1339's 3.4% of documents in pairs, which counted a byte-copied part twice. So one worker with 16 GB of memory and about
-30 GB of scratch next to the signature files runs the first 1T, with room for a corpus holding several times the
-sample's copies; more workers cut the hours while the store's read rate keeps up. The largest memory is now a step 1 to
-3 job (set by `buckets`); the last step, once over all lanes because H1 joins lanes, splits by connected component if a
-corpus holds far more near copies (section 3, stage 6). The Linux full-sample run (#1487) measured the per-document
-rates on sample v0; the sizes at the first 1T remain estimates.
+The first version of this table (#1456) gave 45 GB of scratch and 14.3 GB for the dedup step, from 32x4 band pairs,
+#1339's 3.4% of documents in pairs (which counted a byte-copied part twice) and an assumed 1 KB per document in a pair
+(measured now: 3.0 KB, the pairs included). So one worker with 16 GB of memory and about 30 GB of scratch next to the
+signature files runs the first 1T, with room for a corpus holding several times the sample's copies; more workers cut
+the hours while the store's read rate keeps up. The largest memory is the last step (2.1 GB), once over all lanes
+because H1 joins lanes, then a step 1 to 3 job (2.0 GB, set by `buckets`); the last step splits by connected component
+if a corpus holds far more near copies (section 3, stage 6). The Linux full-sample run (#1487) measured the
+per-document rates on sample v0; the sizes at the first 1T remain estimates.
 
 ## What exists now and what comes next
 

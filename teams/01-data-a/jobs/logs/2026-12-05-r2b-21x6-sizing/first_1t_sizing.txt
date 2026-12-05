@@ -28,13 +28,13 @@ one global job, all demand unique: signature files 5.2 to 6.4 TB; memory 1116 GB
 
 R2b (global_dedup_sharded.py): 422 M documents, 22 buckets (one per 20 M documents); time = reading every signature file once at 43 MB/s a worker + 19 us a document + 12 us a candidate pair
 lane             lang  docs M   signatures GB scratch GB job RAM GB dedup RAM GB  hours, 1 worker hours, 16 workers
-real code                76.3     450 to   549        1.6        0.5          0.1     3.3 to    4.0     0.21 to   0.25
+real code                76.3     450 to   549        1.6        0.5          0.4     3.3 to    4.0     0.21 to   0.25
 code-adjacent             1.5       9 to    11        0.0        0.3          0.0     0.1 to    0.1     0.00 to   0.00
-real web text           213.8    1261 to  1539        4.5        0.8          0.4     9.3 to   11.2     0.58 to   0.70
-math                     56.5     333 to   407        1.2        0.4          0.1     2.5 to    3.0     0.15 to   0.19
+real web text           213.8    1261 to  1539        4.5        0.8          1.1     9.3 to   11.2     0.58 to   0.70
+math                     56.5     333 to   407        1.2        0.4          0.3     2.5 to    3.0     0.15 to   0.19
 science                   8.7      51 to    63        0.2        0.3          0.0     0.4 to    0.5     0.02 to   0.03
-Indic            hi      11.2      66 to    81        0.2        0.3          0.0     0.5 to    0.6     0.03 to   0.04
-Indic            bn      10.1      60 to    73        0.2        0.3          0.0     0.4 to    0.5     0.03 to   0.03
+Indic            hi      11.2      66 to    81        0.2        0.3          0.1     0.5 to    0.6     0.03 to   0.04
+Indic            bn      10.1      60 to    73        0.2        0.3          0.1     0.4 to    0.5     0.03 to   0.03
 Indic            te       8.6      51 to    62        0.2        0.3          0.0     0.4 to    0.5     0.02 to   0.03
 Indic            kn       8.9      53 to    64        0.2        0.3          0.0     0.4 to    0.5     0.02 to   0.03
 Indic            ta       9.3      55 to    67        0.2        0.3          0.0     0.4 to    0.5     0.03 to   0.03
@@ -43,5 +43,5 @@ Indic            gu       2.1      13 to    15        0.0        0.3          0.
 Indic            sa       0.0       0 to     0        0.0        0.3          0.0     0.0 to    0.0     0.00 to   0.00
 Indic            ml       3.4      20 to    24        0.1        0.3          0.0     0.1 to    0.2     0.01 to   0.01
 Indic            or       1.3       8 to     9        0.0        0.3          0.0     0.1 to    0.1     0.00 to   0.00
-all lanes               421.5    2487 to  3035       27.4        2.0          0.7    18.3 to   22.2     1.15 to   1.38
-scratch: one band's keys and every band's candidate pairs per lane; all lanes adds step 1's (sha, row, lane) of every document (18.5 GB). job RAM: the largest step 1 to 3 job at these buckets (more buckets, less). dedup RAM: step 4 runs once over the documents in pairs of every lane (H1 joins lanes), 0.17% of documents at 1 KB each. Time with workers assumes the store's read rate grows with them. 21x6. Estimates from the rates measured on sample v0 (the Linux full-sample run, #1487), not measured at scale, before cleaning; a larger corpus usually holds more copies.
+all lanes               421.5    2487 to  3035       27.4        2.0          2.1    18.3 to   22.2     1.15 to   1.38
+scratch: one band's keys and every band's candidate pairs per lane; all lanes adds step 1's (sha, row, lane) of every document (18.5 GB). job RAM: the largest step 1 to 3 job at these buckets (more buckets, less). dedup RAM: step 4 runs once over the documents in pairs of every lane (H1 joins lanes), 0.17% of documents at 3 KB each. Time with workers assumes the store's read rate grows with them. 21x6. Estimates from the rates measured on sample v0 (the Linux full-sample run, #1487), not measured at scale, before cleaning; a larger corpus usually holds more copies.
