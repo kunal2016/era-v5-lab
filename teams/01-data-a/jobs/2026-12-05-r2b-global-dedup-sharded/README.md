@@ -31,7 +31,9 @@ a lane (and cap) column in Team 2's source list that `make-queue` copies into ea
 - `buckets` (0: one per 20 M documents): each step-1 to step-3 job holds about one bucket. At the first 1T's 422 M
   documents that is 22 buckets and at most about 2 GB a job (`r2_scale_plan.md` section 5).
 - `workers`: jobs run at once. The last step (dedup.py over the documents in pairs) runs once, in the main process.
-- `bands` stays 32 x 4 until the Linux full-sample run confirms 21 x 6, as for `global_dedup.py`.
+- `bands` 21, `rows_per_band` 6 (TSAI, 5 Dec): the Linux full-sample run (#1487) gives the same drop list as 32 x 4
+  with 14x fewer candidates. The rehearsal log (`jobs/logs/2026-12-05-r2b-rehearsal/`) ran at 32 x 4; the equivalence
+  tests cover 21 x 6.
 - `keep_work` false: step 2's key files are deleted band by band once their pairs are out.
 
 ## Scope and what it leaves out

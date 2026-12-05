@@ -125,17 +125,22 @@ its `--stamp` work unchanged.
   alone for H2, with its H1 over all parts, through one dedup.py run (`tests/test_global_dedup_sharded.py`). Bucket
   counts, job sizes, workers, star buckets and 21x6 do not change it.
 - **Not in the scope**: near duplicates across lanes (the summary says so in `not_applied`), and H3 as before.
-- **Memory**: no step holds the corpus. The last step holds the documents in qualifying pairs (3.4% of documents on
-  sample v0, about 1 KB each in dedup.py), over all lanes at once because H1 joins lanes.
+- **Memory**: no step holds the corpus. The last step holds the documents in qualifying pairs (0.17% of documents on
+  sample v0 without its duplicated part, #1487; about 1 KB each in dedup.py), over all lanes at once because H1 joins
+  lanes.
+- **Bands**: 21x6 (TSAI, 5 Dec), in the job's config: on the full sample it gives the same drop list as 32x4 with 14x
+  fewer candidates (#1487).
 
 Config of the rehearsal run: `jobs/2026-12-05-r2b-global-dedup-sharded/`; its log: `jobs/logs/2026-12-05-r2b-rehearsal/`.
 
 **Limits of R2b, as built.**
 - **Tested small.** Equivalence is proven on made-up parts and on the rehearsal stores (at most 294 documents); the
-  per-lane RAM, disk and time for the first 1T are estimates from the full sample's measured sizes, not measured at scale. Next: R2b on the
-  full sample (1.43 M documents, signed in format 3) next to `global_dedup.py`, on Linux, to measure them.
-- **The last step is one process.** dedup.py runs once over the documents in qualifying pairs of every lane (about 14 GB
-  at the first 1T if 3.4% of documents are in pairs, as on sample v0; a corpus with more copies needs more), and it also
+  per-lane RAM, disk and time for the first 1T are estimates from the full sample's measured sizes, not measured at
+  scale. On the full sample (1,409,779 documents without its duplicated part, format 3, Linux) R2b equals
+  `global_dedup.py` byte for byte at 32x4 and 21x6 (#1487).
+- **The last step is one process.** dedup.py runs once over the documents in qualifying pairs of every lane (about 0.7 GB
+  at the first 1T if 0.17% of documents are in pairs, as on sample v0 without its duplicated part, #1487; #1461's
+  "about 14 GB" came from #1339's 3.4%, which counted a byte-copied part twice; a corpus with more copies needs more), and it also
   holds the qualifying pairs themselves as Python objects, which the sizing does not count yet. Splitting it by connected
   component is designed (`r2_scale_plan.md`, section 3, stage 6), not built.
 - **A verify job holds its pairs' documents.** About 50 bytes a document in its pairs, plus the pairs: the sizing's
