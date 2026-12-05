@@ -52,9 +52,9 @@ math-nemotron-cc-math 3/part_000000.parquet no access None None None
 math-nemotron-cc-math 4plus/part_000007.parquet no access None None None
 math-nemotron-cc-math 4plus_MIND/part_000025.parquet no access None None None
 math-nemotron-cc-math 4plus_MIND/part_000089.parquet no access None None None
-code-opc-annealing: 0 of 8000 documents (0.00%) in 4 of 4 files; {}
-code-swallow-code-v2: 8000 of 8000 documents (100.00%) in 4 of 4 files; {'</think>': 7983, '<think>': 8000, '<|endoftext|>': 1}
-math-swallow-math-v2: 0 of 8000 documents (0.00%) in 4 of 4 files; {}
-code-nemotron-code-v2: 0 of 0 documents (-) in 0 of 4 files; {}; not read: {'Synthetic-Code/synthetic-code-review/part_00000.parquet': 'no access', 'Synthetic-Code/synthetic-question-answering/part_00042.parquet': 'no access', 'Synthetic-Code/synthetic-student-teacher/part_00021.parquet': 'no access', 'Synthetic-Code/synthetic-transpilation/part_00063.parquet': 'no access'}
-code-nemotron-cc-code: 0 of 0 documents (-) in 0 of 4 files; {}; not read: {'data/part_000000.parquet': 'no access', 'data/part_000055.parquet': 'no access', 'data/part_000111.parquet': 'no access', 'data/part_000166.parquet': 'no access'}
-math-nemotron-cc-math: 0 of 0 documents (-) in 0 of 4 files; {}; not read: {'3/part_000000.parquet': 'no access', '4plus/part_000007.parquet': 'no access', '4plus_MIND/part_000025.parquet': 'no access', '4plus_MIND/part_000089.parquet': 'no access'}
+code-opc-annealing: 0 of 8000 documents (0.00%) hold a special text, in 4 of 4 files; {}; encoding checked 0, confirmed 0; field text: nonempty 8000, empty/null/missing 0, with a special text 0
+code-swallow-code-v2: 8000 of 8000 documents (100.00%) hold a special text, in 4 of 4 files; {'</think>': 7983, '<think>': 8000, '<|endoftext|>': 1}; encoding checked 80, confirmed 80; field text: nonempty 7998, empty/null/missing 2, with a special text 0
+math-swallow-math-v2: 0 of 8000 documents (0.00%) hold a special text, in 4 of 4 files; {}; encoding checked 0, confirmed 0; field text: nonempty 8000, empty/null/missing 0, with a special text 0
+code-nemotron-code-v2: 0 of 0 documents (-) hold a special text, in 0 of 4 files; {}; encoding checked 0, confirmed 0; not read: {'Synthetic-Code/synthetic-code-review/part_00000.parquet': 'no access', 'Synthetic-Code/synthetic-question-answering/part_00042.parquet': 'no access', 'Synthetic-Code/synthetic-student-teacher/part_00021.parquet': 'no access', 'Synthetic-Code/synthetic-transpilation/part_00063.parquet': 'no access'}
+code-nemotron-cc-code: 0 of 0 documents (-) hold a special text, in 0 of 4 files; {}; encoding checked 0, confirmed 0; not read: {'data/part_000000.parquet': 'no access', 'data/part_000055.parquet': 'no access', 'data/part_000111.parquet': 'no access', 'data/part_000166.parquet': 'no access'}
+math-nemotron-cc-math: 0 of 0 documents (-) hold a special text, in 0 of 4 files; {}; encoding checked 0, confirmed 0; not read: {'3/part_000000.parquet': 'no access', '4plus/part_000007.parquet': 'no access', '4plus_MIND/part_000025.parquet': 'no access', '4plus_MIND/part_000089.parquet': 'no access'}
