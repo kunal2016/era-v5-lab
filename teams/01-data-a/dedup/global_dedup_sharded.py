@@ -432,17 +432,20 @@ def verify(job):
         def members(x):
             lo, hi = np.searchsorted(grp_rep, x, side="left"), np.searchsorted(grp_rep, x, side="right")
             return np.asarray(grp_mem[lo:hi]) if hi > lo else np.array([x], np.int64)
+        def is_rep(v):                            # grp_rep is sorted: a binary search, no copy of it
+            if not len(grp_rep):
+                return np.zeros(len(v), bool)
+            at = np.minimum(np.searchsorted(grp_rep, v), len(grp_rep) - 1)
+            return np.asarray(grp_rep[at]) == v
         ends = np.unique(np.r_[a, b])
-        P = Parts(job["parts"], np.concatenate([ends] + [members(x) for x in ends.tolist()]) if len(ends) else ends, "word")
+        reps = ends[is_rep(ends)]                 # only documents with exact copies in the lane bring their members
+        P = Parts(job["parts"], np.concatenate([ends] + [members(x) for x in reps.tolist()]), "word")
         score = np.empty(len(a))
         for n, (x, y) in enumerate(zip(a.tolist(), b.tolist())):
             score[n] = exact_jaccard(P.hashes(x), P.hashes(y))[0]
         # a pair of two documents without exact copies in the lane stays as it is; a pair with copies on either side is
         # expanded to every lane member of both groups (global_dedup.py's expansion), the same score for each
-        v = np.r_[a, b]
-        at = np.minimum(np.searchsorted(grp_rep, v), max(len(grp_rep) - 1, 0))
-        in_grp = (np.asarray(grp_rep[at]) == v) if len(grp_rep) else np.zeros(len(v), bool)   # grp_rep is sorted
-        multi = (in_grp[:len(a)] | in_grp[len(a):]) if len(a) else np.zeros(0, bool)
+        multi = is_rep(a) | is_rep(b)
         xa, xb, xs = [a[~multi]], [b[~multi]], [score[~multi]]
         for x, y, s in zip(a[multi].tolist(), b[multi].tolist(), score[multi].tolist()):
             mx, my = members(x), members(y)
