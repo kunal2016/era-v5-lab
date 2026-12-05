@@ -19,8 +19,11 @@ gives that field's own counts. IDs, counts and field names only: no text is writ
     python teams/01-data-a/jobs/logs/2026-12-05-special-tags-reasoning-packs/sample_special.py --out <out dir> \
         --evidence teams/01-data-a/jobs/logs/2026-12-05-special-tags-reasoning-packs/special_tags_reasoning_packs.json
 
-Run from the repository root, logged in to the Hub (`hf auth login`) for gated packs; a pack the account cannot read is
-reported as "no access", not guessed. --plan prints the files and their full sizes and reads nothing. One JSON per file
+Rule (TSAI, 5 Dec): whoever opens the PR that adds a pack runs this count and posts the numbers in that PR; Team 1
+reviews them. The three NVIDIA packs (GATED) are not in the default list until TSAI says they can be counted.
+
+Run from the repository root, logged in to the Hub (`hf auth login`); a file the account cannot read is reported as
+"no access", not guessed. --plan prints the files and their full sizes and reads nothing. One JSON per file
 in <out dir>. A rerun reuses a file's result only if it was read and was made with the same revision, tokenizer sha256,
 --docs and --encode-max; a failure (no access, network error) is always tried again. summary.json gathers the files of
 this run's plan only; --evidence writes the complete evidence JSON (summary plus every file's record, no timings).
@@ -29,8 +32,9 @@ import argparse, csv, hashlib, io, json, re, sys, time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-PACKS = ["code-opc-annealing", "code-swallow-code-v2", "math-swallow-math-v2", "code-nemotron-code-v2",
-         "code-nemotron-cc-code", "math-nemotron-cc-math"]
+PACKS = ["code-opc-annealing", "code-swallow-code-v2", "math-swallow-math-v2"]
+# Not in the count list (TSAI, 5 Dec): gated; access is held by TSAI, who will say when they can be counted.
+GATED = ["code-nemotron-code-v2", "code-nemotron-cc-code", "math-nemotron-cc-math"]
 SUPPLY = Path("teams/02-data-b/supply")
 TOKENIZER = Path("teams/03-tokenizer/release/tokenizer.json")
 FORMAT = 3          # per-file result format; older results are read again

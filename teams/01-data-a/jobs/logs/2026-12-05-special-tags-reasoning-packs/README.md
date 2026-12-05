@@ -4,8 +4,13 @@ TSAI on #1472: "Sample v0 has no reasoning-trace packs, so run count_special.py 
 the NVIDIA code and math packs before they are downloaded, and post the numbers." (Team 3's #1470: the literal text
 `<think>`, `</think>` and `<tool_call>` encodes to special ids, which `verify_shards` refuses inside a document.)
 
-**Partial evidence.** Three of the six packs are measured; the three NVIDIA packs and the production encoder are pending
-(below). No cleaner or writer policy changes until TSAI rules.
+**Partial evidence.** The three accessible packs are measured. The three NVIDIA packs are not in the count list (TSAI holds
+access to the gated repos and will say when they can be counted); production encoder coverage is pending. No cleaner or
+writer policy changes until TSAI rules.
+
+**Rule for new packs (TSAI, 5 Dec):** before a pack is downloaded or tokenized, whoever opens the PR that adds it runs
+this script on it and posts the count in that PR; Team 1 reviews the counts. A pack with the think or tool-call tags in
+more than 0.1% of its documents goes to TSAI before the run.
 
 ## Result
 
@@ -19,7 +24,7 @@ from the Hub (no file downloaded whole); every one of the release tokenizer's 35
 | `code-opc-annealing` | 8,000 | 0 | nonempty 8,000; **0** with a special text |
 | `math-swallow-math-v2` | 8,000 | 0 | nonempty 8,000 (the only field); **0** |
 | `code-swallow-code-v2` | 8,000 | 8,000 | nonempty 7,998, empty 2 (null 0, missing 0); **0** |
-| `code-nemotron-code-v2`, `code-nemotron-cc-code`, `math-nemotron-cc-math` | 0 | pending | gated: 403 on all 12 files |
+| `code-nemotron-code-v2`, `code-nemotron-cc-code`, `math-nemotron-cc-math` | - | not in the count list | gated; access held by TSAI |
 
 Swallow code's 8,000 are all in fields that are not the code: `Qwen3-14B_evaluation` (8,000: `<think>` in all,
 `</think>` in 7,983), a grader model's review with its thinking, and `old_text` (1: `<|endoftext|>`). `text`,
@@ -41,8 +46,9 @@ that field (`--field PACK=FIELD`). The mapping is to be confirmed with the B2 ow
 
 ## Pending
 
-- The three NVIDIA packs: need an authorized worker with access to the gated repos (coordinated with TSAI); the same
-  command with `--packs code-nemotron-code-v2 code-nemotron-cc-code math-nemotron-cc-math` and a fresh `--out`.
+- The three NVIDIA packs (`GATED` in the script): out of the default list. TSAI holds access to the gated repos and
+  will tell Team 1 when the count can run; then the same command with `--packs` and the three ids. Our account got 403
+  on all 12 sampled files (run 5, `run.log`) and has not accepted the NVIDIA data agreement.
 - Production encoder coverage: this checks the release `tokenizer.json` with the `tokenizers` library on a sample; the
   production shard writer's own encode over full packs is not measured here.
 
@@ -63,7 +69,10 @@ always tried again (a network error once more within the run). `--evidence` writ
 
 `test_sample_special.py`: 5 CPU tests with a local stand-in for the Hub (literal and field counts, the capped encoding
 check, cache reuse only on a matching key, refusals retried and the evidence byte-identical on a rerun, Parquet nulls).
-`special_tags_reasoning_packs.json`: summary per pack, then every file's record. `run.log`: the run's output. Run on a
+`special_tags_reasoning_packs.json`: summary per pack, then every file's record; regenerated with the command above
+from run 5's per-file results after the NVIDIA packs left the default list (all 12 reused by the cache, none read
+again; the three packs' records are unchanged). `run.log`: run 5's output, the run that read the files (it also shows
+the 12 NVIDIA refusals). Run on a
 Windows laptop, CPU, logged in to the Hub; about 2 minutes. Tokenizer: `teams/03-tokenizer/release/tokenizer.json`,
 sha256 `e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b`. Sample v0's count (10 documents, end-of-text
 and pad tags only) is in `jobs/logs/2026-12-05-special-tags-sample-v0/` (#1472).
