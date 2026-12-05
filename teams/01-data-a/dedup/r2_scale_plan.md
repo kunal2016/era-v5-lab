@@ -150,7 +150,9 @@ reads: each lane's one-read cap in G1's first-1T supply-gap analysis (#1433, `mi
 | Synthetic code and text | 0 (no supply admitted) | | 0 | |
 | **Total** | **509 B** | | **422 M** | |
 
-If all 1,000 B of demand were met with unique data, about 885 M documents.
+If all 1,000 B of demand were met with unique data, about 885 M documents. Code-adjacent supply is open (TSAI's 1.4 B or the
+three packs' 10.96 B, #1406 reconciliation): at 10.96 B it is 11.6 M documents, still one worker, and the total about
+431 M.
 
 One global job over 422 M documents would need 2.5 to 3.0 TB of signature files, about 530 GB of memory at 21x6 and 16 to
 20 h only to read the signature files (sections 1 and 2), against a one-worker limit of 20 M documents (about 40 M after

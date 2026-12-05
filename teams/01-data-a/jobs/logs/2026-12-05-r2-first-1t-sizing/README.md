@@ -28,6 +28,9 @@ sums it up.
 - Costs per document: `r2_scale_plan.md` sections 1 and 2 (5.9 to 7.2 KB of signature files, 1.26 KB of memory at
   21x6, 43 MB/s reading).
 - Estimates are raw p1536 counts before cleaning; cleaning and the first run's actual size lower them.
+- Code-adjacent supply is open: #1433 uses TSAI's 1.4 B, the three packs' B1 counts give 10.96 B (the #1406
+  reconciliation in G1 asks TSAI which). At 10.96 B code-adjacent is 11.6 M documents (one worker) and the total
+  about 431 M (real code at 84.30 B without the 0.9 B OPC part: 75.5 M). The conclusion does not change.
 
 ## Commands
 
