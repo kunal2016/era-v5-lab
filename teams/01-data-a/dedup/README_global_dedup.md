@@ -130,6 +130,23 @@ its `--stamp` work unchanged.
 
 Config of the rehearsal run: `jobs/2026-12-05-r2b-global-dedup-sharded/`; its log: `jobs/logs/2026-12-05-r2b-rehearsal/`.
 
+**Limits of R2b, as built.**
+- **Tested small.** Equivalence is proven on made-up parts and on the rehearsal stores (at most 294 documents); the
+  per-lane RAM, disk and time for the first 1T are estimates from the full sample's measured sizes, not measured at scale. Next: R2b on the
+  full sample (1.43 M documents, signed in format 3) next to `global_dedup.py`, on Linux, to measure them.
+- **The last step is one process.** dedup.py runs once over the documents in qualifying pairs of every lane (about 14 GB
+  at the first 1T if 3.4% of documents are in pairs, as on sample v0; a corpus with more copies needs more), and it also
+  holds the qualifying pairs themselves as Python objects, which the sizing does not count yet. Splitting it by connected
+  component is designed (`r2_scale_plan.md`, section 3, stage 6), not built.
+- **A verify job holds its pairs' documents.** About 50 bytes a document in its pairs, plus the pairs: the sizing's
+  "largest job" counts step 2's buckets, and a verify job of a large lane can be larger. More buckets make both smaller.
+- **One machine.** The jobs run in a local process pool, so the store (2.5 to 3.0 TB at the first 1T) is synced to that
+  machine's disk, with about 50 GB of scratch. Running the jobs on several machines needs a shared work folder.
+- **Many small files**: about 400,000 job files over a first-1T run (step 2's are deleted band by band). Fine on a local
+  disk, slow on a network one.
+- **Reads.** The plan step reads every signature file once (its sha256); step 2 reads the signatures again and step 3 the
+  word and code hashes of the documents in pairs: about 1.2 reads in all, where the sizing counts one.
+
 ## The drop list's contract (for its readers, e.g. the loader in #1322)
 
 - **Columns.** The first five are those of `dedup.py`'s `remove_list.csv`: `pack_id`, `split`, `part`, `row_in_part`,

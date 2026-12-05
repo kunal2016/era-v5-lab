@@ -171,7 +171,7 @@
     "drop_list_unique": true,
     "no_kept_copy_dropped": true
   },
-  "dedup_summary_sha256": "8402b5a1ba910eb0fe5d051389f3ac7cd916b5befbaec2d5832c7aaae643f375",
+  "dedup_summary_sha256": "31fb9a85131c1c26aa9228c3d24af2f78bebdd0e57e22d93dd3d566232fee009",
   "dedup_clusters_decided_by_rule": {},
   "signature_parts": [
     {
@@ -206,58 +206,58 @@
   "stage_seconds": {
     "load": 0.0,
     "h1": 0.0,
-    "lsh": 0.2,
+    "lsh": 0.0,
     "verify_words": 0.0,
     "rules": 0.0,
-    "dedup": 1.5
+    "dedup": 0.9
   },
   "peak_rss_mb_after_stage": {
     "load": {
-      "main": 63.6,
+      "main": 63.4,
       "largest_worker": 0.0
     },
     "lsh": {
-      "main": 64.9,
+      "main": 64.7,
       "largest_worker": 0.0
     },
     "verify_words": {
-      "main": 64.9,
+      "main": 64.7,
       "largest_worker": 0.0
     },
     "rules": {
-      "main": 64.9,
+      "main": 64.7,
       "largest_worker": 0.0
     }
   },
   "rss_now_mb_after_stage": {
     "load": {
       "anon": 25.3,
-      "file": 38.4
+      "file": 38.2
     },
     "lsh": {
       "anon": 25.6,
-      "file": 39.2
+      "file": 39.1
     },
     "verify_words": {
       "anon": 25.6,
-      "file": 39.2
+      "file": 39.1
     },
     "rules": {
       "anon": 25.6,
-      "file": 39.2
+      "file": 39.1
     },
     "before_dedup": {
       "anon": 53.1,
-      "file": 59.4
+      "file": 59.1
     },
     "dedup": {
-      "anon": 70.5,
-      "file": 74.8
+      "anon": 70.4,
+      "file": 74.4
     }
   },
-  "wall_seconds": 1.7,
+  "wall_seconds": 1.0,
   "peak_rss_mb": {
-    "main": 144.7,
+    "main": 144.1,
     "largest_worker": 0.0
   },
   "versions": {

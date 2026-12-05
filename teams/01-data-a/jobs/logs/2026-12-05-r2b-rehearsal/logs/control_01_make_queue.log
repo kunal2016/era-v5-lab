@@ -1,4 +1,4 @@
 make_queue: 3 parts -> out/corpus/shared/r2b-control/queue.jsonl
-real 0.11
-user 0.09
-sys 0.02
+real 0.24
+user 0.20
+sys 0.03

@@ -46,7 +46,7 @@ def test_documents_are_the_one_read_cap_over_token_weighted_tokens_per_document(
     assert rows[("real web text", "")]["tokens_per_doc"] == pytest.approx(800)
     assert rows[("real web text", "")]["docs"] == pytest.approx(100e9 / 800)
     assert rows[("real web text", "")]["docs_if_all_unique"] == pytest.approx(200e9 / 800)
-    # a lane with no priced inventory pack falls back to the supply list's part
+    # a lane with no inventory pack that has a tokens-per-document size falls back to the supply list's part
     assert rows[("real code", "")]["tokens_per_doc"] == pytest.approx(2000)
     assert "supply list part 'code'" in rows[("real code", "")]["basis"]
     # Indic is counted per language; its total row is not counted twice

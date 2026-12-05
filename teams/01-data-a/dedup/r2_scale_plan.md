@@ -3,7 +3,7 @@
 TSAI's review of #1298: "post a scale plan: signature file size per part, global LSH memory and time at about 1,200 parts,
 and how the job shards if it does not fit one worker." Measured numbers are from this follow-up's evidence
 (`jobs/logs/2026-12-04-r2-followup/`), today's path (`README_minhash_overlap.md`) and the full-sample figures reported in
-the #1298 review; projections are labelled as such, and give ranges where one sample cannot pin a cost.
+the #1298 review; projections are labelled as such, and give ranges where one sample cannot pin a size.
 
 ## 1. Signature file size per part (measured)
 
@@ -32,7 +32,7 @@ part sizes. All files together are 5,880 B per document there, close to the full
 | 50k | 294 to 360 MB | 352 to 432 GB |
 | 100k | 587 to 720 MB | 704 to 864 GB |
 
-## 2. The global job at about 1,200 parts (projected from measured costs)
+## 2. The global job at about 1,200 parts (projected from measured sizes)
 
 Measured:
 
@@ -49,7 +49,7 @@ dropped through its cluster, so the drop list is the same.
 
 **RSS overstates what the job holds.** The word and code hashes are memory-mapped, and their pages count in RSS. On
 en-fineweb-edu + math-finemath, the verify stage adds 305 MB of file pages and almost no anonymous memory; the run's
-anonymous memory peaks at 209 MB (about 2 KB per document, most of it the interpreter's fixed cost) against an RSS of
+anonymous memory peaks at 209 MB (about 2 KB per document, most of it the interpreter's fixed size) against an RSS of
 587 MB. The job now records both (`rss_now_mb_after_stage`: anon and file, Linux). The full-sample figures above are RSS,
 so they are an upper bound for what one worker must hold.
 
@@ -86,7 +86,7 @@ to 20 M documents now** (1,200 sample-sized parts, 26 to 29 GB), **up to about 4
 on Linux with anonymous memory recorded**, and the sharded job (section 3) beyond. 21x6 is adopted after that same run
 confirms the drop list on Linux.
 
-The signing cost is inside the cleaning pass: about 1.5 ms per prose document and up to about 16 ms per code document
+The signing time is inside the cleaning pass: about 1.5 ms per prose document and up to about 16 ms per code document
 (Pygments) per core, divided over the clean workers. Reading and signing one 53.6k-document part peaks at 518 MB (272 MB
 without signing; 1,135 MB before the #1339 spooling), at about 13% more signing CPU (`clean_pass_memory.txt`; 522 MiB and
 +15% on macOS in the #1339 review).
@@ -193,8 +193,9 @@ once, a near copy across lanes is kept. Bucket counts, job sizes and workers do 
 `global_dedup.py` byte for byte (0 rows; 99 rows on the control, its byte copy), the reconcile `ok` and every part
 manifest stamped, `verify_shards.py` strict 0 problems in every shard folder.
 
-**Per lane, the first 1T** (`first_1t_sizing.py`, second table; estimates from the measured costs of sections 1 and 2,
-22 buckets; hours = reading every signature file once at 43 MB/s a worker + 19 us a document + 12 us a candidate pair):
+**Per lane, the first 1T** (`first_1t_sizing.py`, second table; estimates from the sizes measured in sections 1 and 2,
+not measured at scale; 22 buckets; hours = reading every signature file once at 43 MB/s a worker + 19 us a document +
+12 us a candidate pair):
 
 | Lane | Documents | Signature files | Scratch disk | Largest job's memory | dedup step's memory | Hours, 1 worker | Hours, 16 workers |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -209,7 +210,7 @@ manifest stamped, `verify_shards.py` strict 0 problems in every shard folder.
 So one worker with 32 GB of memory and about 50 GB of scratch next to the signature files runs the first 1T; more
 workers cut the hours while the store's read rate keeps up. The largest memory is the last step, once over all lanes,
 because H1 joins lanes; a corpus with far more near copies splits it by connected component (section 3, stage 6). The
-Linux full-sample run measures these costs again.
+Linux full-sample run measures these sizes at scale.
 
 ## What exists now and what comes next
 

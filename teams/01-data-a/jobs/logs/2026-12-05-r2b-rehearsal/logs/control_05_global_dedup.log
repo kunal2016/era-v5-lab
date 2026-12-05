@@ -35,12 +35,12 @@
   "rules": 0.0,
   "dedup": 0.9
  },
- "wall_seconds": 0.9,
+ "wall_seconds": 1.0,
  "peak_rss_mb": {
-  "main": 145.2,
+  "main": 145.3,
   "largest_worker": 0.0
  }
 }
-real 1.43
-user 1.31
-sys 0.10
+real 1.57
+user 1.43
+sys 0.12

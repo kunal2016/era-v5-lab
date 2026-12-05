@@ -29,7 +29,7 @@ sums it up.
   `tokens_per_doc` in `supply/dataset_list.csv`. Lanes without one use the supply list's packs of the matching part:
   real code (its packs are restricted rows), code-adjacent (TSAI's 1.4 B has no pack breakdown) and the synthetic lanes
   (no supply admitted, 0 documents).
-- Costs per document: `r2_scale_plan.md` sections 1 and 2 (5.9 to 7.2 KB of signature files, 1.26 KB of memory at
+- Sizes per document (measured on sample v0; estimates at scale): `r2_scale_plan.md` sections 1 and 2 (5.9 to 7.2 KB of signature files, 1.26 KB of memory at
   21x6, 43 MB/s reading; for R2b also 19 us a document and 12 us a candidate pair, 0.49 to 2.2 candidate pairs and up to
   2.9 band pairs a document, 3.4% of documents in a qualifying pair at about 1 KB each in dedup.py).
 - Estimates are raw p1536 counts before cleaning; cleaning and the first run's actual size lower them.

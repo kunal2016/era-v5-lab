@@ -2,7 +2,7 @@ r"""Global dedup sizing for the first 1T tokens: unique documents per lane, and 
 
 Dedup sees each unique document once, however many times training reads it, so the count that sets its size is the unique
 supply the run reads: each lane's one-read cap in the G1 first-1T supply-gap analysis (#1433). Tokens become documents
-with tokens per document from the supply list. The measured costs per document come from r2_scale_plan.md.
+with tokens per document from the supply list. The sizes per document come from r2_scale_plan.md (measured on sample v0).
 
     python3 -B teams/01-data-a/dedup/first_1t_sizing.py
         [--lanes teams/01-data-a/mix/first_1t_supply_gap/lanes.csv]
@@ -43,7 +43,7 @@ IN_PAIRS = 0.034           # share of documents in a qualifying pair (all 38 pac
 DEDUP_KB = 1.0             # dedup.py's memory per document in a pair (Python objects)
 H1_BYTES, KEY_BYTES = 44, 16   # step 1: (sha, row, lane) per document; step 2: (band key, row) per document of one band
 DOCS_PER_BUCKET = 20e6     # global_dedup_sharded.py's default: buckets = documents / 20 M
-# a lane without priced inventory packs takes the supply list's packs of this part
+# a lane without inventory packs that have a tokens-per-document size takes the supply list's packs of this part
 FALLBACK_PART = {"real code": "code", "synthetic code": "code", "code-adjacent": "code-adjacent",
                  "synthetic text": "English real", "real web text": "English real", "math": "math",
                  "science": "science", "Indic": "Indic"}
@@ -163,7 +163,7 @@ def r2b(rows, workers=16):
             f"of every document ({h1 / 1e9:.1f} GB). job RAM: the largest step 1 to 3 job at these buckets (more buckets, "
             "less). dedup RAM: step 4 runs once over the documents in pairs of every lane (H1 joins lanes), "
             f"{IN_PAIRS:.1%} of documents at {DEDUP_KB:.0f} KB each. Time with workers assumes the store's read rate grows "
-            "with them. Estimates from the measured costs, before cleaning; the Linux full-sample run measures them again."]
+            "with them. Estimates from the sizes measured on sample v0, not measured at scale, before cleaning; the Linux full-sample run measures them."]
     return "\n".join(out)
 
 

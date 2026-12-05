@@ -26,17 +26,17 @@
  "stage_seconds": {
   "load": 0.0,
   "h1": 0.0,
-  "lsh": 0.2,
+  "lsh": 0.0,
   "verify_words": 0.0,
   "rules": 0.0,
-  "dedup": 1.5
+  "dedup": 0.9
  },
- "wall_seconds": 1.7,
+ "wall_seconds": 1.0,
  "peak_rss_mb": {
-  "main": 144.7,
+  "main": 144.1,
   "largest_worker": 0.0
  }
 }
-real 2.25
-user 2.05
-sys 0.18
+real 1.54
+user 1.40
+sys 0.12

@@ -142,7 +142,7 @@
       "cap_b": null,
       "parts": 1,
       "documents": 96,
-      "signature_bytes": 447674,
+      "signature_bytes": 447673,
       "dropped": 0,
       "lsh": {
         "word": {
@@ -175,18 +175,18 @@
       "jobs": {
         "lsh_map": {
           "jobs": 64,
-          "seconds": 0.122,
-          "max_peak_rss_mb": 66.4
+          "seconds": 0.147,
+          "max_peak_rss_mb": 66.3
         },
         "lsh_reduce": {
           "jobs": 64,
-          "seconds": 0.086,
-          "max_peak_rss_mb": 66.4
+          "seconds": 0.09,
+          "max_peak_rss_mb": 66.3
         },
         "verify": {
           "jobs": 2,
-          "seconds": 0.036,
-          "max_peak_rss_mb": 66.4
+          "seconds": 0.011,
+          "max_peak_rss_mb": 66.3
         }
       }
     },
@@ -194,7 +194,7 @@
       "cap_b": null,
       "parts": 2,
       "documents": 198,
-      "signature_bytes": 1221102,
+      "signature_bytes": 1221104,
       "dropped": 99,
       "lsh": {
         "word": {
@@ -227,18 +227,18 @@
       "jobs": {
         "lsh_map": {
           "jobs": 64,
-          "seconds": 0.184,
-          "max_peak_rss_mb": 66.4
+          "seconds": 0.2,
+          "max_peak_rss_mb": 66.3
         },
         "lsh_reduce": {
           "jobs": 64,
-          "seconds": 0.092,
-          "max_peak_rss_mb": 66.4
+          "seconds": 0.098,
+          "max_peak_rss_mb": 66.3
         },
         "verify": {
           "jobs": 2,
-          "seconds": 0.029,
-          "max_peak_rss_mb": 66.4
+          "seconds": 0.01,
+          "max_peak_rss_mb": 66.3
         }
       }
     }
@@ -246,13 +246,13 @@
   "jobs": {
     "h1_map": {
       "jobs": 1,
-      "seconds": 0.016,
+      "seconds": 0.022,
       "max_peak_rss_mb": 64.9
     },
     "h1_reduce": {
       "jobs": 1,
-      "seconds": 0.002,
-      "max_peak_rss_mb": 65.1
+      "seconds": 0.003,
+      "max_peak_rss_mb": 65.0
     }
   },
   "qualifying_pairs_by_rule": {
@@ -286,7 +286,7 @@
     "no_kept_copy_dropped": true,
     "h2_pairs_within_one_lane": true
   },
-  "dedup_summary_sha256": "935816f2a3d40fc429437128569bfb98d67299755b091ee0fb85c8b9fbb06f23",
+  "dedup_summary_sha256": "c2aa8027b6923a9801b0121760924a503d0cf3081c68737367c59b173feb2831",
   "signature_parts": [
     {
       "part": "train/en-fineweb-edu/part-00000.parquet",
@@ -337,13 +337,13 @@
   "stage_seconds": {
     "plan": 0.1,
     "h1": 0.0,
-    "lsh": 2.0,
-    "verify": 0.1,
-    "dedup": 1.0
+    "lsh": 2.1,
+    "verify": 0.0,
+    "dedup": 1.1
   },
-  "wall_seconds": 3.2,
+  "wall_seconds": 3.5,
   "peak_rss_mb": {
-    "main": 145.8,
+    "main": 145.4,
     "largest_worker": 0.0
   },
   "versions": {

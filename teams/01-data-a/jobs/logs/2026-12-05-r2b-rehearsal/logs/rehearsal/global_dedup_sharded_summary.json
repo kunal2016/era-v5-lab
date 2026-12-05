@@ -173,18 +173,18 @@
       "jobs": {
         "lsh_map": {
           "jobs": 64,
-          "seconds": 0.106,
-          "max_peak_rss_mb": 65.8
+          "seconds": 0.151,
+          "max_peak_rss_mb": 66.1
         },
         "lsh_reduce": {
           "jobs": 64,
-          "seconds": 0.078,
-          "max_peak_rss_mb": 65.8
+          "seconds": 0.098,
+          "max_peak_rss_mb": 66.1
         },
         "verify": {
           "jobs": 2,
-          "seconds": 0.028,
-          "max_peak_rss_mb": 65.8
+          "seconds": 0.012,
+          "max_peak_rss_mb": 66.1
         }
       }
     },
@@ -225,18 +225,18 @@
       "jobs": {
         "lsh_map": {
           "jobs": 64,
-          "seconds": 0.113,
-          "max_peak_rss_mb": 65.8
+          "seconds": 0.146,
+          "max_peak_rss_mb": 66.1
         },
         "lsh_reduce": {
           "jobs": 64,
-          "seconds": 0.084,
-          "max_peak_rss_mb": 65.8
+          "seconds": 0.103,
+          "max_peak_rss_mb": 66.1
         },
         "verify": {
           "jobs": 2,
-          "seconds": 0.026,
-          "max_peak_rss_mb": 66.0
+          "seconds": 0.011,
+          "max_peak_rss_mb": 66.1
         }
       }
     }
@@ -245,12 +245,12 @@
     "h1_map": {
       "jobs": 1,
       "seconds": 0.015,
-      "max_peak_rss_mb": 64.7
+      "max_peak_rss_mb": 64.8
     },
     "h1_reduce": {
       "jobs": 1,
       "seconds": 0.002,
-      "max_peak_rss_mb": 64.8
+      "max_peak_rss_mb": 65.0
     }
   },
   "qualifying_pairs_by_rule": {},
@@ -282,7 +282,7 @@
     "no_kept_copy_dropped": true,
     "h2_pairs_within_one_lane": true
   },
-  "dedup_summary_sha256": "60defa9ecd3bb496da742cff3a83988b49db337e682a20815733cd2de958c87c",
+  "dedup_summary_sha256": "b54e2b8b90047c42a38c5376a6011a923f679a43eb0cac7ed279be35d3454328",
   "signature_parts": [
     {
       "part": "train/en-fineweb-edu/part-00000.parquet",
@@ -318,13 +318,13 @@
   "stage_seconds": {
     "plan": 0.1,
     "h1": 0.0,
-    "lsh": 1.8,
+    "lsh": 2.1,
     "verify": 0.1,
-    "dedup": 0.7
+    "dedup": 1.0
   },
-  "wall_seconds": 2.7,
+  "wall_seconds": 3.3,
   "peak_rss_mb": {
-    "main": 143.0,
+    "main": 143.5,
     "largest_worker": 0.0
   },
   "versions": {
