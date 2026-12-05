@@ -138,7 +138,78 @@ spread over many. Proof of equivalence: on the sample and on corpus-v1, the shar
 to the one-worker job's.
 
 The scope decision cuts the size of each job before any of this: within-pack or per-language dedup (as FineWeb-2) runs one
-job per group, and every group but English is far below one worker's limit. That decision is TSAI's (asked in G1, 3 Dec).
+job per group, and every group but English is far below one worker's limit. TSAI decided it on 5 Dec: near duplicates
+within each lane, exact copies across lanes (section 5).
+
+## 4. The first 1T tokens (estimated from the supply tables)
+
+Dedup sees each unique document once, however often training reads it, so its size is set by the unique supply the run
+reads: each lane's one-read cap in G1's first-1T supply-gap analysis (#1433, `mix/first_1t_supply_gap/lanes.csv`).
+`first_1t_sizing.py` turns those tokens into documents with tokens per document from `supply/dataset_list.csv`
+(token-weighted over each lane's inventory packs) and prints the inputs' sha256
+(`jobs/logs/2026-12-05-r2-first-1t-sizing/`). Raw p1536 estimates, before cleaning.
+
+| Lane | Unique tokens (one-read cap) | Tokens per document | Documents | One worker? |
+|---|---:|---:|---:|---|
+| Real web text (en-fineweb-edu) | 220 B | 1,029 | 214 M | no |
+| Real code | 85.2 B | 1,117 | 76 M | no |
+| Indic, 10 languages, each its own group | 52.8 B | 455 to 2,731 | 65 M (largest: hi 11 M) | yes, per language |
+| Math | 100 B | 1,769 | 57 M | no |
+| Science | 50 B | 5,749 | 9 M | yes |
+| Code-adjacent | 1.4 B | 947 | 1.5 M | yes |
+| Synthetic code and text | 0 (no supply admitted) | | 0 | |
+| **Total** | **509 B** | | **422 M** | |
+
+If all 1,000 B of demand were met with unique data, about 885 M documents. Code-adjacent supply is open (TSAI's 1.4 B or the
+three packs' 10.96 B, #1406 reconciliation): at 10.96 B it is 11.6 M documents, still one worker, and the total about
+431 M.
+
+One global job over 422 M documents would need 2.5 to 3.0 TB of signature files, about 530 GB of memory at 21x6 and 16 to
+20 h only to read the signature files (sections 1 and 2), against a one-worker limit of 20 M documents (about 40 M after
+the Linux full-sample check). Each Indic language, science and code-adjacent fit one worker. Web, code and math do not,
+even as groups of their own, and en-fineweb-edu alone is about 214 M. **So the first 1T needs the sharded job of section
+3 (R2b) whatever the scope**; a per-language or per-lane scope only decides how many independent jobs there are.
+
+## 5. R2b: the sharded job (`global_dedup_sharded.py`, TSAI's decision of 5 Dec)
+
+**Scope.** H2 (near duplicates) within each lane: web, code, math, science and each Indic language, each deduplicated as
+if it were the whole corpus. H1 (exact copies) across every lane once, so a byte-identical document in two lanes is one
+cluster and dedup.py's rules keep one copy. The lane of each part, and the lane's cap, come from the queue (each entry's
+`lane` and `lane_cap_b`), because the shares are not final.
+
+**How it maps onto section 3's stages.** 1: as now. 2: H1 by sha bucket over all lanes; each exact group's lowest row
+represents it in each lane. 3: LSH band by band and lane by lane, by key bucket; a band's key files are deleted once its
+pairs are out. 4 and 5: per lane and range of first rows: unique pairs, exact Jaccard, each representative pair expanded
+to the lane members of both exact groups, v1's rules. 6: dedup.py over the documents in pairs (not split by component:
+not needed at the sizes below). Every job writes its files, then a `.done` file; a stopped run resumes; another run's
+work folder is refused. Pairs are (row, row) with int64 rows: no pair key to overflow.
+
+**Equivalence (tests).** One lane holding every part: the drop list, remove list and dedup log are byte-identical to
+`global_dedup.py`'s, also with star buckets (`max_bucket`) and 21x6. Several lanes: byte-identical to `global_dedup.py`
+on each lane alone for H2, with its H1 over all parts, through one dedup.py run; an exact copy across lanes is dropped
+once, a near copy across lanes is kept. Bucket counts, job sizes and workers do not change the drop list.
+
+**On the two-part rehearsal store and its control** (`jobs/logs/2026-12-05-r2b-rehearsal/`): the same drop list as
+`global_dedup.py` byte for byte (0 rows; 99 rows on the control, its byte copy), the reconcile `ok` and every part
+manifest stamped, `verify_shards.py` strict 0 problems in every shard folder.
+
+**Per lane, the first 1T** (`first_1t_sizing.py`, second table; estimates from the measured costs of sections 1 and 2,
+22 buckets; hours = reading every signature file once at 43 MB/s a worker + 19 us a document + 12 us a candidate pair):
+
+| Lane | Documents | Signature files | Scratch disk | Largest job's memory | dedup step's memory | Hours, 1 worker | Hours, 16 workers |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Web (en-fineweb-edu) | 214 M | 1,261 to 1,539 GB | 13.3 GB | 1.2 GB | 7.3 GB | 9.6 to 12.6 | 0.6 to 0.8 |
+| Code | 76 M | 450 to 549 GB | 4.8 GB | 0.6 GB | 2.6 GB | 3.4 to 4.5 | 0.2 to 0.3 |
+| Math | 57 M | 333 to 407 GB | 3.5 GB | 0.5 GB | 1.9 GB | 2.5 to 3.3 | 0.2 |
+| Science | 9 M | 51 to 63 GB | 0.5 GB | 0.3 GB | 0.3 GB | 0.4 to 0.5 | under 0.1 |
+| Code-adjacent | 1.5 M | 9 to 11 GB | 0.1 GB | 0.3 GB | 0.1 GB | 0.1 | under 0.1 |
+| Each Indic language (largest: hi) | 1 to 11 M | up to 81 GB | up to 0.7 GB | 0.3 GB | up to 0.4 GB | up to 0.7 | under 0.1 |
+| **All lanes** | **422 M** | **2.5 to 3.0 TB** | **45 GB** (18.5 GB of it step 2's) | **2.0 GB** | **14.3 GB** | **19 to 25** | **1.2 to 1.6** |
+
+So one worker with 32 GB of memory and about 50 GB of scratch next to the signature files runs the first 1T; more
+workers cut the hours while the store's read rate keeps up. The largest memory is the last step, once over all lanes,
+because H1 joins lanes; a corpus with far more near copies splits it by connected component (section 3, stage 6). The
+Linux full-sample run measures these costs again.
 
 ## What exists now and what comes next
 
@@ -149,4 +220,4 @@ job per group, and every group but English is far below one worker's limit. That
 | Review of #1339: a record must name its own part (old `.nums.json`), library versions equal across parts, a manifest needs its `parts` list and `complete_sample: true`, a back-fill sweeps its spool, anonymous and file memory per stage | this PR |
 | R2's global job on the full sample's signature files (1.43 M documents) | done on macOS in the #1339 review: 24,119 removed, byte-identical to today's path; 1.26 to 1.47 KB per document (RSS); 21x6 gives the same drop list |
 | The same run on Linux with anonymous memory recorded (`rss_now_mb_after_stage`) | next: raises the one-worker limit from 20 M to about 40 M documents, and adopts 21x6 |
-| Sharded global job (stages 2 to 6 above) | R2b, once the scope and the first run's size are known (TSAI's decision) |
+| Sharded global job (stages 2 to 6 above) | built: `global_dedup_sharded.py` (R2b, section 5), in TSAI's scope of 5 Dec; tested on the two-part rehearsal store |
