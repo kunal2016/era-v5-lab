@@ -341,34 +341,44 @@ def lsh_reduce(job):
 # ------------------------------------------------------------------------------------------------- step 3: verify
 
 class Parts:
-    """What a verify job needs of the documents in its pairs, and nothing else: per part, only those rows' fields (read
-    once from the part's docs.npz) and their word or code hashes (read from the memory-mapped files when asked)."""
+    """What a verify job needs of the documents in its pairs, and nothing else: per part, only those rows' fields (each
+    array read once from the part's docs.npz), held as arrays sorted by row (about 50 bytes a row), and their word or code
+    hashes (read from the memory-mapped files when asked)."""
 
     def __init__(self, parts, rows, kind):
         import numpy as np
         self.np, self.parts, self.kind = np, parts, kind
-        self.offsets = np.array([p["offset"] for p in parts], np.int64)
-        self.info, self.maps = {}, {}
-        rows = np.unique(np.asarray(rows, np.int64))
-        pi = np.searchsorted(self.offsets, rows, side="right") - 1
-        for i in np.unique(pi).tolist():
-            p, local = parts[i], rows[pi == i] - parts[i]["offset"]
-            z = np.load(p["stem"] + ".docs.npz", allow_pickle=False)
-            dom = domain(p["pack"])
-            if kind == "word":
-                sh = z["shingles"]
-                start = np.r_[0, np.cumsum(sh)][:-1]
-                numd = np.load(p["stem"] + ".numd.npy", mmap_mode="r")
-                for k in local.tolist():
-                    self.info[p["offset"] + k] = (i, int(start[k]), int(sh[k]), int(z["words"][k]), bytes(numd[k]), dom)
-            else:
-                pos = {int(x): c for c, x in enumerate(z["code_row"].tolist())}
-                cs = z["code_size"]
-                cstart = np.r_[0, np.cumsum(cs)][:-1]
-                sha = z["sha"]
-                for k in local.tolist():
-                    c = pos[k]
-                    self.info[p["offset"] + k] = (i, int(cstart[c]), int(cs[c]), bytes(sha[k]))
+        offsets = np.array([p["offset"] for p in parts], np.int64)
+        self.rows = np.unique(np.asarray(rows, np.int64))
+        n = len(self.rows)
+        self.part = np.searchsorted(offsets, self.rows, side="right") - 1
+        self.start, self.size = np.zeros(n, np.int64), np.zeros(n, np.int64)
+        self.nwords = np.zeros(n, np.int64)
+        self.digest = np.zeros(n, "S16" if kind == "word" else "S32")    # number digest (word) or sha (code)
+        self.domains = [domain(p["pack"]) for p in parts]
+        self.maps = {}
+        for i in np.unique(self.part).tolist():
+            at = np.flatnonzero(self.part == i)
+            local = self.rows[at] - parts[i]["offset"]
+            p = parts[i]
+            with np.load(p["stem"] + ".docs.npz", allow_pickle=False) as z:
+                if kind == "word":
+                    sh = z["shingles"]
+                    self.start[at] = np.r_[0, np.cumsum(sh)][:-1][local]
+                    self.size[at] = sh[local]
+                    self.nwords[at] = z["words"][local]
+                    self.digest[at] = np.load(p["stem"] + ".numd.npy", mmap_mode="r")[local]
+                else:
+                    code_row, cs = z["code_row"], z["code_size"]
+                    c = np.searchsorted(code_row, local)        # code_row is ascending (the signer's order)
+                    if not (c < len(code_row)).all() or not (code_row[np.minimum(c, len(code_row) - 1)] == local).all():
+                        raise Fatal(f"{p['rel']}: a code pair names a document that is not a code document")
+                    self.start[at] = np.r_[0, np.cumsum(cs)][:-1][c]
+                    self.size[at] = cs[c]
+                    self.digest[at] = z["sha"][local]
+
+    def _at(self, g):
+        return int(self.np.searchsorted(self.rows, g))
 
     def _map(self, i):
         if i not in self.maps:
@@ -379,20 +389,21 @@ class Parts:
         return self.maps[i]
 
     def hashes(self, g):
-        i, lo, n = self.info[g][:3]
-        return self.np.asarray(self._map(i)[lo:lo + n])
+        k = self._at(g)
+        lo = int(self.start[k])
+        return self.np.asarray(self._map(int(self.part[k]))[lo:lo + int(self.size[k])])
 
     def words(self, g):
-        return self.info[g][3]
+        return int(self.nwords[self._at(g)])
 
     def numd(self, g):
-        return self.info[g][4]
+        return bytes(self.digest[self._at(g)])
 
     def dom(self, g):
-        return self.info[g][5]
+        return self.domains[int(self.part[self._at(g)])]
 
     def sha(self, g):
-        return self.info[g][3]
+        return bytes(self.digest[self._at(g)])
 
 
 def verify(job):
@@ -423,18 +434,21 @@ def verify(job):
             return np.asarray(grp_mem[lo:hi]) if hi > lo else np.array([x], np.int64)
         ends = np.unique(np.r_[a, b])
         P = Parts(job["parts"], np.concatenate([ends] + [members(x) for x in ends.tolist()]) if len(ends) else ends, "word")
-        xa, xb, xs = [], [], []
-        for x, y in zip(a.tolist(), b.tolist()):
-            s = exact_jaccard(P.hashes(x), P.hashes(y))[0]
+        score = np.empty(len(a))
+        for n, (x, y) in enumerate(zip(a.tolist(), b.tolist())):
+            score[n] = exact_jaccard(P.hashes(x), P.hashes(y))[0]
+        # a pair of two documents without exact copies in the lane stays as it is; a pair with copies on either side is
+        # expanded to every lane member of both groups (global_dedup.py's expansion), the same score for each
+        v = np.r_[a, b]
+        at = np.minimum(np.searchsorted(grp_rep, v), max(len(grp_rep) - 1, 0))
+        in_grp = (np.asarray(grp_rep[at]) == v) if len(grp_rep) else np.zeros(len(v), bool)   # grp_rep is sorted
+        multi = (in_grp[:len(a)] | in_grp[len(a):]) if len(a) else np.zeros(0, bool)
+        xa, xb, xs = [a[~multi]], [b[~multi]], [score[~multi]]
+        for x, y, s in zip(a[multi].tolist(), b[multi].tolist(), score[multi].tolist()):
             mx, my = members(x), members(y)
-            if len(mx) == 1 and len(my) == 1:
-                xa.append(np.array([x])); xb.append(np.array([y])); xs.append(np.array([s]))
-            else:
-                p, q = np.repeat(mx, len(my)), np.tile(my, len(mx))
-                xa.append(np.minimum(p, q)); xb.append(np.maximum(p, q)); xs.append(np.full(len(p), s))
-        wa = np.concatenate(xa) if xa else np.zeros(0, np.int64)
-        wb = np.concatenate(xb) if xb else np.zeros(0, np.int64)
-        ws = np.concatenate(xs) if xs else np.zeros(0)
+            p, q = np.repeat(mx, len(my)), np.tile(my, len(mx))
+            xa.append(np.minimum(p, q)); xb.append(np.maximum(p, q)); xs.append(np.full(len(p), s))
+        wa, wb, ws = np.concatenate(xa), np.concatenate(xb), np.concatenate(xs)
         o = np.lexsort((wb, wa))
         wa, wb, ws = wa[o], wb[o], ws[o]
         stats["candidate_pairs"] = int(len(wa))

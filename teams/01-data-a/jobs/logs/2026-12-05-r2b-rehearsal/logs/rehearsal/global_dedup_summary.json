@@ -217,15 +217,15 @@
       "largest_worker": 0.0
     },
     "lsh": {
-      "main": 64.6,
+      "main": 64.7,
       "largest_worker": 0.0
     },
     "verify_words": {
-      "main": 64.6,
+      "main": 64.7,
       "largest_worker": 0.0
     },
     "rules": {
-      "main": 64.6,
+      "main": 64.7,
       "largest_worker": 0.0
     }
   },
@@ -236,28 +236,28 @@
     },
     "lsh": {
       "anon": 25.6,
-      "file": 39.0
+      "file": 39.1
     },
     "verify_words": {
       "anon": 25.6,
-      "file": 39.0
+      "file": 39.1
     },
     "rules": {
       "anon": 25.6,
-      "file": 39.0
+      "file": 39.1
     },
     "before_dedup": {
       "anon": 53.1,
       "file": 59.1
     },
     "dedup": {
-      "anon": 69.1,
-      "file": 74.3
+      "anon": 70.4,
+      "file": 74.4
     }
   },
   "wall_seconds": 1.0,
   "peak_rss_mb": {
-    "main": 142.9,
+    "main": 144.1,
     "largest_worker": 0.0
   },
   "versions": {

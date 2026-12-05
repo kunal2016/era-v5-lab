@@ -20,20 +20,20 @@
   "h2_pairs_within_one_lane": true
  },
  "stage_seconds": {
-  "plan": 0.2,
+  "plan": 0.1,
   "h1": 0.0,
-  "lsh": 1.9,
+  "lsh": 2.1,
   "verify": 0.0,
-  "dedup": 1.0
+  "dedup": 1.1
  },
- "wall_seconds": 3.2,
+ "wall_seconds": 3.5,
  "peak_rss_mb": {
-  "main": 145.5,
+  "main": 145.4,
   "largest_worker": 0.0
  }
 }
 indic-hi: 96 documents in 1 parts, 0 dropped
 web: 198 documents in 2 parts, 99 dropped
-real 3.60
-user 1.96
-sys 0.28
+real 3.93
+user 2.18
+sys 0.35

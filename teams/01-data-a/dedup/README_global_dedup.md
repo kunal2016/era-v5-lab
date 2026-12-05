@@ -135,8 +135,11 @@ Config of the rehearsal run: `jobs/2026-12-05-r2b-global-dedup-sharded/`; its lo
   per-lane RAM, disk and time for the first 1T are estimates from the full sample's measured sizes, not measured at scale. Next: R2b on the
   full sample (1.43 M documents, signed in format 3) next to `global_dedup.py`, on Linux, to measure them.
 - **The last step is one process.** dedup.py runs once over the documents in qualifying pairs of every lane (about 14 GB
-  at the first 1T if 3.4% of documents are in pairs, as on sample v0; a corpus with more copies needs more). Splitting it
-  by connected component is designed (`r2_scale_plan.md`, section 3, stage 6), not built.
+  at the first 1T if 3.4% of documents are in pairs, as on sample v0; a corpus with more copies needs more), and it also
+  holds the qualifying pairs themselves as Python objects, which the sizing does not count yet. Splitting it by connected
+  component is designed (`r2_scale_plan.md`, section 3, stage 6), not built.
+- **A verify job holds its pairs' documents.** About 50 bytes a document in its pairs, plus the pairs: the sizing's
+  "largest job" counts step 2's buckets, and a verify job of a large lane can be larger. More buckets make both smaller.
 - **One machine.** The jobs run in a local process pool, so the store (2.5 to 3.0 TB at the first 1T) is synced to that
   machine's disk, with about 50 GB of scratch. Running the jobs on several machines needs a shared work folder.
 - **Many small files**: about 400,000 job files over a first-1T run (step 2's are deleted band by band). Fine on a local

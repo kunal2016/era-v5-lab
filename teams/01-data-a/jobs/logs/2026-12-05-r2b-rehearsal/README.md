@@ -18,7 +18,7 @@ with no F2), plus its control (a third part, a byte copy of the first, so there 
 | `verify_shards.py` strict (no `--allow-no-header-sha`) | 0 problems in both shard folders | 0 problems in all three |
 | R2b's summary | `same_as_single_machine_path` true, 0 unresolved text/code pairs, 1 bucket | the same; 99 exact groups |
 
-Wall time of the script: 48 s for both stores. R2b itself: 3.6 s and 3.8 s (one worker; `global_dedup.py` 1.7 s and
+Wall time of the script: 48 s for both stores. R2b itself: 3.9 s and 3.8 s (one worker; `global_dedup.py` 1.6 s and
 1.5 s); peak memory of each job about 66 MB. A store this small exercises every step and every check, not the sizes:
 the per-lane RAM, disk and time for the first 1T are estimates from the sizes measured on the full sample, not measured at scale (`r2_scale_plan.md` section 5,
 `first_1t_sizing.py`).
