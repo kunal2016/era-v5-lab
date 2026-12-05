@@ -233,51 +233,51 @@
   },
   "peak_rss_mb_after_stage": {
     "load": {
-      "main": 63.6,
+      "main": 63.4,
       "largest_worker": 0.0
     },
     "lsh": {
-      "main": 65.0,
+      "main": 64.9,
       "largest_worker": 0.0
     },
     "verify_words": {
-      "main": 65.0,
+      "main": 64.9,
       "largest_worker": 0.0
     },
     "rules": {
-      "main": 65.0,
+      "main": 64.9,
       "largest_worker": 0.0
     }
   },
   "rss_now_mb_after_stage": {
     "load": {
       "anon": 25.3,
-      "file": 38.4
+      "file": 38.2
     },
     "lsh": {
       "anon": 25.7,
-      "file": 39.2
+      "file": 39.0
     },
     "verify_words": {
       "anon": 25.7,
-      "file": 39.2
+      "file": 39.0
     },
     "rules": {
       "anon": 25.7,
-      "file": 39.2
+      "file": 39.0
     },
     "before_dedup": {
       "anon": 53.2,
-      "file": 59.3
+      "file": 59.1
     },
     "dedup": {
-      "anon": 70.2,
-      "file": 75.4
+      "anon": 69.8,
+      "file": 75.2
     }
   },
-  "wall_seconds": 0.9,
+  "wall_seconds": 1.1,
   "peak_rss_mb": {
-    "main": 145.2,
+    "main": 144.3,
     "largest_worker": 0.0
   },
   "versions": {

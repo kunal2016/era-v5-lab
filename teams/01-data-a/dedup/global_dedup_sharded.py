@@ -177,6 +177,16 @@ def _save(path, **arrays):
     os.replace(tmp, path)
 
 
+def _save_npy(path, arr):
+    """One .npy file, written whole or not at all (a later step memory-maps it and reads only its slice)."""
+    import numpy as np
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp.npy")
+    np.save(tmp, arr)
+    os.replace(tmp, path)
+
+
 def _done(job, record):
     Path(job["done"]).parent.mkdir(parents=True, exist_ok=True)
     gd.write_atomic(Path(job["done"]), lambda f: f.write(json.dumps(record) + "\n"))
@@ -318,7 +328,10 @@ def lsh_reduce(job):
     q = np.searchsorted(np.asarray(job["cuts"], np.int64), a, side="right") - 1
     o = np.lexsort((b, a, q))
     a, b, q = a[o], b[o], q[o]
-    _save(job["out"], a=a, b=b, bounds=np.searchsorted(q, np.arange(len(job["cuts"]) + 1)))
+    # pairs as one (n, 2) .npy, sorted by row range, and the ranges' bounds: a verify job maps the file and reads only
+    # its own slice, so every pair is read once in step 3, not once per range
+    _save_npy(job["out"] + ".pairs.npy", np.stack([a, b], axis=1) if len(a) else np.zeros((0, 2), np.int64))
+    _save_npy(job["out"] + ".bounds.npy", np.searchsorted(q, np.arange(len(job["cuts"]) + 1)))
     _done(job, {**_job_record(t0), "stats": stats})
     if not job["keep_work"]:      # only once the pairs and the .done are written: a rerun never sees a bucket half gone
         for f in files:
@@ -387,9 +400,12 @@ def verify(job):
     t0 = time.time()
     A, B = [], []
     for f in job["pair_files"]:
-        with np.load(f) as z:
-            lo, hi = int(z["bounds"][job["q"]]), int(z["bounds"][job["q"] + 1])
-            A.append(z["a"][lo:hi]); B.append(z["b"][lo:hi])
+        bounds = np.load(f + ".bounds.npy")
+        lo, hi = int(bounds[job["q"]]), int(bounds[job["q"] + 1])
+        if hi > lo:
+            pairs = np.load(f + ".pairs.npy", mmap_mode="r")
+            A.append(np.array(pairs[lo:hi, 0])); B.append(np.array(pairs[lo:hi, 1]))
+            del pairs
     a = np.concatenate(A) if A else np.zeros(0, np.int64)
     b = np.concatenate(B) if B else np.zeros(0, np.int64)
     if len(a):
@@ -575,7 +591,7 @@ def _run(cfg, pl, pool, t0, t, out, work, seconds):
                 for k in range(P):
                     reds.append({"dir": str(d / "map" / f"q{k:05d}"), "max_bucket": cfg["max_bucket"], "cuts": cuts,
                                  "keep_work": cfg["keep_work"], "lane": lane, "kind": kind,
-                                 "out": str(d / "pairs" / f"q{k:05d}.npz"), "done": str(d / "pairs" / f"q{k:05d}.done")})
+                                 "out": str(d / "pairs" / f"q{k:05d}"), "done": str(d / "pairs" / f"q{k:05d}.done")})
         for j, rec in zip(maps, run_jobs(lsh_map, maps, pool)):
             report("lsh_map", j["lane"], [rec])
         for j, rec in zip(reds, run_jobs(lsh_reduce, reds, pool)):
