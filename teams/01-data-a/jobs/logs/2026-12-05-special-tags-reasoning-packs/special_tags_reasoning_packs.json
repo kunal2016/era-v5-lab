@@ -1,0 +1,2367 @@
+{
+ "tokenizer": "teams/03-tokenizer/release/tokenizer.json",
+ "tokenizer_sha256": "e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b",
+ "special_added_tokens": 356,
+ "docs_per_file": 2000,
+ "packs": {
+  "code-opc-annealing": {
+   "files": 4,
+   "files_read": 4,
+   "not_read": {},
+   "docs": 8000,
+   "docs_with_special": 0,
+   "per_tag": {}
+  },
+  "code-swallow-code-v2": {
+   "files": 4,
+   "files_read": 4,
+   "not_read": {},
+   "docs": 8000,
+   "docs_with_special": 8000,
+   "per_tag": {
+    "</think>": 7983,
+    "<think>": 8000,
+    "<|endoftext|>": 1
+   }
+  },
+  "math-swallow-math-v2": {
+   "files": 4,
+   "files_read": 4,
+   "not_read": {},
+   "docs": 8000,
+   "docs_with_special": 0,
+   "per_tag": {}
+  },
+  "code-nemotron-code-v2": {
+   "files": 4,
+   "files_read": 0,
+   "not_read": {
+    "Synthetic-Code/synthetic-code-review/part_00000.parquet": "no access",
+    "Synthetic-Code/synthetic-question-answering/part_00042.parquet": "no access",
+    "Synthetic-Code/synthetic-student-teacher/part_00021.parquet": "no access",
+    "Synthetic-Code/synthetic-transpilation/part_00063.parquet": "no access"
+   },
+   "docs": 0,
+   "docs_with_special": 0,
+   "per_tag": {}
+  },
+  "code-nemotron-cc-code": {
+   "files": 4,
+   "files_read": 0,
+   "not_read": {
+    "data/part_000000.parquet": "no access",
+    "data/part_000055.parquet": "no access",
+    "data/part_000111.parquet": "no access",
+    "data/part_000166.parquet": "no access"
+   },
+   "docs": 0,
+   "docs_with_special": 0,
+   "per_tag": {}
+  },
+  "math-nemotron-cc-math": {
+   "files": 4,
+   "files_read": 0,
+   "not_read": {
+    "3/part_000000.parquet": "no access",
+    "4plus/part_000007.parquet": "no access",
+    "4plus_MIND/part_000025.parquet": "no access",
+    "4plus_MIND/part_000089.parquet": "no access"
+   },
+   "docs": 0,
+   "docs_with_special": 0,
+   "per_tag": {}
+  }
+ },
+ "files": [
+  {
+   "pack": "code-nemotron-cc-code",
+   "hub_id": "nvidia/Nemotron-CC-Code-v1",
+   "revision": "a3f1fc2502ab7862e22b18095f5b6e45678978c5",
+   "path": "data/part_000000.parquet",
+   "file_bytes": 3375595531,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "code-nemotron-cc-code",
+   "hub_id": "nvidia/Nemotron-CC-Code-v1",
+   "revision": "a3f1fc2502ab7862e22b18095f5b6e45678978c5",
+   "path": "data/part_000055.parquet",
+   "file_bytes": 3376718320,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "code-nemotron-cc-code",
+   "hub_id": "nvidia/Nemotron-CC-Code-v1",
+   "revision": "a3f1fc2502ab7862e22b18095f5b6e45678978c5",
+   "path": "data/part_000111.parquet",
+   "file_bytes": 3385905919,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "code-nemotron-cc-code",
+   "hub_id": "nvidia/Nemotron-CC-Code-v1",
+   "revision": "a3f1fc2502ab7862e22b18095f5b6e45678978c5",
+   "path": "data/part_000166.parquet",
+   "file_bytes": 2257352215,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "code-nemotron-code-v2",
+   "hub_id": "nvidia/Nemotron-Pretraining-Code-v2",
+   "revision": "7b1a453d43e3c0df9749834b04f1a9510c0f5e5b",
+   "path": "Synthetic-Code/synthetic-code-review/part_00000.parquet",
+   "file_bytes": 2390692279,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "code-nemotron-code-v2",
+   "hub_id": "nvidia/Nemotron-Pretraining-Code-v2",
+   "revision": "7b1a453d43e3c0df9749834b04f1a9510c0f5e5b",
+   "path": "Synthetic-Code/synthetic-question-answering/part_00042.parquet",
+   "file_bytes": 7632995246,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "code-nemotron-code-v2",
+   "hub_id": "nvidia/Nemotron-Pretraining-Code-v2",
+   "revision": "7b1a453d43e3c0df9749834b04f1a9510c0f5e5b",
+   "path": "Synthetic-Code/synthetic-student-teacher/part_00021.parquet",
+   "file_bytes": 933365385,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "code-nemotron-code-v2",
+   "hub_id": "nvidia/Nemotron-Pretraining-Code-v2",
+   "revision": "7b1a453d43e3c0df9749834b04f1a9510c0f5e5b",
+   "path": "Synthetic-Code/synthetic-transpilation/part_00063.parquet",
+   "file_bytes": 691517745,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "code-opc-annealing",
+   "hub_id": "OpenCoder-LLM/opc-annealing-corpus",
+   "revision": "078e4bc1d39725cccc18514d2e3278a3fe191110",
+   "path": "algorithmic_corpus/1.jsonl",
+   "file_bytes": 68917100,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 0,
+   "per_tag": {},
+   "fields_with_special": {},
+   "fields_seen": {
+    "type": 2000,
+    "lang": 2000,
+    "text": 2000
+   },
+   "affected": [],
+   "seconds": 1.6
+  },
+  {
+   "pack": "code-opc-annealing",
+   "hub_id": "OpenCoder-LLM/opc-annealing-corpus",
+   "revision": "078e4bc1d39725cccc18514d2e3278a3fe191110",
+   "path": "synthetic_code_snippet/18.jsonl",
+   "file_bytes": 159664557,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 0,
+   "per_tag": {},
+   "fields_with_special": {},
+   "fields_seen": {
+    "type": 2000,
+    "lang": 2000,
+    "text": 2000
+   },
+   "affected": [],
+   "seconds": 0.7
+  },
+  {
+   "pack": "code-opc-annealing",
+   "hub_id": "OpenCoder-LLM/opc-annealing-corpus",
+   "revision": "078e4bc1d39725cccc18514d2e3278a3fe191110",
+   "path": "synthetic_qa/41.jsonl",
+   "file_bytes": 162705474,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 0,
+   "per_tag": {},
+   "fields_with_special": {},
+   "fields_seen": {
+    "text": 2000,
+    "file_name": 2000,
+    "file_ext": 2000,
+    "lang": 2000,
+    "program_lang": 2000
+   },
+   "affected": [],
+   "seconds": 1.0
+  },
+  {
+   "pack": "code-opc-annealing",
+   "hub_id": "OpenCoder-LLM/opc-annealing-corpus",
+   "revision": "078e4bc1d39725cccc18514d2e3278a3fe191110",
+   "path": "synthetic_qa/99.jsonl",
+   "file_bytes": 167957601,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 0,
+   "per_tag": {},
+   "fields_with_special": {},
+   "fields_seen": {
+    "text": 2000,
+    "file_name": 2000,
+    "file_ext": 1999,
+    "lang": 2000,
+    "program_lang": 2000
+   },
+   "affected": [],
+   "seconds": 0.6
+  },
+  {
+   "pack": "code-swallow-code-v2",
+   "hub_id": "tokyotech-llm/swallow-code-v2",
+   "revision": "a98c80e3cc4150450f30b9eb8dd9d1e0097d1cfa",
+   "path": "stage5-auto-format/python/medium/train_0001.jsonl",
+   "file_bytes": 6985526772,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 2000,
+   "per_tag": {
+    "</think>": 1997,
+    "<think>": 2000,
+    "<|endoftext|>": 1
+   },
+   "fields_with_special": {
+    "Qwen3-14B_evaluation": 2000,
+    "old_text": 1
+   },
+   "fields_seen": {
+    "blob_id": 2000,
+    "directory_id": 2000,
+    "path": 2000,
+    "content_id": 2000,
+    "license_type": 2000,
+    "repo_name": 2000,
+    "snapshot_id": 2000,
+    "revision_id": 2000,
+    "branch_name": 2000,
+    "visit_date": 2000,
+    "revision_date": 2000,
+    "committer_date": 2000,
+    "src_encoding": 2000,
+    "language": 2000,
+    "extension": 1987,
+    "Qwen3-14B_evaluation": 2000,
+    "improved_text": 2000,
+    "improved_code": 1999,
+    "old_text": 2000,
+    "text": 1999,
+    "gha_event_created_at": 407,
+    "gha_created_at": 407,
+    "gha_language": 263,
+    "detected_licenses": 404,
+    "gha_license_id": 144,
+    "lint_report": 10
+   },
+   "affected": [
+    {
+     "doc": 1,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 2,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 3,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 4,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 5,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 6,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 7,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 8,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 9,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 10,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 11,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 12,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 13,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 14,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 15,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 16,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 17,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 18,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 19,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 20,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 21,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 22,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 23,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 24,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 25,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 26,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 27,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 28,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 29,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 30,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 31,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 32,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 33,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 34,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 35,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 36,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 37,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 38,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 39,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 40,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 41,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 42,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 43,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 44,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 45,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 46,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 47,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 48,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 49,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 50,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    }
+   ],
+   "seconds": 17.0
+  },
+  {
+   "pack": "code-swallow-code-v2",
+   "hub_id": "tokyotech-llm/swallow-code-v2",
+   "revision": "a98c80e3cc4150450f30b9eb8dd9d1e0097d1cfa",
+   "path": "stage5-auto-format/python/medium/train_0052.jsonl",
+   "file_bytes": 6941777753,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 2000,
+   "per_tag": {
+    "</think>": 1996,
+    "<think>": 2000
+   },
+   "fields_with_special": {
+    "Qwen3-14B_evaluation": 2000
+   },
+   "fields_seen": {
+    "blob_id": 2000,
+    "directory_id": 2000,
+    "path": 2000,
+    "content_id": 2000,
+    "detected_licenses": 425,
+    "license_type": 2000,
+    "repo_name": 2000,
+    "snapshot_id": 2000,
+    "revision_id": 2000,
+    "branch_name": 2000,
+    "visit_date": 2000,
+    "revision_date": 2000,
+    "committer_date": 2000,
+    "gha_license_id": 147,
+    "gha_event_created_at": 412,
+    "gha_created_at": 412,
+    "gha_language": 280,
+    "src_encoding": 2000,
+    "language": 2000,
+    "extension": 1985,
+    "Qwen3-14B_evaluation": 2000,
+    "improved_text": 2000,
+    "improved_code": 2000,
+    "old_text": 2000,
+    "text": 2000,
+    "lint_report": 16
+   },
+   "affected": [
+    {
+     "doc": 1,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 2,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 3,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 4,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 5,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 6,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 7,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 8,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 9,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 10,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 11,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 12,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 13,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 14,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 15,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 16,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 17,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 18,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 19,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 20,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 21,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 22,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 23,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 24,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 25,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 26,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 27,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 28,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 29,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 30,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 31,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 32,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 33,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 34,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 35,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 36,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 37,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 38,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 39,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 40,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 41,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 42,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 43,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 44,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 45,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 46,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 47,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 48,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 49,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 50,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    }
+   ],
+   "seconds": 19.3
+  },
+  {
+   "pack": "code-swallow-code-v2",
+   "hub_id": "tokyotech-llm/swallow-code-v2",
+   "revision": "a98c80e3cc4150450f30b9eb8dd9d1e0097d1cfa",
+   "path": "stage5-auto-format/python/medium/train_0102.jsonl",
+   "file_bytes": 7114643587,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 2000,
+   "per_tag": {
+    "</think>": 1996,
+    "<think>": 2000
+   },
+   "fields_with_special": {
+    "Qwen3-14B_evaluation": 2000
+   },
+   "fields_seen": {
+    "blob_id": 2000,
+    "directory_id": 2000,
+    "path": 2000,
+    "content_id": 2000,
+    "license_type": 2000,
+    "repo_name": 2000,
+    "snapshot_id": 2000,
+    "revision_id": 2000,
+    "branch_name": 2000,
+    "visit_date": 2000,
+    "revision_date": 2000,
+    "committer_date": 2000,
+    "src_encoding": 2000,
+    "language": 2000,
+    "extension": 1985,
+    "Qwen3-14B_evaluation": 2000,
+    "improved_text": 2000,
+    "improved_code": 2000,
+    "old_text": 2000,
+    "text": 2000,
+    "gha_event_created_at": 389,
+    "gha_created_at": 389,
+    "gha_language": 265,
+    "detected_licenses": 394,
+    "gha_license_id": 132,
+    "lint_report": 5
+   },
+   "affected": [
+    {
+     "doc": 1,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 2,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 3,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 4,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 5,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 6,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 7,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 8,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 9,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 10,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 11,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 12,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 13,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 14,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 15,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 16,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 17,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 18,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 19,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 20,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 21,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 22,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 23,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 24,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 25,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 26,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 27,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 28,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 29,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 30,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 31,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 32,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 33,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 34,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 35,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 36,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 37,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 38,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 39,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 40,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 41,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 42,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 43,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 44,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 45,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 46,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 47,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 48,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 49,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 50,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    }
+   ],
+   "seconds": 18.8
+  },
+  {
+   "pack": "code-swallow-code-v2",
+   "hub_id": "tokyotech-llm/swallow-code-v2",
+   "revision": "a98c80e3cc4150450f30b9eb8dd9d1e0097d1cfa",
+   "path": "stage5-auto-format/python/medium/train_0160.jsonl",
+   "file_bytes": 7092719506,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 2000,
+   "per_tag": {
+    "</think>": 1994,
+    "<think>": 2000
+   },
+   "fields_with_special": {
+    "Qwen3-14B_evaluation": 2000
+   },
+   "fields_seen": {
+    "blob_id": 2000,
+    "directory_id": 2000,
+    "path": 2000,
+    "content_id": 2000,
+    "license_type": 2000,
+    "repo_name": 2000,
+    "snapshot_id": 2000,
+    "revision_id": 2000,
+    "branch_name": 2000,
+    "visit_date": 2000,
+    "revision_date": 2000,
+    "committer_date": 2000,
+    "gha_event_created_at": 403,
+    "gha_created_at": 403,
+    "gha_language": 275,
+    "src_encoding": 2000,
+    "language": 2000,
+    "extension": 1986,
+    "Qwen3-14B_evaluation": 2000,
+    "improved_text": 2000,
+    "improved_code": 1999,
+    "old_text": 2000,
+    "text": 1999,
+    "detected_licenses": 405,
+    "gha_license_id": 140,
+    "lint_report": 9
+   },
+   "affected": [
+    {
+     "doc": 1,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 2,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 3,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 4,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 5,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 6,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 7,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 8,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 9,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 10,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 11,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 12,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 13,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 14,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 15,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 16,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 17,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 18,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 19,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 20,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": [
+      128512,
+      128601
+     ]
+    },
+    {
+     "doc": 21,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 22,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 23,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 24,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 25,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 26,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 27,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 28,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 29,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 30,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 31,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 32,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 33,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 34,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 35,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 36,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 37,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 38,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 39,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 40,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 41,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 42,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 43,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 44,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 45,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 46,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 47,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 48,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 49,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    },
+    {
+     "doc": 50,
+     "tags": [
+      "</think>",
+      "<think>"
+     ],
+     "special_ids_in_encoding": null
+    }
+   ],
+   "seconds": 20.2
+  },
+  {
+   "pack": "math-nemotron-cc-math",
+   "hub_id": "nvidia/Nemotron-CC-Math-v1",
+   "revision": "397a2502f2028c659ba411a6c4935b464a7f03aa",
+   "path": "3/part_000000.parquet",
+   "file_bytes": 1899869110,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "math-nemotron-cc-math",
+   "hub_id": "nvidia/Nemotron-CC-Math-v1",
+   "revision": "397a2502f2028c659ba411a6c4935b464a7f03aa",
+   "path": "4plus_MIND/part_000025.parquet",
+   "file_bytes": 1008840805,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "math-nemotron-cc-math",
+   "hub_id": "nvidia/Nemotron-CC-Math-v1",
+   "revision": "397a2502f2028c659ba411a6c4935b464a7f03aa",
+   "path": "4plus_MIND/part_000089.parquet",
+   "file_bytes": 469423050,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "math-nemotron-cc-math",
+   "hub_id": "nvidia/Nemotron-CC-Math-v1",
+   "revision": "397a2502f2028c659ba411a6c4935b464a7f03aa",
+   "path": "4plus/part_000007.parquet",
+   "file_bytes": 1279148905,
+   "status": "no access",
+   "error": "GatedRepoError: 403 Client Error."
+  },
+  {
+   "pack": "math-swallow-math-v2",
+   "hub_id": "tokyotech-llm/swallow-math-v2",
+   "revision": "b59a686bca9bb92e290f558ea7dcd73ec707b602",
+   "path": "stage3-qa/train-00000-Qwen3-235B-A22B-Thinking-2507-FP8.jsonl",
+   "file_bytes": 386975518,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 0,
+   "per_tag": {},
+   "fields_with_special": {},
+   "fields_seen": {
+    "text": 2000
+   },
+   "affected": [],
+   "seconds": 1.4
+  },
+  {
+   "pack": "math-swallow-math-v2",
+   "hub_id": "tokyotech-llm/swallow-math-v2",
+   "revision": "b59a686bca9bb92e290f558ea7dcd73ec707b602",
+   "path": "stage3-qa/train-00082-Qwen3-235B-A22B-Thinking-2507-FP8.jsonl",
+   "file_bytes": 391157643,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 0,
+   "per_tag": {},
+   "fields_with_special": {},
+   "fields_seen": {
+    "text": 2000
+   },
+   "affected": [],
+   "seconds": 0.9
+  },
+  {
+   "pack": "math-swallow-math-v2",
+   "hub_id": "tokyotech-llm/swallow-math-v2",
+   "revision": "b59a686bca9bb92e290f558ea7dcd73ec707b602",
+   "path": "stage3-textbook/train-00023-Qwen3-235B-A22B-Thinking-2507-FP8.jsonl",
+   "file_bytes": 783549353,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 0,
+   "per_tag": {},
+   "fields_with_special": {},
+   "fields_seen": {
+    "text": 2000
+   },
+   "affected": [],
+   "seconds": 1.5
+  },
+  {
+   "pack": "math-swallow-math-v2",
+   "hub_id": "tokyotech-llm/swallow-math-v2",
+   "revision": "b59a686bca9bb92e290f558ea7dcd73ec707b602",
+   "path": "stage3-textbook/train-00127-Qwen3-235B-A22B-Thinking-2507-FP8.jsonl",
+   "file_bytes": 135683370,
+   "status": "read",
+   "docs": 2000,
+   "docs_with_special": 0,
+   "per_tag": {},
+   "fields_with_special": {},
+   "fields_seen": {
+    "text": 2000
+   },
+   "affected": [],
+   "seconds": 1.2
+  }
+ ]
+}
