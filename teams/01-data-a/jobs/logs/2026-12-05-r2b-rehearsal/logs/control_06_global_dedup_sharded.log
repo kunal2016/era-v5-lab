@@ -22,18 +22,18 @@
  "stage_seconds": {
   "plan": 0.1,
   "h1": 0.0,
-  "lsh": 2.1,
-  "verify": 0.0,
-  "dedup": 1.1
+  "lsh": 2.0,
+  "verify": 0.1,
+  "dedup": 1.0
  },
- "wall_seconds": 3.5,
+ "wall_seconds": 3.3,
  "peak_rss_mb": {
-  "main": 145.4,
+  "main": 145.8,
   "largest_worker": 0.0
  }
 }
 indic-hi: 96 documents in 1 parts, 0 dropped
 web: 198 documents in 2 parts, 99 dropped
-real 3.93
-user 2.18
+real 3.71
+user 2.02
 sys 0.35

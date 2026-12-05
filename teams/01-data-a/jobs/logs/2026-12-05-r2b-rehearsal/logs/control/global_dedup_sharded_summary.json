@@ -142,7 +142,7 @@
       "cap_b": null,
       "parts": 1,
       "documents": 96,
-      "signature_bytes": 447673,
+      "signature_bytes": 447674,
       "dropped": 0,
       "lsh": {
         "word": {
@@ -175,17 +175,17 @@
       "jobs": {
         "lsh_map": {
           "jobs": 64,
-          "seconds": 0.147,
+          "seconds": 0.137,
           "max_peak_rss_mb": 66.3
         },
         "lsh_reduce": {
           "jobs": 64,
-          "seconds": 0.09,
+          "seconds": 0.095,
           "max_peak_rss_mb": 66.3
         },
         "verify": {
           "jobs": 2,
-          "seconds": 0.011,
+          "seconds": 0.012,
           "max_peak_rss_mb": 66.3
         }
       }
@@ -227,17 +227,17 @@
       "jobs": {
         "lsh_map": {
           "jobs": 64,
-          "seconds": 0.2,
+          "seconds": 0.209,
           "max_peak_rss_mb": 66.3
         },
         "lsh_reduce": {
           "jobs": 64,
-          "seconds": 0.098,
+          "seconds": 0.099,
           "max_peak_rss_mb": 66.3
         },
         "verify": {
           "jobs": 2,
-          "seconds": 0.01,
+          "seconds": 0.013,
           "max_peak_rss_mb": 66.3
         }
       }
@@ -246,13 +246,13 @@
   "jobs": {
     "h1_map": {
       "jobs": 1,
-      "seconds": 0.022,
+      "seconds": 0.017,
       "max_peak_rss_mb": 64.9
     },
     "h1_reduce": {
       "jobs": 1,
-      "seconds": 0.003,
-      "max_peak_rss_mb": 65.0
+      "seconds": 0.002,
+      "max_peak_rss_mb": 65.1
     }
   },
   "qualifying_pairs_by_rule": {
@@ -337,13 +337,13 @@
   "stage_seconds": {
     "plan": 0.1,
     "h1": 0.0,
-    "lsh": 2.1,
-    "verify": 0.0,
-    "dedup": 1.1
+    "lsh": 2.0,
+    "verify": 0.1,
+    "dedup": 1.0
   },
-  "wall_seconds": 3.5,
+  "wall_seconds": 3.3,
   "peak_rss_mb": {
-    "main": 145.4,
+    "main": 145.8,
     "largest_worker": 0.0
   },
   "versions": {
