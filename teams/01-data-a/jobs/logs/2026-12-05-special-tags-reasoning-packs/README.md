@@ -4,39 +4,66 @@ TSAI on #1472: "Sample v0 has no reasoning-trace packs, so run count_special.py 
 the NVIDIA code and math packs before they are downloaded, and post the numbers." (Team 3's #1470: the literal text
 `<think>`, `</think>` and `<tool_call>` encodes to special ids, which `verify_shards` refuses inside a document.)
 
+**Partial evidence.** Three of the six packs are measured; the three NVIDIA packs and the production encoder are pending
+(below). No cleaner or writer policy changes until TSAI rules.
+
 ## Result
 
 Four files a pack, spread over Team 2's file list at the pinned revision; the first 2,000 documents of each, streamed
 from the Hub (no file downloaded whole); every one of the release tokenizer's 356 special added tokens checked.
 
-| Pack | Documents read | With a special tag | Where the tags are |
+**Literal count** (every document read; a document counts once if any field holds the literal text of a special token):
+
+| Pack | Documents read | Any field | Converter field `text` |
 |---|---:|---:|---|
-| `code-opc-annealing` (algorithmic, code snippets, QA) | 8,000 | 0 | - |
-| `math-swallow-math-v2` (stage3 QA and textbook, written by a Thinking model) | 8,000 | 0 | - |
-| `code-swallow-code-v2` (stage5 auto-format, Python) | 8,000 | 8,000 | **not in the code**: `Qwen3-14B_evaluation` (all 8,000: `<think>`, and `</think>` in 7,983) and `old_text` (1: `<\|endoftext\|>`) |
-| `code-nemotron-code-v2`, `code-nemotron-cc-code`, `math-nemotron-cc-math` | 0 | not measured | gated: the account gets 403 on all 12 files |
+| `code-opc-annealing` | 8,000 | 0 | nonempty 8,000; **0** with a special text |
+| `math-swallow-math-v2` | 8,000 | 0 | nonempty 8,000 (the only field); **0** |
+| `code-swallow-code-v2` | 8,000 | 8,000 | nonempty 7,998, empty 2 (null 0, missing 0); **0** |
+| `code-nemotron-code-v2`, `code-nemotron-cc-code`, `math-nemotron-cc-math` | 0 | pending | gated: 403 on all 12 files |
 
-**In the document text, the sampled reasoning sources hold no `<think>` or `<tool_call>`.** Swallow code's records have
-26 fields: the code is in `text`, `improved_code` and `improved_text` (0 tags in each), and the tags are in
-`Qwen3-14B_evaluation`, a grader model's review with its thinking, which is metadata. **So the Swallow code converter
-must take the code field (`text`) and never `Qwen3-14B_evaluation`**: taken as text, every document would be refused.
-Swallow math's files hold one field, `text`, with no tag.
+Swallow code's 8,000 are all in fields that are not the code: `Qwen3-14B_evaluation` (8,000: `<think>` in all,
+`</think>` in 7,983), a grader model's review with its thinking, and `old_text` (1: `<|endoftext|>`). `text`,
+`improved_code` and `improved_text` hold 0. Per field and per file, the counts of nonempty, empty (whitespace only), null
+and missing values are in the JSON (`fields`).
 
-The NVIDIA packs need an account with access to measure (run the same command with `--packs` and the three pack ids).
+**Encoding check** (a separate, smaller measurement: the first 20 affected documents of each file, 80 for Swallow code
+and none for the other two packs, which have no affected document): each field holding a tag is encoded as the shard
+writer encodes (`add_special_tokens=False`, special tokens split). 80 of 80 give special ids, all in
+`Qwen3-14B_evaluation`: 128512 (`<think>`) and 128601 (`</think>`). The literal count above is not an encoding count:
+for the other affected documents the ids are not computed.
+
+## Converter mapping (TSAI ruling on #1474)
+
+Swallow code: the converter takes `text` only, never `Qwen3-14B_evaluation`. A record whose `text` is empty, null or
+missing (2 of 8,000 in this sample, both empty) is dropped; it does not fall back to `improved_code`, `improved_text` or
+grader metadata. Any other field enters the shard text only after TSAI approves it in a PR and this count is repeated for
+that field (`--field PACK=FIELD`). The mapping is to be confirmed with the B2 owner in the converter's PR.
+
+## Pending
+
+- The three NVIDIA packs: need an authorized worker with access to the gated repos (coordinated with TSAI); the same
+  command with `--packs code-nemotron-code-v2 code-nemotron-cc-code math-nemotron-cc-math` and a fresh `--out`.
+- Production encoder coverage: this checks the release `tokenizer.json` with the `tokenizers` library on a sample; the
+  production shard writer's own encode over full packs is not measured here.
 
 ## How
 
 `sample_special.py` (this folder): the files come from `teams/02-data-b/supply/source_list_v1_files*.csv` (hub id,
-pinned revision, path), four a pack, evenly spread over its list. JSON lines: the first 2,000 lines, every string field
-scanned, the fields that hold a tag counted (`fields_with_special`) and every field present listed (`fields_seen`).
-Parquet: row groups until 2,000 documents, the `text` column. An affected document is encoded as the shard writer
-encodes (`add_special_tokens=False`, special tokens split) and its special ids recorded (128512 and 128601 for the
-Swallow code evaluations). Counts, field names and ids only: no text.
+pinned revision, path), four a pack, evenly spread over its list. JSON lines: the first 2,000 lines, every field read
+(nested values joined). Parquet: row groups until 2,000 documents, the `text` column. A per-file result is reused on a
+rerun only if it was read with the same revision, tokenizer sha256, `--docs` and `--encode-max`; refusals and errors are
+always tried again (a network error once more within the run). `--evidence` writes the complete JSON below directly
+(no timings, no Hub request ids), so the same inputs give the same file. Counts, field names and ids only: no text.
 
-    python teams/01-data-a/jobs/logs/2026-12-05-special-tags-reasoning-packs/sample_special.py --out <dir> --plan
-    python teams/01-data-a/jobs/logs/2026-12-05-special-tags-reasoning-packs/sample_special.py --out <dir>
+    python -m pytest -q -p no:cacheprovider teams/01-data-a/jobs/logs/2026-12-05-special-tags-reasoning-packs/test_sample_special.py
+    python teams/01-data-a/jobs/logs/2026-12-05-special-tags-reasoning-packs/sample_special.py --out <fresh dir> --plan
+    python teams/01-data-a/jobs/logs/2026-12-05-special-tags-reasoning-packs/sample_special.py --out <fresh dir> \
+      --field code-swallow-code-v2=text \
+      --evidence teams/01-data-a/jobs/logs/2026-12-05-special-tags-reasoning-packs/special_tags_reasoning_packs.json
 
-`special_tags_reasoning_packs.json`: per pack and per file (path, revision, documents, tags, fields, special ids, or why
-not read). `run.log`: the run's output. Run on a Windows laptop, CPU, logged in to the Hub; about 2 minutes. Tokenizer:
-`teams/03-tokenizer/release/tokenizer.json`, sha256 `e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b`.
-Sample v0's count (10 documents, end-of-text and pad tags only) is in `jobs/logs/2026-12-05-special-tags-sample-v0/` (#1472).
+`test_sample_special.py`: 5 CPU tests with a local stand-in for the Hub (literal and field counts, the capped encoding
+check, cache reuse only on a matching key, refusals retried and the evidence byte-identical on a rerun, Parquet nulls).
+`special_tags_reasoning_packs.json`: summary per pack, then every file's record. `run.log`: the run's output. Run on a
+Windows laptop, CPU, logged in to the Hub; about 2 minutes. Tokenizer: `teams/03-tokenizer/release/tokenizer.json`,
+sha256 `e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b`. Sample v0's count (10 documents, end-of-text
+and pad tags only) is in `jobs/logs/2026-12-05-special-tags-sample-v0/` (#1472).
