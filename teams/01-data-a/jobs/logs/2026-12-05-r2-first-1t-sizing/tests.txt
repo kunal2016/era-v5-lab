@@ -1,0 +1,2 @@
+$ python3 -B -m pytest teams/01-data-a/dedup/tests -q
+433 passed, 7 skipped in 29.31s

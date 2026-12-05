@@ -11,19 +11,10 @@ the #1298 review; projections are labelled as such, and give ranges where one sa
 |---|---:|---:|---:|---:|---:|
 | en-fineweb-edu + math-finemath, both splits (`fwfm_signature_size.txt`) | 100,940 | 207.7 MB | 729.9 MB | 7.2 KB | 3.5x |
 | All 38 packs of sample v0 (#1339 review, format 2) | 1,432,487 | | 8,407,946,979 B (8.4 GB) | 5.87 KB | 4.39x |
-| A small cleaned run of all 38 packs, 86 parts, signed in format 3 (`signature_size.txt`, 5 Dec) | 14,106 | | 82,945,247 B | 5.88 KB | |
 
 On all 38 packs the word 5-gram hashes are 54% of the bytes (8 bytes per word of cleaned text, kept so the global job never
 reads text) and the code-token hashes 21%; the signatures themselves are 1 KB per document (128 x uint64). Prose-heavy
 packs sit at the top of the range. **Per part: 5.9 to 7.2 KB x documents per part.**
-
-**From 5.4 to 5.9 KB per document (TSAI, #1398).** The has-url file is not the reason. The plan first said 5.4 KB from
-the full-sample total reported in the #1298 review, "7.8 GB" (7.8e9 B / 1,432,487 = 5,445 B). The #1339 review then
-counted the full sample's format-2 files to the byte: 8,407,946,979 B, which is 7.83 GiB, so "7.8 GB" was GiB. Per document that
-is 5,869 B, 5.87 KB. Format 3 (#1390) adds one has-url file per part, a 128-byte header and one byte per document. Measured
-with `signature_size.py` on 86 parts of all 38 packs (`jobs/logs/2026-12-05-r2-signature-size/`): the has-url files are
-25,114 B = 14,106 documents + 128 x 86 parts, 1.8 B per document on these small parts (0.03%) and 1.0 B at production
-part sizes. All files together are 5,880 B per document there, close to the full sample's 5,869 B.
 
 | Documents per part | Per part | 1,200 parts |
 |---:|---:|---:|
@@ -139,6 +130,33 @@ to the one-worker job's.
 
 The scope decision cuts the size of each job before any of this: within-pack or per-language dedup (as FineWeb-2) runs one
 job per group, and every group but English is far below one worker's limit. That decision is TSAI's (asked in G1, 3 Dec).
+
+## 4. The first 1T tokens (estimated from the supply tables)
+
+Dedup sees each unique document once, however often training reads it, so its size is set by the unique supply the run
+reads: each lane's one-read cap in G1's first-1T supply-gap analysis (#1433, `mix/first_1t_supply_gap/lanes.csv`).
+`first_1t_sizing.py` turns those tokens into documents with tokens per document from `supply/dataset_list.csv`
+(token-weighted over each lane's inventory packs) and prints the inputs' sha256
+(`jobs/logs/2026-12-05-r2-first-1t-sizing/`). Raw p1536 estimates, before cleaning.
+
+| Lane | Unique tokens (one-read cap) | Tokens per document | Documents | One worker? |
+|---|---:|---:|---:|---|
+| Real web text (en-fineweb-edu) | 220 B | 1,029 | 214 M | no |
+| Real code | 85.2 B | 1,117 | 76 M | no |
+| Indic, 10 languages, each its own group | 52.8 B | 455 to 2,731 | 65 M (largest: hi 11 M) | yes, per language |
+| Math | 100 B | 1,769 | 57 M | no |
+| Science | 50 B | 5,749 | 9 M | yes |
+| Code-adjacent | 1.4 B | 947 | 1.5 M | yes |
+| Synthetic code and text | 0 (no supply admitted) | | 0 | |
+| **Total** | **509 B** | | **422 M** | |
+
+If all 1,000 B of demand were met with unique data, about 885 M documents.
+
+One global job over 422 M documents would need 2.5 to 3.0 TB of signature files, about 530 GB of memory at 21x6 and 16 to
+20 h only to read the signature files (sections 1 and 2), against a one-worker limit of 20 M documents (about 40 M after
+the Linux full-sample check). Each Indic language, science and code-adjacent fit one worker. Web, code and math do not,
+even as groups of their own, and en-fineweb-edu alone is about 214 M. **So the first 1T needs the sharded job of section
+3 (R2b) whatever the scope**; a per-language or per-lane scope only decides how many independent jobs there are.
 
 ## What exists now and what comes next
 

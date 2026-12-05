@@ -1,0 +1,27 @@
+$ python3 -B teams/01-data-a/dedup/first_1t_sizing.py
+input teams/01-data-a/mix/first_1t_supply_gap/lanes.csv  sha256 fbd71a1a3ca9847f3efe0c58cdb3d9eda3db3f0a7c956b53aeea1216b70058bf
+input teams/01-data-a/mix/first_1t_supply_gap/sources.csv  sha256 e29b0ecac819e6c3c6f18d2b76d6f2564b0b542df122efd2dde682e936fdd0eb
+input teams/01-data-a/supply/dataset_list.csv  sha256 f07e101da34152c17e6c548ffd8e43b04d4d7bf051b2d1d8f439b269811023d5
+
+lane             lang  unique B  tok/doc   docs M  fits 1 worker  basis
+real code                 85.20     1117     76.3             no  supply list part 'code'
+synthetic code             0.00     1117      0.0            yes  supply list part 'code'
+code-adjacent              1.40      947      1.5            yes  supply list part 'code-adjacent'
+real web text            220.00     1029    213.8             no  inventory packs: en-fineweb-edu
+synthetic text             0.00     1133      0.0            yes  supply list part 'English real'
+math                     100.00     1769     56.5             no  inventory packs: math-finemath, math-megamath
+science                   50.00     5749      8.7            yes  inventory packs: sci-finepdfs
+Indic            hi       12.40     1109     11.2            yes  inventory packs: ind-hi-fw2, ind-hi-hplt, ind-hi-sangraha-s, ind-hi-sangraha-v
+Indic            bn        7.70      761     10.1            yes  inventory packs: ind-bn-fw2, ind-bn-sangraha-v
+Indic            te        7.30      851      8.6            yes  inventory packs: ind-te-fw2, ind-te-sangraha-s, ind-te-sangraha-v
+Indic            kn        7.40      829      8.9            yes  inventory packs: ind-kn-fw2, ind-kn-sangraha-s, ind-kn-sangraha-v
+Indic            ta        7.30      783      9.3            yes  inventory packs: ind-ta-fw2, ind-ta-sangraha-s, ind-ta-sangraha-v
+Indic            mr        6.10      623      9.8            yes  inventory packs: ind-mr-fw2, ind-mr-sangraha-v
+Indic            gu        1.56      728      2.1            yes  inventory packs: ind-gu-fw2
+Indic            sa        0.06     2731      0.0            yes  inventory packs: ind-sa-fw2
+Indic            ml        2.38      708      3.4            yes  inventory packs: ind-ml-fw2
+Indic            or        0.60      455      1.3            yes  inventory packs: ind-or-fw2
+
+unique tokens 509.4 B -> documents 422 M (if all 1000 B of demand were unique: 885 M)
+one global job, one-read supply: signature files 2.5 to 3.0 TB; memory 531 GB (21x6); reading 16 to 20 h at 43 MB/s; one worker holds 20 M (40 M after the Linux check)
+one global job, all demand unique: signature files 5.2 to 6.4 TB; memory 1116 GB (21x6); reading 34 to 41 h at 43 MB/s; one worker holds 20 M (40 M after the Linux check)
