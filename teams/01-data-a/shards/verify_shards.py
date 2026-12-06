@@ -33,7 +33,9 @@ For each shard:
 With a summary (shards_summary.json in --out): the shards it lists as written are the shards in --out, with its docs and
 tokens; a written part's tokenizer_sha256 (R5) is its shards' manifests' and the summary settings'. An entry written
 before R5 has none; in a summary written with R5 (its settings record header_sha256_slots) a written part without one is
-named. Needs numpy, pyarrow and tokenizers (no torch).
+named. The summary's recorded settings (vocab size, EOS id, special start and end, forced rows with their start and strings, tokenizer
+sha256) must be the spec given: a rerun of run_shards.py refuses other settings, and this check does the same later, on its own. A setting
+the summary does not record (a summary from before it existed) is not compared. Needs numpy, pyarrow and tokenizers (no torch).
 """
 import sys
 sys.dont_write_bytecode = True
@@ -81,8 +83,9 @@ class ShardSpec(NamedTuple):
     ids above them, gives both. forced_rows ids from forced_start on are forced rows, the placeholder text of masked data
     (TSAI, Lab 6; on indic3: 12 rows at 1,131,072 to 1,131,083, with Indic rows after them). The range is explicit, with no
     default: forced_start, forced_rows and forced_file (the dictionary's spec.json or MANIFEST.json, whose
-    forced_placeholders list gives each row's text) are given together or not at all. They are ordinary ids: a document
-    that holds one is written (forced_row_problems checks the tokenizer agrees)."""
+    forced_placeholders list gives each row's text) are given together or not at all. forced_words is that list, read once
+    by make_spec (a file that changes afterwards changes nothing here). They are ordinary ids: a document that holds one is
+    written (forced_row_problems checks the tokenizer agrees)."""
     vocab_size: int
     eos_id: int
     tokenizer_sha256: str
@@ -91,6 +94,7 @@ class ShardSpec(NamedTuple):
     forced_rows: int = 0
     forced_start: Optional[int] = None
     forced_file: Optional[str] = None
+    forced_words: tuple = ()
 
 
 def forced_placeholders(path):
@@ -110,7 +114,7 @@ def forced_placeholders_sha256(spec):
     records this, not the file's path, so a rerun with other strings is refused."""
     if not spec.forced_rows:
         return None
-    return hashlib.sha256(json.dumps(list(forced_placeholders(spec.forced_file)), ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return hashlib.sha256(json.dumps(list(spec.forced_words), ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def make_spec(vocab_size, eos_id, tokenizer_sha256, special_start=None, special_end=None, forced_rows=0, forced_start=None, forced_file=None):
@@ -128,13 +132,15 @@ def make_spec(vocab_size, eos_id, tokenizer_sha256, special_start=None, special_
         raise ValueError(f"special end {special_end!r} needs a special start below it and may not pass the vocab size {vocab_size}")
     if special_end == vocab_size:  # the same block as no special_end: one spelling, so settings and summaries agree
         special_end = None
-    forced_rows = forced_rows or 0
-    if not isinstance(forced_rows, int) or isinstance(forced_rows, bool) or forced_rows < 0:
+    if not isinstance(forced_rows, int) or isinstance(forced_rows, bool) or forced_rows < 0:  # no `or 0`: False, 0.0, "" or [] are not "none"
         raise ValueError(f"forced rows {forced_rows!r} is not a whole number, 0 or more")
+    if forced_file is not None and (not isinstance(forced_file, (str, Path)) or not str(forced_file).strip()):
+        raise ValueError(f"forced rows: the placeholders file {forced_file!r} is not a path (a non-empty string)")
+    words = ()
     if not forced_rows:
         if forced_start is not None or forced_file is not None:
             raise ValueError("forced rows: --forced-start and --forced-placeholders are given without --forced-rows")
-        forced_start = forced_file = None
+        forced_start = None
     else:
         if forced_start is None or forced_file is None:
             raise ValueError(f"forced rows {forced_rows}: they need the first id (--forced-start, in a pipeline config forced_start) and the "
@@ -147,11 +153,11 @@ def make_spec(vocab_size, eos_id, tokenizer_sha256, special_start=None, special_
         if forced_start <= eos_id < end or (block and forced_start < block[1] and block[0] < end):
             raise ValueError(f"forced rows {forced_start} to {end - 1} overlap the EOS {eos_id} or the reserved block "
                              f"{block[0] if block else 'none'} to {block[1] - 1 if block else 'none'} (give --special-end below them)")
-        words = forced_placeholders(forced_file)
+        words = forced_placeholders(forced_file)  # read once: the spec keeps these strings, whatever the file does afterwards
         if len(words) != forced_rows:
             raise ValueError(f"forced rows {forced_rows}: {forced_file} lists {len(words)} forced_placeholders")
         forced_file = str(forced_file)
-    return ShardSpec(vocab_size, eos_id, tokenizer_sha256, special_start, special_end, forced_rows, forced_start, forced_file)
+    return ShardSpec(vocab_size, eos_id, tokenizer_sha256, special_start, special_end, forced_rows, forced_start, forced_file, words)
 
 
 def add_spec_arguments(ap):
@@ -199,8 +205,10 @@ def forced_row_problems(tok, spec):
     that row (so a range that points at other rows, such as Indic rows, is named), and that text must encode back to the row
     alone (the encoder writes the row for the placeholder, never merged with a neighbour)."""
     problems, specials = [], {i for i, t in tok.get_added_tokens_decoder().items() if t.special}
-    words = forced_placeholders(spec.forced_file) if spec.forced_rows else ()
-    for i, want in zip(range(spec.forced_start or 0, (spec.forced_start or 0) + spec.forced_rows), words):
+    words, start = spec.forced_words, spec.forced_start or 0
+    if len(words) != spec.forced_rows:  # make_spec keeps them equal; a spec built another way must not leave rows unchecked
+        return [f"forced rows: the spec has {spec.forced_rows} forced rows and {len(words)} placeholder strings"]
+    for i, want in zip(range(start, start + spec.forced_rows), words, strict=True):
         text = tok.decode([i], skip_special_tokens=False)
         if i in specials:
             problems.append(f"forced row {i} {text!r} is marked special: documents with masked data would be left out")
@@ -219,6 +227,19 @@ def special_ids(tok, spec):
     spec.special_start to spec.special_end, or to the end of the vocabulary (when there is one)."""
     block = range(spec.special_start, spec.special_end or spec.vocab_size) if spec.special_start is not None else ()
     return {i for i, t in tok.get_added_tokens_decoder().items() if t.special} | {spec.eos_id} | set(block)
+
+
+RECORDED_SPEC_FIELDS = ("vocab_size", "eos_id", "special_start", "special_end", "forced_rows", "forced_start", "tokenizer_sha256")  # a ShardSpec's fields that run_shards.py records
+
+
+def settings_problems(summary, spec):
+    """What the summary's recorded settings (run_shards.py's settings_of) say differently from the spec given, one line each. A
+    setting the summary does not record (a summary from before it existed) is not compared; no summary, or no settings: none."""
+    rec = summary.get("settings") if isinstance(summary, dict) else None
+    if not isinstance(rec, dict):
+        return []
+    have = {**{k: getattr(spec, k) for k in RECORDED_SPEC_FIELDS}, "forced_placeholders_sha256": forced_placeholders_sha256(spec)}
+    return [f"the summary's {k} is {rec[k]!r}, the spec given says {have[k]!r}" for k in have if k in rec and rec[k] != have[k]]
 
 
 def summary_shards(summary):
@@ -449,6 +470,8 @@ def verify(out, manifest, tokenizer, table=pack_table.TABLE, summary=None, *, sp
         check_shard(out, sid, m, ctx, bad, hashes)
 
     if summary is not None:
+        for p in settings_problems(summary, spec):
+            bad(None, p)
         listed = summary_shards(summary)
         for sid in sorted(set(listed) - set(manifests)):
             bad(sid, "the summary lists it as written, but there is no shard manifest for it")
