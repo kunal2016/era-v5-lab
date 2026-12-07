@@ -34,6 +34,13 @@ STACK = [  # stack-v3: a repository holds a list of files
 PES2O = [{"id": "p1", "text": "Abstract. We study X.", "source": "s2orc", "added": "2022"}, {"id": "p2", "text": "Another paper.", "source": "s2ag"}]
 KAGGLE = [{"file_id": "k1", "text": "import numpy as np\n"}, {"file_id": "k2", "text": "df.head()\n"}]
 
+COMMIT = {"commit": "1dbeb18b49407a0bcc466390f0c54ec44b80a1a2", "old_file": "release/SuperTMXMerge.bat", "new_file": "release/SuperTMXMerge.bat",
+          "old_contents": "@echo off\n\nstart /min java -jar %~dp0SuperTMXMerge.jar %*\n",
+          "new_contents": "@echo off\n\nstart /b /wait java -jar %~dp0SuperTMXMerge.jar %*\n",
+          "subject": "Improve Windows .bat launcher: waits for close, no console",
+          "message": "Improve Windows .bat launcher: waits for close, no console\n", "lang": "Batchfile", "license": "lgpl-2.1",
+          "repos": "amake/SuperTMXMerge"}  # a real row of bigcode/commitpackft data/batchfile/data.jsonl
+
 
 def jsonl(rows):
     return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows).encode("utf-8")
@@ -130,6 +137,33 @@ class General(unittest.TestCase):
         (self.raw / "n.jsonl").write_bytes(jsonl([{"text": text, "id": "1"}]))
         _, rows = self.go("p--d__n.jsonl", "h")
         self.assertEqual(rows[0]["text"], text)
+
+    def test_meta_drop_leaves_a_large_column_out_of_meta(self):
+        (self.raw / "h.jsonl").write_bytes(jsonl([{"text": "t1", "id": "1", "xml": "<doc>t1</doc>", "keep": 7}]))
+        claim, rows = self.go("p--d__h.jsonl", "h", "--meta-drop", "xml")
+        meta = json.loads(rows[0]["meta"])
+        self.assertEqual((meta["keep"], "xml" in meta, "text" in meta), (7, False, False))
+        self.assertEqual(claim["settings"]["meta_drop"], ["xml"])
+
+    def test_a_file_name_can_send_the_part_to_heldout(self):
+        (self.raw / "validation-00000-of-00002.json.gz").write_bytes(gzip.compress(jsonl(PES2O)))
+        (self.raw / "train-00000-of-00020.json.gz").write_bytes(gzip.compress(jsonl(PES2O)))
+        for name, folder in (("validation-00000-of-00002.json.gz", "heldout"), ("train-00000-of-00020.json.gz", "train")):
+            claim, _ = self.go(f"sci-pes2o--data__v2__{name}", "allenai/peS2o", "--heldout-name", "validation")
+            self.assertTrue(claim["part"].startswith(f"{folder}/sci-pes2o/"), claim["part"])
+
+    def test_commit_mode_makes_one_document_per_commit_row_and_a_cap_drops_the_long_ones(self):
+        long_row = dict(COMMIT, commit="f" * 40, new_contents="x = 1\n" * 20000, subject="Long one", message="Long one\n")
+        (self.raw / "data.jsonl").write_bytes(jsonl([COMMIT, long_row, dict(COMMIT, subject="Other", message="Other\n\nBody here.\n", commit="e" * 40)]))
+        claim, rows = self.go("cadj-commits--data__batchfile__data.jsonl", "bigcode/commitpackft", "--meta-drop", "old_contents",
+                              "--meta-drop", "new_contents", "--max-text-bytes", "65536", text="@commit", ident="commit", lang="code")
+        self.assertEqual((claim["source_rows"], claim["rows"], claim["too_long_rows"]), (3, 2, 1))
+        self.assertEqual(rows[0]["text"], "Improve Windows .bat launcher: waits for close, no console\n\n"
+                         "--- release/SuperTMXMerge.bat -> release/SuperTMXMerge.bat\n@@ -1,3 +1,3 @@\n @echo off\n \n"
+                         "-start /min java -jar %~dp0SuperTMXMerge.jar %*\n+start /b /wait java -jar %~dp0SuperTMXMerge.jar %*\n")
+        self.assertTrue(rows[1]["text"].startswith("Other\n\nBody here.\n\n--- "))  # the message already starts with the subject
+        meta = json.loads(rows[0]["meta"])
+        self.assertEqual((meta["_id"], meta["subject"], "old_contents" in meta, "new_contents" in meta), (COMMIT["commit"], COMMIT["subject"], False, False))
 
     def test_stops_leave_no_part(self):
         pq.write_table(pa.Table.from_pylist(EDU), self.raw / "f.parquet")
