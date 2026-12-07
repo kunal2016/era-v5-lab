@@ -533,3 +533,19 @@ def test_verify_shards_takes_every_flag_of_dictionary_mode(indic3_config, monkey
     assert str(ns.encoder) == cfg["shards"]["encoder"] and ns.threads == 8 and ns.forced_rows == 12
     assert str(ns.byte_table) == cfg["shards"]["byte_table"] and ns.byte_table_sha256 == "b" * 64
     assert mod.byte_table.arguments_problem(ns) is None   # verify_shards.py's own check: the mode has its byte table
+
+
+def test_with_keep_sample_puts_the_keep_stage_last_once_with_the_shards_stages_input_as_final():
+    stages = [{"name": n, "cmd": ["x"]} for n in ("part", "clean", "shards")]
+    spec = {"stages": stages, "upload": ["*.bin", "*.json"], "skip": ["*.dump.md", "*.log"]}
+    once = vs.with_keep_sample(spec)
+    assert [s["name"] for s in once["stages"]] == ["part", "clean", "shards", "keep_sample"]
+    cmd = once["stages"][-1]["cmd"]
+    assert cmd[cmd.index("--final") + 1] == "{in}/../01-clean" and cmd[cmd.index("--sample") + 1] == vs.SAMPLE_PLACEHOLDER
+    assert once["upload"] == ["*.bin", "*.json", "*.parquet", "*.dump.md"] and once["skip"] == ["*.log"]
+    assert vs.with_keep_sample(once) == once and spec["stages"] == stages   # idempotent; the input is not changed
+    f2 = vs.with_keep_sample({"stages": [{"name": n, "cmd": []} for n in ("clean", "f2", "shards")]})
+    assert "{in}/../01-f2" in f2["stages"][-1]["cmd"] and "upload" not in f2
+    for bad in (["clean"], ["shards"], ["clean", "shards", "other"]):
+        with pytest.raises(ValueError, match="follows the shards stage"):
+            vs.keep_sample_stage([{"name": n} for n in bad])

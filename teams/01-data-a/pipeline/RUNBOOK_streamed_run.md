@@ -25,7 +25,7 @@ result are written in the receipt (steps 2, 3 and 8).
 | `$DICT_DIR`, `$ENCODER_BINARY`, `$THREADS`, `$BYTE_TABLE_DIR`, `$BYTE_TABLE_SHA256`, `$DICTIONARY_SHA256` | dictionary mode (#1540, #1566): the top-1M dictionary folder, the `supertok_enc` binary, its threads, the plain byte table folder and its pin; `--tokenizer-sha256` is then the dictionary's sha256 | indic3, as `stages_top1m.json` passes them (V = 1,287,967, EOS 130,822, specials 130,725 to 131,072, 12 forced rows from 1,131,072, placeholders in `$DICT_DIR/MANIFEST.json`) |
 | `$FORCED_ROWS`, `$FORCED_START`, `$FORCED_PLACEHOLDERS` | the forced placeholder rows (#1522) | indic3: 12, 1131072, the dictionary's `spec.json` or `MANIFEST.json`; p1536: leave all three out |
 | `$PACK_TABLE` | the pack metadata table | the run's `pack_metadata.json` |
-| `$SAMPLE` | the verify sample: one part per pack whose cleaned part is kept | `$RUN/verify_sample.json`, step 2 |
+| `$SAMPLE` | the verify sample: one part per pack whose cleaned part is kept | a file made in step 2, e.g. `out/<run>/verify_sample.json`; `VERIFY_SAMPLE` for `start_workers.sh` |
 | `$FINISH_CONFIG` | `finish_data_a.py`'s config: the values above as JSON | steps 5 to 8 |
 
 ## 0. Before the run: everything pinned
@@ -55,19 +55,21 @@ Writes `$RUN/cfg/clean.json` (pinned cleaner, input manifest) and `$RUN/pipeline
 Then, once, before the stream (Team 1): the verify sample.
 
 ```bash
-python -I teams/01-data-a/pipeline/verify_sample.py plan --queue $QUEUE --out $RUN/verify_sample.json
+python -I teams/01-data-a/pipeline/verify_sample.py plan --queue $QUEUE --out $SAMPLE
 ```
 One part per pack, the first part by id (TSAI on #1546, 7 Dec): the only parts whose cleaned output is kept, for step 8's
-`verify_shards.py --final`. The stages read it from `$RUN`, and `finish_data_a.py` checks that it is still the rule's
+`verify_shards.py --final`. Every worker needs the file: `start_workers.sh` takes it as `VERIFY_SAMPLE=$SAMPLE` (required,
+no default) and fills the stages file's `<VERIFY_SAMPLE>` with it; `finish_data_a.py` checks that it is still the rule's
 choice for the queue. **Check:** one part for every pack of the queue.
 
 ## 3. Stream the parts (workers; TSAI / Team 7)
 
 The workers' boot command (`stream_v1.py run --queue $QUEUE --stages $STAGES_FILE --worker-class … --store $S3_STORE …`):
-per part, clean (with MinHash signatures), then shards (`run_shards.py --no-f2` with the tokenizer values), then
-`keep_sample` (`verify_sample.py keep`: the shards output passed on unchanged, plus, for a sampled part only, the Parquet
-the shards stage read as `final_sample/`; its `--final` is that stage's input folder, `{in}/../00-clean` with no
-F2 stage), upload, and the `done/` marker last. Every worker's `run_shards.py` runs
+per part, part (the converter), clean (MinHash signatures only if the run of record says `"minhash": true`; off for
+the v1.4 run, #1582), then shards (`run_shards.py --no-f2` with the tokenizer values), then `keep_sample`
+(`verify_sample.py keep`: the shards output passed on unchanged, plus, for a sampled part only, the Parquet the shards
+stage read as `final_sample/`; its `--final` is that stage's input folder, `{in}/../01-clean` in the production stages
+files), upload (`*.parquet` and `*.dump.md` included), and the `done/` marker last. Every worker's `run_shards.py` runs
 `verify_shards.py` on its part's shards against its cleaned part before the upload. Nothing for Data A to run here.
 
 ## 4. Sync the store down (TSAI)

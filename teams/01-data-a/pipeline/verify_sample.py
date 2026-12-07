@@ -88,6 +88,36 @@ def link_or_copy(src, dst):
         shutil.copy2(src, dst)
 
 
+SAMPLE_PLACEHOLDER = "<VERIFY_SAMPLE>"   # start_workers.sh fills it from VERIFY_SAMPLE (the file plan wrote)
+UPLOAD = ("*.parquet", "*.dump.md")      # final_sample/'s Parquet, and the shard dump verify_shards.py requires
+
+
+def keep_sample_stage(stages, sample=SAMPLE_PLACEHOLDER):
+    """The keep stage that follows `stages`, whose last stage must be the shards stage: its --final is the folder the
+    shards stage read (stream_v1.py names a part's stage folders NN-<stage name>), so the kept Parquet is exactly the
+    shards stage's input, whichever stages come before it (part and clean; clean and F2; ...)."""
+    names = [s["name"] for s in stages]
+    if not names or names[-1] != "shards" or len(names) < 2:
+        raise ValueError(f"the keep stage follows the shards stage, after at least one stage that feeds it: stages {names}")
+    k = len(names) - 2   # the stage whose output the shards stage reads
+    return {"name": "keep_sample", "cmd": ["{python}", "-I", "teams/01-data-a/pipeline/verify_sample.py", "keep", "--sample", sample,
+                                           "--part", "{part}", "--shards", "{in}", "--final", f"{{in}}/../{k:02d}-{names[k]}",
+                                           "--out", "{out}"]}
+
+
+def with_keep_sample(spec, sample=SAMPLE_PLACEHOLDER):
+    """A copy of a stages file with the keep stage last (made again if present) and, when the file has upload and skip
+    lists, UPLOAD in upload and not in skip. Applying it twice gives the same file."""
+    spec = json.loads(json.dumps(spec))
+    stages = [s for s in spec["stages"] if s["name"] != "keep_sample"]
+    spec["stages"] = stages + [keep_sample_stage(stages, sample)]
+    if "upload" in spec:
+        spec["upload"] = spec["upload"] + [p for p in UPLOAD if p not in spec["upload"]]
+    if "skip" in spec:
+        spec["skip"] = [p for p in spec["skip"] if p not in UPLOAD]
+    return spec
+
+
 def keep(sample, part, shards, final, out):
     """Pass the shards output on; for a sampled part, copy the Parquet the shards stage read to <out>/final_sample/.
     The files kept."""
