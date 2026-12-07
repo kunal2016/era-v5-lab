@@ -716,6 +716,34 @@ def token_mask(spans: list[tuple[int, int]], offsets: list[tuple[int, int]]) -> 
     return mask
 
 
+OVERLENGTH = "overlength: more tokens than the profile"
+
+
+def admit_structure(messages: list[dict], spans: list[tuple[int, int]]) -> None:
+    """Admission before encoding (PT-010): the row must have an assistant turn, at least one selected target, and every selected
+    assistant turn must be complete: a body, or tool calls (a closed reasoning block alone, with an empty final answer, is not an answer).
+    Raises Skip with one stable reason per case, so the manifest counts them."""
+    assistants = [m for m in messages if m.get("role") == "assistant"]
+    if not assistants:
+        raise Skip("no assistant turn")
+    if not spans:
+        raise Skip("no eligible target")
+    if any(end - start == len(T["im_end"]) for start, end in spans):
+        raise Skip("empty assistant turn")
+    for m in assistants:
+        if m.get("train", True) and not (str(m.get("content") or "").strip() or m.get("tool_calls")):
+            raise Skip("reasoning without a final answer" if m.get("think") else "empty assistant turn")
+
+
+def admit_encoded(n_tokens: int, n_target: int, max_len: int | None) -> None:
+    """Admission after final encoding (PT-010): positive target tokens, and the whole sequence inside the profile length. An
+    overlength example is refused whole, never cut. max_len None means the caller declared no profile (no length gate)."""
+    if n_target <= 0:
+        raise Skip("no target tokens after encoding")
+    if max_len is not None and n_tokens > max_len:
+        raise Skip(OVERLENGTH)
+
+
 def pick_effort(trace_tokens: int) -> str:
     for effort in EFFORTS:
         if trace_tokens <= render.EFFORT_BUDGETS[effort]:
@@ -749,8 +777,7 @@ def finish_row(messages: list[dict], segment_tokens: Iterable[int]) -> tuple[str
     except UnicodeEncodeError:
         raise Skip("text has a lone surrogate (not valid UTF-8)") from None
     spans = train_spans(text, messages)
-    if any(end - start == len(T["im_end"]) for start, end in spans):
-        raise Skip("empty assistant turn")
+    admit_structure(messages, spans)
     return effort, text, spans
 
 
@@ -763,7 +790,8 @@ CHUNK_ROWS = 32  # rows tokenised per `encode_batch` call (the Rust tokenizer sp
 
 
 def convert(
-    set_id: str, rows: Iterable[dict], limit: int | None, tokenizer_path: str | None, first_index: int = 0, sink=None, progress=None
+    set_id: str, rows: Iterable[dict], limit: int | None, tokenizer_path: str | None, first_index: int = 0, sink=None, progress=None,
+    max_len: int | None = None, no_length_gate: bool = False,
 ) -> tuple[list[str], dict]:
     """Convert up to `limit` selected rows. Returns (JSONL lines, manifest).
 
@@ -782,6 +810,15 @@ def convert(
     check_allowed(meta)
     adapter, id_field, _, select, select_note = ADAPTERS[set_id]
     drop = team1_drop_ids(set_id)
+    encoding_route = bool(tokenizer_path)
+    if no_length_gate and max_len is not None:
+        raise ValueError("give max_len or no_length_gate, not both")
+    if no_length_gate and not encoding_route:
+        raise ValueError("no_length_gate has no meaning without a tokenizer or a codec")
+    if max_len is not None and not encoding_route:
+        raise ValueError("max_len needs a tokenizer or a codec to count tokens (admission runs on the final ids)")
+    if encoding_route and max_len is None and not no_length_gate:
+        raise ValueError("max_len is required when ids are produced: give the profile length, or no_length_gate=True to declare none")
     if tokenizer_path:
         from tokenizers import Tokenizer
 
@@ -859,6 +896,14 @@ def convert(
                 skipped[reason] += 1
                 continue
             effort, text, spans = done
+            enc = next(encodings) if tok else None
+            if enc is not None:                      # final encoding first, then admission (PT-010)
+                row_mask = token_mask(spans, enc.offsets)
+                try:
+                    admit_encoded(len(enc.ids), sum(row_mask), max_len)
+                except Skip as exc:
+                    skipped[str(exc)] += 1
+                    continue
             efforts[effort] += 1
             sample = {"id": f"{set_id}/{first_index + index}", "set": set_id}
             if id_field:
@@ -867,9 +912,8 @@ def convert(
             if turn_ids.get(index) is not None:
                 sample["train_turns"] = turn_ids[index]
             if tok:
-                enc = next(encodings)
                 sample["input_ids"] = enc.ids
-                sample["loss_mask"] = token_mask(spans, enc.offsets)
+                sample["loss_mask"] = row_mask
                 tokens += len(enc.ids)
                 trained += sum(sample["loss_mask"])
             line = json.dumps(sample, ensure_ascii=False) + "\n"
@@ -890,6 +934,7 @@ def convert(
         "content_sha256": digest.hexdigest(),
         "effort_counter": counter,
         "selection": select_note or "all rows",
+        "max_len": max_len,
     }
     if tok:
         manifest["tokens"], manifest["trained_tokens"] = tokens, trained
@@ -1168,6 +1213,8 @@ def main() -> None:
     ap.add_argument("--hf-offset", type=int, default=0)
     ap.add_argument("--limit", type=int, help="stop after this many selected rows")
     ap.add_argument("--tokenizer", help="tokenizer.json for real token counts, input_ids and loss_mask")
+    ap.add_argument("--max-len", type=int, default=None, help="profile length: a row with more tokens after final encoding is refused whole (required with --tokenizer unless --no-length-gate; refused without one)")
+    ap.add_argument("--no-length-gate", action="store_true", help="declare that no profile length applies (with --tokenizer)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--file-spec", help="with --hf-file: read this file (or `a|b` list) instead of the set's whole source")
     ap.add_argument("--index-base", type=int, help="ids start at <set>/<this number> (for parallel runs on file groups)")
@@ -1208,13 +1255,13 @@ def main() -> None:
 
     if a.roll_mb:
         sink = RollingSink(a.out, a.roll_mb)
-        _, manifest = convert(a.set, rows, a.limit, a.tokenizer, first, sink, report)
+        _, manifest = convert(a.set, rows, a.limit, a.tokenizer, first, sink, report, max_len=a.max_len, no_length_gate=a.no_length_gate)
         sink.close()
         manifest["parts"] = [p.name for p in sink.parts]
         manifest_path = Path(f"{a.out}.manifest.json")
     else:
         with open(a.out, "w", encoding="utf-8", newline="") as sink:
-            _, manifest = convert(a.set, rows, a.limit, a.tokenizer, first, sink, report)
+            _, manifest = convert(a.set, rows, a.limit, a.tokenizer, first, sink, report, max_len=a.max_len, no_length_gate=a.no_length_gate)
         manifest_path = Path(f"{a.out}.manifest.json")
     report(manifest["rows_scanned"], manifest["rows"])
     manifest["input"] = where
