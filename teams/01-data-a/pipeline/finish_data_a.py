@@ -36,7 +36,9 @@ LINKS (checked after each step; a link that does not hold fails that step)
   - the drop list: the sha256 of drop_list.csv is the one R2b's summary records, the one both reconcile reports name, and
     step 5 counts every part manifest as stamped with it
   - the read-back (step 7): verified true, of this s3 prefix and this queue (queue_sha256), every queued part covered,
-    and the restamped count equal to the queue's part count (every stamped part manifest is in S3 with its new bytes)
+    and the restamped and synced counts equal to the queue's part count (every stamped part manifest is in S3 with its
+    new bytes); with minhash off (no stamp), both are 0: a part manifest that differs from its upload list changed
+    without a stamp, and stops the step
 
 CONFIG (JSON; every key is required, no value has a default: TSAI fills them in at run time. A key starting with "_" is
 a comment; any other unknown key is refused. A relative path is relative to the repository root.)
@@ -334,8 +336,15 @@ def check_step(step, cfg, r2b, parts, state):
         link(step, rep.get("queue_sha256") == sha256(path_of(cfg["queue"])), "the read-back read another queue (queue_sha256)")
         link(step, rep.get("queue_parts") == n and counts.get("parts") == n,
              f"the read-back covers {counts.get('parts')} of {rep.get('queue_parts')} queued parts, the queue has {n}")
-        link(step, counts.get("restamped") == n,
-             f"{counts.get('restamped')} stamped part manifests read back with their stamped bytes, the queue has {n} parts")
+        # dedup on: the stamp changed every part manifest, step 7 uploads each and reads it back with its stamped bytes;
+        # dedup off (minhash off, #1582): no stamp, so no manifest differs from its upload list and none is uploaded
+        stamped = 0 if minhash_off(cfg) else n
+        link(step, counts.get("restamped") == stamped,
+             f"{counts.get('restamped')} stamped part manifests read back with their stamped bytes, expected {stamped} "
+             f"({'minhash off: no stamp' if stamped == 0 else f'the queue has {n} parts'})")
+        link(step, counts.get("synced") == stamped,
+             f"{counts.get('synced')} part manifests synced up, expected {stamped}"
+             + (" (minhash off: no stamp, so a manifest that differs from its upload list changed without one)" if stamped == 0 else ""))
         return {"report_sha256": sha256(f), "objects": counts.get("objects"), "bytes": counts.get("bytes"),
                 "restamped": counts.get("restamped"), "synced": counts.get("synced")}
     raise AssertionError(step)

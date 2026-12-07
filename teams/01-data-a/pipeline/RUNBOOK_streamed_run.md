@@ -174,6 +174,9 @@ Then, after the stamped manifests are synced up (`finish_data_a.py` does both in
 ```bash
 python -I teams/01-data-a/pipeline/s3_readback.py --store $STORE --queue $QUEUE --s3 $S3_STORE --sync-stamped --out $CHECKS/s3_readback/receipt.json
 ```
+With MinHash off (the run of record's `"minhash": false`, #1582) there is no stamp: steps 6 and 7's dedup commands do not
+run, `--sync-stamped` uploads nothing, and the read-back expects 0 restamped and 0 synced part manifests (a manifest
+that differs from its upload list then changed without a stamp, and stops the step).
 **Check:** `part_invariants.py --stamped`: every part manifest names this drop list, applied, and every listed copy is a
 written document of its part (the loader can match every row). `verify_shards.py`, on the sampled parts: 0 problems (files and
 their sha256, the `.bin` header with the tokenizer sha256, ids below the vocabulary, the only special id the EOS at each

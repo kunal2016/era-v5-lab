@@ -682,3 +682,55 @@ def test_the_whole_phase_against_s3_syncs_the_stamped_manifests_and_reads_everyt
         assert rb["counts"]["synced"] == 3 and rb["verified"]  # the stamped bytes still differ from the upload list
     finally:
         srv.stop()
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"restamped": 0, "synced": 0}, None),
+    ({"restamped": 3, "synced": 3}, "expected 0 \\(minhash off: no stamp\\)"),
+    ({"restamped": 0, "synced": 1}, "1 part manifests synced up, expected 0 \\(minhash off"),
+])
+def test_with_minhash_off_the_read_back_expects_no_stamped_manifest(minhash_off, setup, change, message):
+    """#1582: no stamp, so step 7 uploads nothing and reads every object back with its upload-list bytes."""
+    path, config = setup
+    config = {**config, "s3": S3}
+    write(path, config)
+    cfg, r2b = fin.load_config(path)
+    s3_report(config, **change)
+    parts = fin.queue_parts(cfg["queue"])
+    if message is None:
+        got = fin.check_step("s3_readback", cfg, r2b, parts, {})
+        assert got["restamped"] == 0 and got["synced"] == 0
+    else:
+        with pytest.raises(fin.Failed, match=message):
+            fin.check_step("s3_readback", cfg, r2b, parts, {})
+
+
+def test_with_minhash_off_the_whole_phase_against_s3_uploads_nothing_and_reads_everything_back(minhash_off, setup, monkeypatch):
+    """The dedup steps are skipped (#1582); step 7 runs against moto's S3 server: nothing to sync, every object read back."""
+    server = pytest.importorskip("moto.server")
+    boto3 = pytest.importorskip("boto3")
+    path, config = setup
+    srv = server.ThreadedMotoServer(port=0, verbose=False)
+    srv.start()
+    try:
+        host, port = srv.get_host_and_port()
+        url = f"http://{host}:{port}"
+        for k, v in (("AWS_ACCESS_KEY_ID", "testing"), ("AWS_SECRET_ACCESS_KEY", "testing"), ("AWS_DEFAULT_REGION", "us-east-1"),
+                     ("AWS_ENDPOINT_URL", url)):
+            monkeypatch.setenv(k, v)
+        c = boto3.client("s3", endpoint_url=url, region_name="us-east-1")
+        c.create_bucket(Bucket="made-up-bucket")
+        store = REPO / config["store"]
+        for p in store.rglob("*"):
+            if p.is_file():
+                c.upload_file(str(p), "made-up-bucket", f"corpus/shared/run/{p.relative_to(store).as_posix()}")
+        write(path, {**config, "s3": S3})
+        assert fin.main(["--config", str(path)]) == 0
+        r = receipt(config)
+        assert r["status"] == "complete" and [s for s in fin.STEPS if r["steps"][s]["status"] == "skipped"] == list(fin.DEDUP_STEPS)
+        step = r["steps"]["s3_readback"]
+        assert step["status"] == "passed" and step["checked"]["restamped"] == 0 and step["checked"]["synced"] == 0
+        rb = json.loads((REPO / config["out"] / "s3_readback" / "receipt.json").read_text(encoding="utf-8"))
+        assert rb["verified"] is True and rb["counts"]["parts"] == 3 and not (rb.get("sync") or {}).get("objects")
+    finally:
+        srv.stop()
