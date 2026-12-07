@@ -1,5 +1,5 @@
 """Data A's post-stream phase of a streamed run, as one command: store check, R2b, reconcile (check, then stamp), the stamped
-store check and verify_shards.py on every part's shard folder, in that order, stopping at the first failure.
+store check and verify_shards.py --final on one sampled part per pack, in that order, stopping at the first failure.
 
   python -I teams/01-data-a/pipeline/finish_data_a.py --config <finish config>.json [--plan]
 
@@ -15,13 +15,15 @@ STEPS (the step's report and log go to <out>/<step>/ and <out>/logs/<step>.log)
   4 reconcile_stamp   the same with --stamp: every part manifest names the drop list (a manifest that names it already is
                       left as it is)
   5 stamped_check     part_invariants.py as in 1, with --drop-list and --stamped: every part manifest names this list, applied
-  6 verify_shards     shards/verify_shards.py on every <store>/out/<part id>/, with --final from "final" and the shard values
-                      (not run when "final" is null, below)
+  6 verify_shards     shards/verify_shards.py --final on the sampled parts only (verify_sample, below): one part per pack,
+                      checked against its cleaned part, which the keep stage uploaded as <store>/out/<part>/final_sample/
 
 LINKS (checked after each step; a link that does not hold fails that step)
   - every step exits 0 and its report says ok (R2b: status complete and every invariant true)
-  - the parts: the queue's part count is step 1's, R2b's (manifest_checked.queue_parts), the reconcile's (counts.parts),
-    step 5's and the number of shard folders step 6 checks
+  - the parts: the queue's part count is step 1's, R2b's (manifest_checked.queue_parts), the reconcile's (counts.parts)
+    and step 5's
+  - the sample: verify_sample's parts are the rule's choice for this queue (one per pack, the first part id), and every
+    sampled part's upload holds final_sample/
   - the queue: R2b's config names this store and this queue, and its summary's queue_sha256 is the queue file's
   - the drop list: the sha256 of drop_list.csv is the one R2b's summary records, the one both reconcile reports name, and
     step 5 counts every part manifest as stamped with it
@@ -35,12 +37,9 @@ a comment; any other unknown key is refused. A relative path is relative to the 
   run_of_record    the run of record (its cfg/clean.json gives the cleaner pins)
   expect_pins      the approved run's pins, a JSON {pin: value}
   pack_table       the pack metadata table the shards were written with
-  final            where each part's cleaned output is, with {part} for the part id, e.g. "out/kept/{part}"
-                   (verify_shards.py --final: it reads the first and last document of each shard there), or null:
-                   stream_v1.py deletes a part's local folders after the upload, so unless the run keeps the cleaned
-                   parts (the rehearsal's keep_clean.py stage did) there is nothing to read. With null, step 6 does not
-                   run and the receipt says so; the worker's run_shards.py verified each part's shards against its
-                   cleaned part before the upload, and steps 1 and 5 hash every uploaded file against its done marker
+  verify_sample    the sample file verify_sample.py plan wrote before the stream (TSAI on #1546: the full --final check
+                   is skipped, since each worker verifies its shards before the upload and keeps no cleaned part; one
+                   cleaned part per pack, the first part by id, is kept by the stages and checked here)
   out              this script's folder: the step reports, the logs and finish_receipt.json
   shards           the shard values, as the stage file passed them to run_shards.py:
                    tokenizer, tokenizer_sha256, vocab_size, eos_id, special_start, special_end, forced_rows, forced_start,
@@ -49,8 +48,10 @@ a comment; any other unknown key is refused. A relative path is relative to the 
 
 RECEIPT  <out>/finish_receipt.json, rewritten (.tmp, then renamed) after every step: the config and its sha256, every
 script's sha256, and per step its command, exit code, seconds, the sha256 of its reports and the values the links read.
-"status" is "complete" only when all six steps passed (step 6: or did not run, final null); otherwise "failed" with the
-step and the reason.
+The receipt's "verify_sample" holds the rule, the sample file's sha256 and {pack: part}; step 6 holds every sampled
+part's exit code. "status" is "complete" only when all six steps passed; otherwise "failed" with the step and the
+reason. A failed step 6 stops the stage: tell the team channel which sampled part failed (the receipt and
+logs/verify_shards.log say why).
 
 RESUME  Run the same command again. R2b keeps the jobs it finished (.done files); the stamp leaves a manifest that already
 names this drop list as it is; the checks run again. A receipt in <out> for another config is refused.
@@ -68,11 +69,13 @@ from pathlib import Path  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
+sys.path.insert(0, str(HERE))
+import verify_sample as vs  # noqa: E402
 SCRIPTS = {"part_invariants": "teams/01-data-a/pipeline/part_invariants.py",
            "r2b": "teams/01-data-a/dedup/global_dedup_sharded.py",
            "reconcile": "teams/01-data-a/shards/reconcile_drop_list.py",
            "verify_shards": "teams/01-data-a/shards/verify_shards.py"}
-KEYS = ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "final", "out", "shards")
+KEYS = ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "verify_sample", "out", "shards")
 SHARD_KEYS = ("tokenizer", "tokenizer_sha256", "vocab_size", "eos_id", "special_start", "special_end", "forced_rows",
               "forced_start", "forced_placeholders")
 FORCED = ("forced_rows", "forced_start", "forced_placeholders")
@@ -133,11 +136,9 @@ def load_config(path):
     if len({sh[k] is None for k in FORCED}) != 1:
         raise Refused("shards: forced_rows, forced_start and forced_placeholders are all null or all set")
     for k in KEYS:
-        if k not in ("shards", "final") and (not isinstance(cfg[k], str) or not cfg[k]):
+        if k != "shards" and (not isinstance(cfg[k], str) or not cfg[k]):
             raise Refused(f"{k} must be a non-empty string")
-    if cfg["final"] is not None and (not isinstance(cfg["final"], str) or "{part}" not in cfg["final"]):
-        raise Refused("final must hold {part}, the part id, e.g. out/kept/{part}, or be null")
-    for k in ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table"):
+    for k in ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "verify_sample"):
         if not path_of(cfg[k]).exists():
             raise Refused(f"{k}: {cfg[k]} does not exist")
     for k in ("tokenizer",) + (("forced_placeholders",) if sh["forced_placeholders"] else ()):
@@ -159,16 +160,24 @@ def load_config(path):
 
 
 def queue_parts(queue):
-    parts = []
-    for n, line in enumerate(path_of(queue).read_text(encoding="utf-8").splitlines(), 1):
-        if line.strip():
-            try:
-                parts.append(json.loads(line)["part"])
-            except (ValueError, KeyError, TypeError):
-                raise Refused(f"{queue}: line {n} is not a queue entry")
-    if not parts or len(parts) != len(set(parts)):
-        raise Refused(f"{queue}: no parts, or a part listed twice")
-    return parts
+    try:
+        return vs.queue_parts(path_of(queue))
+    except ValueError as e:
+        raise Refused(str(e))
+
+
+def sample_of(cfg, parts):
+    """The sample file's {pack: part}, which must be the rule's choice for this queue."""
+    try:
+        sample = vs.read_sample(path_of(cfg["verify_sample"]))
+        want = vs.choose(parts)
+    except ValueError as e:
+        raise Refused(f"verify_sample: {e}")
+    if sample["parts"] != want:
+        diff = sorted(k for k in set(want) | set(sample["parts"]) if want.get(k) != sample["parts"].get(k))
+        raise Refused(f"verify_sample is not the rule's choice for this queue (packs {diff[:10]}): make it with "
+                      "verify_sample.py plan from this queue")
+    return sample["parts"]
 
 
 def spec_argv(sh):
@@ -184,7 +193,7 @@ def spec_argv(sh):
     return argv
 
 
-def commands(cfg, r2b, parts):
+def commands(cfg, r2b, parts, sample):
     """{step: [command, ...]}: every command each step runs, from the repository root."""
     py, out, r2b_out = sys.executable, path_of(cfg["out"]), path_of(r2b["out"])
     dl, gs = str(r2b_out / "drop_list.csv"), str(r2b_out / "global_dedup_summary.json")
@@ -192,9 +201,9 @@ def commands(cfg, r2b, parts):
            "--run-of-record", cfg["run_of_record"], "--expect-pins", cfg["expect_pins"]]
     rec = [py, "-I", SCRIPTS["reconcile"], "--parts", str(path_of(cfg["store"]) / "out"), "--drop-list", dl,
            "--global-summary", gs]
-    verify = [[py, "-I", SCRIPTS["verify_shards"], "--out", str(path_of(cfg["store"]) / "out" / p),
-               "--final", cfg["final"].replace("{part}", p), *spec_argv(cfg["shards"]), "--pack-table", cfg["pack_table"]]
-              for p in parts] if cfg["final"] is not None else []
+    store = path_of(cfg["store"]) / "out"
+    verify = [[py, "-I", SCRIPTS["verify_shards"], "--out", str(store / p), "--final", str(store / p / vs.SAMPLE_DIR),
+               *spec_argv(cfg["shards"]), "--pack-table", cfg["pack_table"]] for p in sample.values()]
     return {"store_check": [inv + ["--out", str(out / "store_check")]],
             "r2b": [[py, "-I", SCRIPTS["r2b"], "--config", cfg["r2b_config"]]],
             "reconcile_check": [rec + ["--out", str(out / "reconcile_check" / "reconcile_check.json")]],
@@ -265,7 +274,7 @@ def check_step(step, cfg, r2b, parts, state):
         return {"report_sha256": sha256(f), "parts": rep["counts"]["parts"], "drop_list_rows": rep["counts"]["drop_list_rows"],
                 "by_status": rep["counts"]["by_status"], "stamped": rep.get("stamped")}
     if step == "verify_shards":
-        return {"folders": n}
+        return {"sampled_parts": len(state["sample"])}
     raise AssertionError(step)
 
 
@@ -289,6 +298,7 @@ def run_command(cmd, log):
 def finish(config_path):
     cfg, r2b = load_config(config_path)
     parts = queue_parts(cfg["queue"])
+    sample = sample_of(cfg, parts)
     out = path_of(cfg["out"])
     config_sha = sha256(config_path)
     old = out / RECEIPT
@@ -297,29 +307,34 @@ def finish(config_path):
         if prev.get("config_sha256") != config_sha:
             raise Refused(f"{old} is the receipt of another config ({prev.get('config_sha256')}); use another out folder")
     (out / "logs").mkdir(parents=True, exist_ok=True)
-    cmds = commands(cfg, r2b, parts)
+    cmds = commands(cfg, r2b, parts, sample)
     receipt = {"tool": "finish_data_a.py", "code_sha256": sha256(__file__), "config": cfg, "config_sha256": config_sha,
                "scripts_sha256": {k: sha256(REPO / v) for k, v in SCRIPTS.items()}, "queue_parts": len(parts),
+               "verify_sample": {"rule": vs.RULE, "file_sha256": sha256(path_of(cfg["verify_sample"])), "parts": sample},
                "status": "running", "steps": {}, "failed_step": None, "reason": None}
-    state = {}
+    state = {"sample": sample}
     for step in STEPS:
-        if step == "verify_shards" and not cmds[step]:
-            receipt["steps"][step] = {"status": "not_run", "reason": "final is null: no cleaned parts to read"}
-            print("finish_data_a: verify_shards not run (final is null)", flush=True)
-            continue
         t0 = time.time()
         log = out / "logs" / f"{step}.log"
         log.write_text("", encoding="utf-8")
         (out / step).mkdir(exist_ok=True)
-        codes = [run_command(c, log) for c in cmds[step]]
+        missing = [p for p in sample.values() if not (path_of(cfg["store"]) / "out" / p / vs.SAMPLE_DIR).is_dir()] \
+            if step == "verify_shards" else []
+        codes = [] if missing else [run_command(c, log) for c in cmds[step]]
         entry = {"commands": cmds[step] if step != "verify_shards" else len(cmds[step]), "exit": codes,
                  "seconds": round(time.time() - t0, 1), "log": str(log)}
+        if step == "verify_shards":
+            entry["exit_by_part"] = dict(zip(sample.values(), codes))
         receipt["steps"][step] = entry
         try:
+            if missing:
+                raise Failed(f"{step}: sampled parts with no {vs.SAMPLE_DIR}/ in their upload (the keep stage did not "
+                             f"run or its files were not uploaded): {missing[:10]}")
             bad = [(c, i) for i, c in enumerate(codes) if c != 0]
             if bad:
-                what = (f"verify_shards.py found problems in {len(bad)} of {len(codes)} shard folders: "
-                        f"{[parts[i] for _, i in bad][:10]}" if step == "verify_shards" else f"exit {bad[0][0]}")
+                what = (f"verify_shards.py found problems in {len(bad)} of {len(codes)} sampled parts: "
+                        f"{[list(sample.values())[i] for _, i in bad][:10]}; tell the team channel"
+                        if step == "verify_shards" else f"exit {bad[0][0]}")
                 raise Failed(f"{step}: {what} (see {log})")
             entry["checked"] = check_step(step, cfg, r2b, parts, state)
             entry["status"] = "passed"
@@ -344,7 +359,7 @@ def main(argv=None):
         if a.plan:
             cfg, r2b = load_config(a.config)
             parts = queue_parts(cfg["queue"])
-            for step, cmds in commands(cfg, r2b, parts).items():
+            for step, cmds in commands(cfg, r2b, parts, sample_of(cfg, parts)).items():
                 print(f"== {step}")
                 for c in cmds:
                     print("  " + " ".join(c))

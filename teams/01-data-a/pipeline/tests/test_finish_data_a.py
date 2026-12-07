@@ -1,9 +1,11 @@
 """finish_data_a.py: Data A's post-stream phase as one command, on a made-up streamed store.
 
 The store is laid out as stream_v1.py leaves it (test_store_invariants.py's add_part), with real MinHash signature files
-(part_signature.py, as the clean job writes them), so every step is the real script: part_invariants.py, R2b
-(global_dedup_sharded.py), reconcile_drop_list.py (check, then --stamp), part_invariants.py --stamped and
-verify_shards.py. pk-a and pk-b hold the same three texts, so R2b drops pk-b's three copies (H1, across lanes).
+(part_signature.py, as the clean job writes them) and the keep stage (verify_sample.py keep) as each part's last stage,
+so every step is the real script: part_invariants.py, R2b (global_dedup_sharded.py), reconcile_drop_list.py (check,
+then --stamp), part_invariants.py --stamped and verify_shards.py --final on the sample. Three parts: pk-a's
+part-00000 and part-00001, and pk-b's part-00000, all holding the same three texts, so R2b drops pk-a part-00001's and
+pk-b's copies (H1); the sample is pk-a--part-00000 and pk-b--part-00000.
 R2b takes repository-relative paths inside out/, so the store and the outputs are made under out/ in the repository and
 removed afterwards. Made-up documents only.
 
@@ -32,10 +34,12 @@ sys.path.insert(0, str(SHARDS_TESTS))
 sys.path.insert(0, str(REPO / "teams/01-data-a/dedup"))
 import finish_data_a as fin  # noqa: E402
 import part_signature as ps  # noqa: E402
+import verify_sample as vs  # noqa: E402
 from test_streaming_provenance import TABLE, cfg, dictionary, raw_sha, rows, run, sha, shards, spec_argv, stream_part  # noqa: E402,F401
 from test_store_invariants import COMMIT, stream_v1  # noqa: E402
 
-PARTS = (("pk-a", "a", ("a1",), "code"), ("pk-b", "b", (), "english"))  # (pack, doc tag, F2 drops, lane)
+PARTS = (("pk-a", 0, "a", ("a1",), "code"), ("pk-a", 1, "c", (), "code"), ("pk-b", 0, "b", (), "english"))
+# (pack, part number, doc tag, F2 drops, lane)
 
 
 def torch_importable():
@@ -47,14 +51,22 @@ def torch_importable():
 pytestmark = pytest.mark.skipif(not torch_importable(), reason="the steps run with python -I and need torch importable")
 
 
-def part_id(pack):
-    return f"train--{pack}--part-00000"
+def part_id(pack, n=0):
+    return f"{pack}--part-{n:05d}"
 
 
-def add_part(store, work_root, cfg, table, dictionary, pack, tag, f2_drop, lane):
-    """One streamed part: the clean job's output with real signature files, the shards stage, the upload, its done
-    marker and its queue line (with its lane, as make-queue --lanes writes it)."""
-    pid, rel = part_id(pack), f"{pack}/part-00000.parquet"
+def queue_line(store, pack, n, lane):
+    """The part's queue line, with its lane as make-queue --lanes writes it."""
+    store.mkdir(parents=True, exist_ok=True)
+    with open(store / "queue.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"part": part_id(pack, n), "files": [{"name": f"part-{n:05d}.parquet",
+                            "sha256": raw_sha(f"train/{pack}/part-{n:05d}.parquet")}], "worker": "shared", "lane": lane}) + "\n")
+
+
+def add_part(store, work_root, cfg, table, dictionary, sample, pack, n, tag, f2_drop):
+    """One streamed part: the clean job's output with real signature files, the shards stage, the keep stage, the
+    upload and its done marker."""
+    pid, rel = part_id(pack, n), f"{pack}/part-{n:05d}.parquet"
     work = work_root / pid
     stream_part(work, cfg, "train", rel, rows(pack, tag), f2_drop=f2_drop, minhash=False)
     clean = work / "00-clean"
@@ -68,15 +80,13 @@ def add_part(store, work_root, cfg, table, dictionary, pack, tag, f2_drop, lane)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps({"rule_counts": {"DA-E1-001": {"drop": 1, "keep": 3}}}), encoding="utf-8")
     out = store / "out" / pid
-    assert shards(work, cfg, table, out, dictionary) == 0
+    assert shards(work, cfg, table, work / "02-shards", dictionary, "--first-shard", str(64 * n)) == 0
+    vs.keep(sample, pid, work / "02-shards", work / "01-f2", out)
     (store / "done").mkdir(parents=True, exist_ok=True)
     outputs = [{"key": f"out/{pid}/{f.relative_to(out).as_posix()}", "bytes": f.stat().st_size, "sha256": sha(f)}
                for f in sorted(out.rglob("*")) if f.is_file()]
     (store / "done" / f"{pid}.json").write_text(json.dumps({"part": pid, "outputs": outputs,
                                                             **stream_v1.done_record(out, COMMIT)}), encoding="utf-8")
-    with open(store / "queue.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps({"part": pid, "files": [{"name": "part-00000.parquet", "sha256": raw_sha(f"train/{rel}")}],
-                            "worker": "shared", "lane": lane}) + "\n")
 
 
 @pytest.fixture
@@ -96,8 +106,12 @@ def setup(area, tmp_path, cfg, dictionary):
     table = tmp_path / "pack_table.json"
     table.write_text(json.dumps(TABLE), encoding="utf-8")
     store = area / "store"
-    for pack, tag, drop, lane in PARTS:
-        add_part(store, tmp_path / "work", cfg, table, dictionary, pack, tag, drop, lane)
+    for pack, n, _, _, lane in PARTS:
+        queue_line(store, pack, n, lane)
+    sample = area / "verify_sample.json"
+    assert vs.main(["plan", "--queue", str(store / "queue.jsonl"), "--out", str(sample)]) == 0
+    for pack, n, tag, drop, _ in PARTS:
+        add_part(store, tmp_path / "work", cfg, table, dictionary, sample, pack, n, tag, drop)
     rel = lambda p: p.relative_to(REPO).as_posix()  # noqa: E731
     r2b = area / "r2b.json"
     r2b.write_text(json.dumps({"store": rel(store), "queue": rel(store / "queue.jsonl"), "out": rel(area / "r2b"),
@@ -108,7 +122,7 @@ def setup(area, tmp_path, cfg, dictionary):
     spec = dict(zip(spec_argv(dictionary)[0::2], spec_argv(dictionary)[1::2]))
     config = {"_comment": "test", "store": rel(store), "queue": rel(store / "queue.jsonl"), "r2b_config": rel(r2b),
               "run_of_record": str(cfg.parent.parent), "expect_pins": str(pins), "pack_table": str(table),
-              "final": str(tmp_path / "work" / "{part}" / "01-f2"), "out": rel(area / "finish"),
+              "verify_sample": rel(sample), "out": rel(area / "finish"),
               "shards": {"tokenizer": str(dictionary), "tokenizer_sha256": spec["--tokenizer-sha256"],
                          "vocab_size": int(spec["--vocab-size"]), "eos_id": int(spec["--eos-id"]), "special_start": None,
                          "special_end": None, "forced_rows": None, "forced_start": None, "forced_placeholders": None}}
@@ -134,14 +148,20 @@ def test_every_step_runs_in_order_and_the_receipt_links_them(setup, capsys):
     assert all(s["status"] == "passed" and set(s["exit"]) == {0} for s in r["steps"].values())
     s = {k: v["checked"] for k, v in r["steps"].items()}
     dl = REPO / json.loads((REPO / config["r2b_config"]).read_text())["out"] / "drop_list.csv"
-    assert s["r2b"]["drop_list_sha256"] == sha(dl) and s["r2b"]["documents_dropped"] == 3 == s["r2b"]["drop_list_rows"]
-    assert {row["pack_id"] for row in csv.DictReader(open(dl, encoding="utf-8"))} == {"pk-b"}
-    assert s["reconcile_stamp"]["stamped"] is True and s["stamped_check"]["part_manifests_stamped_with_this_list"] == 2
-    assert s["store_check"]["parts"] == s["r2b"]["documents_in"] // 3 == s["reconcile_check"]["parts"] == 2
-    assert s["verify_shards"]["folders"] == 2 and r["queue_parts"] == 2
-    for pack, *_ in PARTS:   # every part manifest names the drop list, applied
-        m = json.loads((REPO / config["store"] / "out" / part_id(pack) / "parts/train" / pack / "part-00000.parquet.json")
-                       .read_text())
+    assert s["r2b"]["drop_list_sha256"] == sha(dl) and s["r2b"]["documents_dropped"] == 6 == s["r2b"]["drop_list_rows"]
+    assert sorted((row["pack_id"], row["part"]) for row in csv.DictReader(open(dl, encoding="utf-8"))) == \
+        [("pk-a", "pk-a/part-00001.parquet")] * 3 + [("pk-b", "pk-b/part-00000.parquet")] * 3
+    assert s["reconcile_stamp"]["stamped"] is True and s["stamped_check"]["part_manifests_stamped_with_this_list"] == 3
+    assert s["store_check"]["parts"] == s["r2b"]["documents_in"] // 3 == s["reconcile_check"]["parts"] == 3
+    sample = {"pk-a": "pk-a--part-00000", "pk-b": "pk-b--part-00000"}
+    assert r["verify_sample"]["parts"] == sample and r["verify_sample"]["rule"] == vs.RULE
+    assert s["verify_shards"]["sampled_parts"] == 2 and r["steps"]["verify_shards"]["exit_by_part"] == {p: 0 for p in sample.values()}
+    assert r["queue_parts"] == 3
+    out = REPO / config["store"] / "out"
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob(f"{vs.SAMPLE_DIR}/**/*.parquet")) == \
+        ["pk-a--part-00000/final_sample/train/pk-a/part-00000.parquet", "pk-b--part-00000/final_sample/train/pk-b/part-00000.parquet"]
+    for pack, n, *_ in PARTS:   # every part manifest names the drop list, applied
+        m = json.loads((out / part_id(pack, n) / "parts/train" / pack / f"part-{n:05d}.parquet.json").read_text())
         assert m["drop_list"]["sha256"] == sha(dl) and m["drop_list"]["status"] == "applied"
     assert "complete" in capsys.readouterr().out
 
@@ -160,26 +180,54 @@ def test_a_second_run_is_a_resume_and_changes_nothing(setup):
 def test_a_failed_store_check_stops_before_r2b(setup, capsys):
     path, config = setup
     with open(REPO / config["queue"], "a", encoding="utf-8") as f:   # a queued part that never streamed
-        f.write(json.dumps({"part": "train--pk-c--part-00000", "files": [], "lane": "code"}) + "\n")
+        f.write(json.dumps({"part": "pk-a--part-00002", "files": [], "lane": "code"}) + "\n")
     assert fin.main(["--config", str(path)]) == 1
     r = receipt(config)
     assert r["status"] == "failed" and r["failed_step"] == "store_check" and list(r["steps"]) == ["store_check"]
+    assert vs.choose(vs.queue_parts(REPO / config["queue"])) == vs.read_sample(REPO / config["verify_sample"])["parts"]
     assert not (REPO / json.loads((REPO / config["r2b_config"]).read_text())["out"] / "drop_list.csv").exists()
     assert "FAILED at store_check" in capsys.readouterr().err
 
 
-def test_a_broken_shard_stops_at_verify_shards_after_the_stamp(setup):
-    path, config = setup
-    final = Path(config["final"].replace("{part}", part_id("pk-b"))) / "train/pk-b/part-00000.parquet"
+def test_a_sampled_shard_that_fails_stops_the_stage_after_the_stamp(setup, capsys):
+    """The worker kept a cleaned part that is not what its shards hold (uploaded and recorded as such, so the store
+    checks pass): verify_shards --final fails on that sampled part, and the stage stops naming it."""
     import pyarrow as pa
     import pyarrow.parquet as pq
-    t = pq.read_table(final).to_pylist()
-    t[0]["text"] = "another text\n"   # the cleaned part no longer is what the shard holds
-    pq.write_table(pa.Table.from_pylist(t), final)
+    path, config = setup
+    store, pid = REPO / config["store"], part_id("pk-b")
+    kept = store / "out" / pid / vs.SAMPLE_DIR / "train/pk-b/part-00000.parquet"
+    t = pq.read_table(kept).to_pylist()
+    t[0]["text"] = "another text\n"
+    pq.write_table(pa.Table.from_pylist(t), kept)
+    done = store / "done" / f"{pid}.json"
+    d = json.loads(done.read_text())
+    key = f"out/{pid}/{vs.SAMPLE_DIR}/train/pk-b/part-00000.parquet"
+    for o in d["outputs"]:
+        if o["key"] == key:
+            o.update(bytes=kept.stat().st_size, sha256=sha(kept))
+    done.write_text(json.dumps(d), encoding="utf-8")
     assert fin.main(["--config", str(path)]) == 1
     r = receipt(config)
-    assert r["failed_step"] == "verify_shards" and r["steps"]["verify_shards"]["exit"] == [0, 1]
-    assert "train--pk-b--part-00000" in r["reason"] and r["steps"]["stamped_check"]["status"] == "passed"
+    assert r["failed_step"] == "verify_shards" and r["steps"]["verify_shards"]["exit_by_part"] == {
+        "pk-a--part-00000": 0, "pk-b--part-00000": 1}
+    assert pid in r["reason"] and "tell the team channel" in r["reason"]
+    assert r["steps"]["stamped_check"]["status"] == "passed"
+    assert "tell the team channel" in capsys.readouterr().err
+
+
+def test_a_sampled_part_without_its_kept_cleaned_part_fails(setup):
+    path, config = setup
+    store, pid = REPO / config["store"], part_id("pk-a")
+    shutil.rmtree(store / "out" / pid / vs.SAMPLE_DIR)
+    done = store / "done" / f"{pid}.json"
+    d = json.loads(done.read_text())
+    d["outputs"] = [o for o in d["outputs"] if f"/{vs.SAMPLE_DIR}/" not in o["key"]]
+    done.write_text(json.dumps(d), encoding="utf-8")
+    assert fin.main(["--config", str(path)]) == 1
+    r = receipt(config)
+    assert r["failed_step"] == "verify_shards" and r["steps"]["verify_shards"]["exit"] == []
+    assert f"no {vs.SAMPLE_DIR}/" in r["reason"] and pid in r["reason"]
 
 
 def test_another_drop_list_in_r2b_out_is_caught_by_the_link(setup, monkeypatch):
@@ -199,13 +247,12 @@ def test_another_drop_list_in_r2b_out_is_caught_by_the_link(setup, monkeypatch):
 
 
 @pytest.mark.parametrize("change, message", [
-    (lambda c: c.pop("final"), "missing keys \\['final'\\]"),
+    (lambda c: c.pop("verify_sample"), "missing keys \\['verify_sample'\\]"),
     (lambda c: c.update(extra=1), "unknown keys \\['extra'\\]"),
     (lambda c: c["shards"].pop("eos_id"), "missing keys \\['eos_id'\\]"),
     (lambda c: c["shards"].update(vocab_size="400"), "vocab_size must be an integer"),
     (lambda c: c["shards"].update(forced_rows=12), "all null or all set"),
-    (lambda c: c.update(final="out/kept"), "must hold \\{part\\}"),
-    (lambda c: c.update(final=""), "must hold \\{part\\}"),
+    (lambda c: c.update(verify_sample=""), "verify_sample must be a non-empty string"),
     (lambda c: c.update(queue=c["store"] + "/other.jsonl"), "queue: .* does not exist"),
 ])
 def test_the_config_is_checked_before_anything_runs(setup, change, message, capsys):
@@ -260,7 +307,8 @@ def test_every_flag_the_steps_get_is_one_their_scripts_take(setup, monkeypatch):
     import argparse
     path, config = setup
     cfg, r2b = fin.load_config(path)
-    cmds = fin.commands(cfg, r2b, fin.queue_parts(cfg["queue"]))
+    parts = fin.queue_parts(cfg["queue"])
+    cmds = fin.commands(cfg, r2b, parts, fin.sample_of(cfg, parts))
     seen = {}
 
     class Stop(Exception):
@@ -285,11 +333,61 @@ def test_every_flag_the_steps_get_is_one_their_scripts_take(setup, monkeypatch):
         assert unknown == [], (step, unknown)
 
 
-def test_with_final_null_verify_shards_does_not_run_and_the_receipt_says_so(setup):
+def test_a_sample_that_is_not_the_rules_choice_is_refused(setup, tmp_path):
     path, config = setup
-    write(path, {**config, "final": None})
-    assert fin.main(["--config", str(path)]) == 0
-    r = receipt(config)
-    assert r["status"] == "complete" and r["steps"]["verify_shards"] == {"status": "not_run",
-                                                                         "reason": "final is null: no cleaned parts to read"}
-    assert all(r["steps"][s]["status"] == "passed" for s in fin.STEPS[:-1])
+    f = REPO / config["verify_sample"]
+    d = json.loads(f.read_text())
+    d["parts"]["pk-a"] = "pk-a--part-00001"   # not the first part id of pk-a
+    f.write_text(json.dumps(d), encoding="utf-8")
+    with pytest.raises(fin.Refused, match="not the rule's choice for this queue \\(packs \\['pk-a'\\]\\)"):
+        fin.sample_of(config, fin.queue_parts(config["queue"]))
+    d["rule"] = "any part"
+    f.write_text(json.dumps(d), encoding="utf-8")
+    with pytest.raises(fin.Refused, match="not a verify_sample/1 sample made with this rule"):
+        fin.sample_of(config, fin.queue_parts(config["queue"]))
+
+
+def test_the_sample_is_the_first_part_id_of_each_pack(tmp_path):
+    q = tmp_path / "q.jsonl"
+    q.write_text("".join(json.dumps({"part": p}) + "\n" for p in
+                         ["en-dclm--b.parquet", "code-go--x__part-00010.parquet", "en-dclm--a.parquet",
+                          "code-go--x__part-00002.parquet"]), encoding="utf-8")
+    s = vs.plan(q)
+    assert s["parts"] == {"code-go": "code-go--x__part-00002.parquet", "en-dclm": "en-dclm--a.parquet"}
+    assert s["queue_sha256"] == sha(q) and s["rule"] == vs.RULE
+    q.write_text(json.dumps({"part": "no-pack-here"}) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="has no pack"):
+        vs.plan(q)
+
+
+def test_the_keep_stage_passes_the_shards_on_and_keeps_only_a_sampled_part(tmp_path):
+    shards, clean = tmp_path / "shards", tmp_path / "clean"
+    (shards / "parts").mkdir(parents=True)
+    (shards / "s.bin").write_bytes(b"x")
+    (shards / "parts" / "p.json").write_text("{}")
+    for f in ("train/pk/part-00000.parquet", "minhash/train/pk/part-00000.sig.npy", "reports/train/pk/part-00000.parquet.json"):
+        (clean / f).parent.mkdir(parents=True, exist_ok=True)
+        (clean / f).write_bytes(b"c")
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"format": vs.FORMAT, "rule": vs.RULE, "parts": {"pk": "pk--part-00000"}}))
+    assert vs.main(["keep", "--sample", str(sample), "--part", "pk--part-00001", "--shards", str(shards),
+                    "--final", str(clean), "--out", str(tmp_path / "o1")]) == 0
+    assert sorted(p.relative_to(tmp_path / "o1").as_posix() for p in (tmp_path / "o1").rglob("*") if p.is_file()) == \
+        ["parts/p.json", "s.bin"]
+    assert vs.main(["keep", "--sample", str(sample), "--part", "pk--part-00000", "--shards", str(shards),
+                    "--final", str(clean), "--out", str(tmp_path / "o2")]) == 0
+    assert sorted(p.relative_to(tmp_path / "o2").as_posix() for p in (tmp_path / "o2").rglob("*") if p.is_file()) == \
+        ["final_sample/train/pk/part-00000.parquet", "parts/p.json", "s.bin"]
+    (clean / "train/pk/part-00000.parquet").unlink()
+    assert vs.main(["keep", "--sample", str(sample), "--part", "pk--part-00000", "--shards", str(shards),
+                    "--final", str(clean), "--out", str(tmp_path / "o3")]) == 1
+
+
+def test_the_stage_template_keeps_the_sample_and_uploads_it():
+    t = json.loads((REPO / "teams/02-data-b/pipeline/stages_team1_template.json").read_text(encoding="utf-8"))
+    last = t["stages"][-1]
+    assert last["name"] == "keep_sample" and "teams/01-data-a/pipeline/verify_sample.py" in last["cmd"]
+    assert last["cmd"][last["cmd"].index("--part") + 1] == "{part}" and last["cmd"][last["cmd"].index("--shards") + 1] == "{in}"
+    import fnmatch
+    for name in ("part-00000.parquet", "x.dump.md"):   # the kept cleaned part, and the dump verify_shards.py requires
+        assert any(fnmatch.fnmatchcase(name, p) for p in t["upload"]), name

@@ -20,7 +20,7 @@ repository root.
 | `$TOKENIZER`, `$TOKENIZER_SHA256`, `$VOCAB_SIZE`, `$EOS_ID`, `$SPECIAL_START`, `$SPECIAL_END` | the shard tokenizer's values | p1536 today; indic3 (V = 1,287,967, EOS 130,822) once item 2 lands |
 | `$FORCED_ROWS`, `$FORCED_START`, `$FORCED_PLACEHOLDERS` | the forced placeholder rows (#1522) | indic3: 12, 1131072, the dictionary's `spec.json` or `MANIFEST.json`; p1536: leave all three out |
 | `$PACK_TABLE` | the pack metadata table | the run's `pack_metadata.json` |
-| `$FINAL` | where each part's cleaned output is, `{part}` for the part id, or `null` | see step 8 |
+| `$SAMPLE` | the verify sample: one part per pack whose cleaned part is kept | `$RUN/verify_sample.json`, step 2 |
 | `$FINISH_CONFIG` | `finish_data_a.py`'s config: the values above as JSON | steps 5 to 8 |
 
 ## 0. Before the run: everything pinned
@@ -46,11 +46,23 @@ Writes `$RUN/cfg/clean.json` (pinned cleaner, input manifest) and `$RUN/pipeline
 **Check:** every queue line has `lane` and `lane_cap_b` from the caps table (R2b refuses a queue without lanes, and with
 `lanes_file` a lane or cap that differs from the table).
 
+Then, once, before the stream (Team 1): the verify sample.
+
+```bash
+python -I teams/01-data-a/pipeline/verify_sample.py plan --queue $QUEUE --out $RUN/verify_sample.json
+```
+One part per pack, the first part by id (TSAI on #1546, 7 Dec): the only parts whose cleaned output is kept, for step 8's
+`verify_shards.py --final`. The stages read it from `$RUN`, and `finish_data_a.py` checks that it is still the rule's
+choice for the queue. **Check:** one part for every pack of the queue.
+
 ## 3. Stream the parts (workers; TSAI / Team 7)
 
 The workers' boot command (`stream_v1.py run --queue $QUEUE --stages $STAGES_FILE --worker-class … --store $S3_STORE …`):
-per part, clean (with MinHash signatures), then shards (`run_shards.py --no-f2` with the tokenizer values), upload, and
-the `done/` marker last. Nothing for Data A to run here.
+per part, clean (with MinHash signatures), then shards (`run_shards.py --no-f2` with the tokenizer values), then
+`keep_sample` (`verify_sample.py keep`: the shards output passed on unchanged, plus, for a sampled part only, the Parquet
+the shards stage read as `final_sample/`; its `--final` is that stage's input folder, `{in}/../00-clean` with no
+F2 stage), upload, and the `done/` marker last. Every worker's `run_shards.py` runs
+`verify_shards.py` on its part's shards against its cleaned part before the upload. Nothing for Data A to run here.
 
 ## 4. Sync the store down (TSAI)
 
@@ -64,7 +76,7 @@ python -I teams/01-data-a/pipeline/finish_data_a.py --config $FINISH_CONFIG --pl
 python -I teams/01-data-a/pipeline/finish_data_a.py --config $FINISH_CONFIG
 ```
 It runs the store check (step 5's `part_invariants.py`), R2b, the reconcile check and stamp, the stamped check and
-`verify_shards.py` on every part's shard folder, in that order. It stops at the first failure, checks that each step follows
+`verify_shards.py --final` on the sampled parts, in that order. It stops at the first failure, checks that each step follows
 from the one before (the parts count, the queue's sha256, the drop list's sha256 in every report), and writes one receipt,
 `<out>/finish_receipt.json`, for the run record (rewritten after every step; `status` `complete` or `failed` with the step
 and the reason). Resume: run the same command again. `s3_readback.py` (step 5) and the sync of `parts/**` back up (step 7)
@@ -73,7 +85,7 @@ root):
 
 ```json
 {"store": "$STORE", "queue": "$QUEUE", "r2b_config": "$R2B_CONFIG", "run_of_record": "$RUN_OF_RECORD",
- "expect_pins": "$PINS", "pack_table": "$PACK_TABLE", "final": "$FINAL", "out": "$CHECKS",
+ "expect_pins": "$PINS", "pack_table": "$PACK_TABLE", "verify_sample": "$SAMPLE", "out": "$CHECKS",
  "shards": {"tokenizer": "$TOKENIZER", "tokenizer_sha256": "$TOKENIZER_SHA256", "vocab_size": $VOCAB_SIZE,
             "eos_id": $EOS_ID, "special_start": $SPECIAL_START, "special_end": $SPECIAL_END,
             "forced_rows": $FORCED_ROWS, "forced_start": $FORCED_START, "forced_placeholders": "$FORCED_PLACEHOLDERS"}}
@@ -127,25 +139,27 @@ stamp.
 ```bash
 python -I teams/01-data-a/pipeline/part_invariants.py --store $STORE --queue $QUEUE --drop-list $R2B_OUT/drop_list.csv \
     --stamped --run-of-record $RUN_OF_RECORD --expect-pins $PINS --out $CHECKS/invariants_after
-for d in $STORE/out/*/; do
-  python -I teams/01-data-a/shards/verify_shards.py --out "$d" --final <$FINAL for this part> --tokenizer $TOKENIZER --tokenizer-sha256 $TOKENIZER_SHA256 \
+for p in <the sample's parts>; do
+  python -I teams/01-data-a/shards/verify_shards.py --out "$STORE/out/$p" --final "$STORE/out/$p/final_sample" \
+      --tokenizer $TOKENIZER --tokenizer-sha256 $TOKENIZER_SHA256 \
       --vocab-size $VOCAB_SIZE --eos-id $EOS_ID --special-start $SPECIAL_START --special-end $SPECIAL_END \
       [--forced-rows $FORCED_ROWS --forced-start $FORCED_START --forced-placeholders $FORCED_PLACEHOLDERS] \
       --pack-table $PACK_TABLE
 done
 ```
 **Check:** `part_invariants.py --stamped`: every part manifest names this drop list, applied, and every listed copy is a
-written document of its part (the loader can match every row). `verify_shards.py`: 0 problems per folder (files and
+written document of its part (the loader can match every row). `verify_shards.py`, on the sampled parts: 0 problems (files and
 their sha256, the `.bin` header with the tokenizer sha256, ids below the vocabulary, the only special id the EOS at each
 document's end, the forced rows, the pack fields, the settings recorded in the summary, and each shard's first and last
 document against the part's cleaned output).
 
-**`--final` needs the cleaned parts.** A streamed shard folder is checked against the data it was made from, and
-`stream_v1.py` deletes a part's local folders after the upload, so the cleaned parts are not in the store. The two-part
-rehearsal kept them with an extra last stage (`keep_clean.py`). For the production run: either the stages keep the cleaned
-parts somewhere (`$FINAL`), or `$FINAL` is `null` and `finish_data_a.py` does not run this check (the receipt says so). The
-worker's `run_shards.py` already ran `verify_shards.py` on each part's shards against its cleaned part before the upload,
-and the store checks hash every uploaded file against its done marker. TSAI decides.
+**Why a sample (TSAI on #1546, 7 Dec).** A streamed shard folder is checked against the data it was made from (`--final`),
+and `stream_v1.py` deletes a part's local folders after the upload, so the cleaned parts are not in the store. The full
+check is skipped: each worker already verifies its shards before the upload, and #1540 re-encodes the first and last
+document of every piece. The cleaned parts are not all kept. One part per pack, the first part by id, is kept
+(`final_sample/`, step 3) and checked here. `finish_data_a.py` writes the choice (the rule, the sample file's sha256,
+`{pack: part}`) and each sampled part's result in the receipt. **If any sampled part fails, the stage stops: tell the
+team channel which part and why** (the receipt's `reason`, `logs/verify_shards.log`).
 
 ## 9. Hand over to Team 6
 
@@ -162,4 +176,6 @@ includes the drop list's sha256, so a resumed run with another list is refused.
 | 6, R2b refuses at plan | the store or queue is not complete, a lane or cap differs from the caps table, a signature file's sha256 is wrong | fix the input; rerun the same command (finished jobs are kept) |
 | 6, `failed_invariants` | the drop list breaks an invariant | report it with the summary; do not reconcile |
 | 7, exit 1 | the drop list and the parts disagree | report; do not stamp |
-| 8 | a stamped manifest not synced up, or a shard problem | sync `parts/**` up again, or report the shard |
+| 8, `part_invariants --stamped` | a stamped manifest not synced up | sync `parts/**` up again |
+| 8, `verify_shards` on the sample | a sampled part's shards do not match its kept part, or a sampled part has no `final_sample/` | stop; tell the team channel which part (the receipt's `reason`); do not hand over |
+| `finish_data_a.py` refuses the config | the sample is not the rule's choice for the queue (the queue changed after step 2) | make the sample again from this queue only if no part has streamed yet; otherwise report |
