@@ -160,7 +160,8 @@ class PackStages(unittest.TestCase):
             queue = work / "q.jsonl"
             subprocess.run([sys.executable, "-I", "teams/02-data-b/pipeline/stream_v1.py", "make-queue", "--source-list", "teams/02-data-b/supply/source_list_v1_files.csv",
                             "--pack", "ind-brx-sangraha-v", "--out", str(queue)], cwd=REPO, check=True, capture_output=True)
-            sample = work / "verify_sample.json"
+            sample = work / "run#2 & co \\ \"x\"" / "verify_sample.json"   # characters a sed fill would break on
+            sample.parent.mkdir()
             subprocess.run([sys.executable, "-I", "teams/01-data-a/pipeline/verify_sample.py", "plan", "--queue", str(queue), "--out", str(sample)],
                            cwd=REPO, check=True, capture_output=True)
             env = dict(os.environ, QUEUE=str(queue), STORE=str(work / "corpus/shared"), WORK_ROOT=str(work / "w"), VERIFY_SAMPLE=str(sample),
@@ -193,8 +194,9 @@ class PackStages(unittest.TestCase):
         """TSAI on #1546 (7 Dec): every stages_packs file, every stages_top1m*.json and KE2's .txt piece stages keep one
         cleaned part per pack for verify_shards.py --final: the keep stage last, its --final the folder the shards stage
         read, its sample the <VERIFY_SAMPLE> start_workers.sh fills, and *.parquet and *.dump.md uploaded."""
-        files = [*HERE.glob("stages_top1m*.json"), *mk.OUT.glob("*.json"), *(REPO / "teams/04-ke2/txt_pieces").glob("stages_txt_part_*.json")]
-        self.assertGreaterEqual(len([f for f in files if f.parent == mk.OUT]), 55)
+        packs = {f"stages_top1m_{p}.json" for p, row in TABLE.items() if not row.get("blocked")}
+        self.assertEqual({f.name for f in mk.OUT.glob("*.json")}, packs)   # one file per pack that is not blocked, no other
+        files = [*HERE.glob("stages_top1m*.json"), *mk.OUT.glob("*.json"), REPO / "teams/04-ke2/txt_pieces/stages_txt_part_dictionary_nof2.json"]
         for f in files:
             spec = json.loads(f.read_text(encoding="utf-8"))
             names = [st["name"] for st in spec["stages"]]
@@ -206,6 +208,29 @@ class PackStages(unittest.TestCase):
             if "upload" in spec:
                 self.assertTrue({"*.parquet", "*.dump.md"} <= set(spec["upload"]), f.name)
                 self.assertNotIn("*.dump.md", spec.get("skip", []), f.name)
+
+    def test_no_stages_file_holds_a_placeholder_nothing_fills(self):
+        """A stages file with the keep stage is run through start_workers.sh, which fills every <...> value it names; a
+        stages file that is run directly (KE2's stream_check.py runs stages_txt_part_nof2.json with stream_v1.py run) must hold none,
+        so it has no keep stage either (its sample would be the literal <VERIFY_SAMPLE>)."""
+        script = (HERE / "start_workers.sh").read_text(encoding="utf-8")
+        filled = set(re.findall(r'"(<[^<>"]+>)" "\$', script))
+        self.assertTrue({"<VERIFY_SAMPLE>", "<RUN>", "<DICT_DIR>", "<BYTE_TABLE_DIR>"} <= filled, filled)
+        files = [*HERE.glob("stages_*.json"), *mk.OUT.glob("*.json"), *(REPO / "teams/04-ke2/txt_pieces").glob("stages_*.json")]
+        keeping = []
+        for f in files:   # a file with the keep stage is run through start_workers.sh: every <...> it holds gets filled there
+            spec = json.loads(f.read_text(encoding="utf-8"))
+            if "keep_sample" not in [st["name"] for st in spec["stages"]] or f.name == "stages_team1_template.json":
+                continue   # the Team 1 template is filled by hand: every value a placeholder (#1534)
+            keeping.append(f.name)
+            used = {m for st in spec["stages"] for a in st["cmd"] for m in re.findall(r"<[^<>{}]+>", a)}
+            self.assertLessEqual(used, filled, f.name)
+        self.assertIn("stages_top1m_v14.json", keeping)
+        direct = REPO / "teams/04-ke2/txt_pieces/stages_txt_part_nof2.json"
+        self.assertIn(direct.name, (REPO / "teams/04-ke2/txt_pieces/stream_check.py").read_text(encoding="utf-8"))
+        spec = json.loads(direct.read_text(encoding="utf-8"))
+        self.assertEqual({m for st in spec["stages"] for a in st["cmd"] for m in re.findall(r"<[^<>{}]+>", a)}, set())
+        self.assertNotIn("keep_sample", [st["name"] for st in spec["stages"]])
 
     def test_the_generator_adds_the_keep_stage_even_to_a_template_without_it(self):
         template = json.loads(mk.TEMPLATE.read_text(encoding="utf-8"))

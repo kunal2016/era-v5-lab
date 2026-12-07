@@ -23,7 +23,25 @@ case $cmd in
     PREFIX=${PREFIX:-$(hostname -s)}
     STAGES=$WORK_ROOT/stages_$PREFIX.json
     [ -f "$VERIFY_SAMPLE" ] || { echo "VERIFY_SAMPLE $VERIFY_SAMPLE is not a file (make it with teams/01-data-a/pipeline/verify_sample.py plan --queue \$QUEUE --out FILE)" >&2; exit 2; }
-    sed -e "s#<VERIFY_SAMPLE>#$VERIFY_SAMPLE#g; s#<RUN>#$RUN#g; s#<DICT_DIR>#$DICT_DIR#g; s#<ENCODER_BINARY>#$ENCODER#g; s#<THREADS>#$T#g; s#<BYTE_TABLE_DIR>#$BYTE_TABLE_DIR#g; s#<BYTE_TABLE_SHA256>#$BYTE_TABLE_SHA256#g; s#<DICTIONARY_SHA256>#$DICTIONARY_SHA256#g; s#<corpus version, e.g. corpus-v1>#$DATASET_VERSION#g" "$STAGES_TEMPLATE" > "$STAGES"
+    # the <...> values are filled in Python, inside the parsed JSON (str.replace), so a value holding #, &, \ or " cannot break the file
+    python3 -I -c 'import json, sys
+pairs = list(zip(sys.argv[3::2], sys.argv[4::2]))
+def fill(x):
+    if isinstance(x, str):
+        for k, v in pairs:
+            x = x.replace(k, v)
+        return x
+    if isinstance(x, list):
+        return [fill(y) for y in x]
+    if isinstance(x, dict):
+        return {k: fill(y) for k, y in x.items()}
+    return x
+spec = json.load(open(sys.argv[1], encoding="utf-8"))
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump(fill(spec), f, indent=1, ensure_ascii=False)' "$STAGES_TEMPLATE" "$STAGES" \
+      "<VERIFY_SAMPLE>" "$VERIFY_SAMPLE" "<RUN>" "$RUN" "<DICT_DIR>" "$DICT_DIR" "<ENCODER_BINARY>" "$ENCODER" "<THREADS>" "$T" \
+      "<BYTE_TABLE_DIR>" "$BYTE_TABLE_DIR" "<BYTE_TABLE_SHA256>" "$BYTE_TABLE_SHA256" "<DICTIONARY_SHA256>" "$DICTIONARY_SHA256" \
+      "<corpus version, e.g. corpus-v1>" "$DATASET_VERSION"
     if grep -q '<[A-Za-z_]*>' <(python3 -c "import json,sys;print(' '.join(a for s in json.load(open(sys.argv[1]))['stages'] for a in s['cmd']))" "$STAGES"); then echo "unfilled <...> value left in $STAGES" >&2; exit 1; fi
     for i in $(seq 1 "$N"); do
       id=$PREFIX-w$i; work=$WORK_ROOT/$id; mkdir -p "$work"

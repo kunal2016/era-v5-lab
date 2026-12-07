@@ -18,8 +18,19 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "01-data-a" / "pipeline"))
-import verify_sample  # noqa: E402  (Team 1: the keep stage of the sampled --final check, #1546)
+
+def _load_verify_sample():
+    """Team 1's verify_sample.py (the keep stage of the sampled --final check, #1546), loaded by its file path so nothing is
+    put on sys.path: a module of Team 1's folder can never shadow one this script or its tests import."""
+    import importlib.util
+    path = HERE.parents[1] / "01-data-a" / "pipeline" / "verify_sample.py"
+    spec = importlib.util.spec_from_file_location("team1_verify_sample", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+verify_sample = _load_verify_sample()
 TABLE = HERE / "pack_converters_v1.json"
 TEMPLATE = HERE / "stages_top1m_v14.json"
 OUT = HERE / "stages_packs"
