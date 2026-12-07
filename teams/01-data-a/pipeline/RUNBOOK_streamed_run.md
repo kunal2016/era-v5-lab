@@ -152,7 +152,8 @@ stamp.
 python -I teams/01-data-a/pipeline/part_invariants.py --store $STORE --queue $QUEUE --drop-list $R2B_OUT/drop_list.csv \
     --stamped --run-of-record $RUN_OF_RECORD --expect-pins $PINS --out $CHECKS/invariants_after
 for p in <the sample's parts>; do
-  python -I teams/01-data-a/shards/verify_shards.py --out "$STORE/out/$p" --final "$STORE/out/$p/final_sample" \
+  up=$(python -I -c 'import sys; sys.path.insert(0, "teams/01-data-a/pipeline"); import store_layout; print(store_layout.upload_dir(sys.argv[1], sys.argv[2])[0])' "$STORE" "$p")
+  python -I teams/01-data-a/shards/verify_shards.py --out "$up" --final "$up/final_sample" \
       --dictionary $DICT_DIR --encoder $ENCODER_BINARY --threads $THREADS \
       --byte-table $BYTE_TABLE_DIR --byte-table-sha256 $BYTE_TABLE_SHA256 --tokenizer-sha256 $DICTIONARY_SHA256 \
       --vocab-size 1287967 --eos-id 130822 --special-start 130725 --special-end 131072 \
@@ -160,7 +161,9 @@ for p in <the sample's parts>; do
       --pack-table $PACK_TABLE
 done
 ```
-(indic3, dictionary mode. With p1536: `--tokenizer $TOKENIZER --tokenizer-sha256 $TOKENIZER_SHA256` and its own vocabulary,
+(`up` is the part's committed upload folder, `store_layout.upload_dir`: since #1604 a part is published under
+`out/<part id>/<attempt>/`, and the done marker names the attempt; a stale attempt's folder next to it is never checked.
+indic3, dictionary mode. With p1536: `--tokenizer $TOKENIZER --tokenizer-sha256 $TOKENIZER_SHA256` and its own vocabulary,
 EOS and special values, no forced rows.)
 **Check:** `part_invariants.py --stamped`: every part manifest names this drop list, applied, and every listed copy is a
 written document of its part (the loader can match every row). `verify_shards.py`, on the sampled parts: 0 problems (files and

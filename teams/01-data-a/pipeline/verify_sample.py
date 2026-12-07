@@ -15,7 +15,8 @@ keep     the last stage of every part: passes the shards stage's output on uncha
          stage read (--final: the clean job's output, or F2's when the stages run F2;
          <final>/<split>/<pack>/<file>.parquet, train/ and heldout/, not the signature files or the reports) to
          <out>/final_sample/, keeping their paths: what verify_shards.py --final reads. Those files are uploaded with the part (the stages file's upload
-         list holds *.parquet), so the store holds <part>/final_sample/ for the sampled parts only. Every other part's
+         list holds *.parquet), so the store holds final_sample/ in the committed upload folder of the sampled parts only
+         (out/<part id>/<attempt>/ since #1604; store_layout.upload_dir finds it from the done marker). Every other part's
          cleaned output is deleted with the worker's folders, as before.
 
 check    the sample is the one plan makes from this queue: its queue_sha256 is the queue file's, and its {pack: part} is
@@ -24,7 +25,8 @@ check    the sample is the one plan makes from this queue: its queue_sha256 is t
          keep also refuses a shards output that holds a Parquet file other than <shard>.docs.parquet: with the keep stage
          last, the only *.parquet a part uploads are the shards' docs tables and final_sample/'s files.
 
-finish_data_a.py step 6 runs verify_shards.py --final <store>/out/<part>/final_sample on the sampled parts.
+finish_data_a.py step 6 runs verify_shards.py --out <upload> --final <upload>/final_sample on the sampled parts, <upload>
+being store_layout.upload_dir(store, part): the folder the done marker commits to, never a stale attempt's.
 EXIT 0, or a message and 1 (plan: a bad queue; keep: a missing input, an existing output, a sample of another kind).
 """
 from __future__ import annotations

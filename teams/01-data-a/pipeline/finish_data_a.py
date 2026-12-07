@@ -16,7 +16,8 @@ STEPS (the step's report and log go to <out>/<step>/ and <out>/logs/<step>.log)
                       left as it is)
   5 stamped_check     part_invariants.py as in 1, with --drop-list and --stamped: every part manifest names this list, applied
   6 verify_shards     shards/verify_shards.py --final on the sampled parts only (verify_sample, below): one part per pack,
-                      checked against its cleaned part, which the keep stage uploaded as <store>/out/<part>/final_sample/
+                      checked against its cleaned part, which the keep stage uploaded as final_sample/ in the part's committed upload
+                      folder (store_layout.upload_dir: out/<part>/<attempt>/ since #1604, from the done marker)
 
 LINKS (checked after each step; a link that does not hold fails that step)
   - every step exits 0 and its report says ok (R2b: status complete and every invariant true)

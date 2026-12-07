@@ -232,6 +232,10 @@ class PackStages(unittest.TestCase):
             used = {m for st in spec["stages"] for a in st["cmd"] for m in re.findall(r"<[^<>{}]+>", a)}
             self.assertLessEqual(used, filled, f.name)
         self.assertIn("stages_top1m_v14.json", keeping)
+        # The directly-run file rule: KE2's stream_check.py runs stages_txt_part_nof2.json with stream_v1.py run itself, not
+        # through start_workers.sh, so nothing would fill a <VERIFY_SAMPLE> there; that file is a check run, not a production
+        # stages file, and it has no keep stage (#1606 review). The production .txt piece file,
+        # stages_txt_part_dictionary_nof2.json, goes through start_workers.sh and has the keep stage.
         direct = REPO / "teams/04-ke2/txt_pieces/stages_txt_part_nof2.json"
         self.assertIn(direct.name, (REPO / "teams/04-ke2/txt_pieces/stream_check.py").read_text(encoding="utf-8"))
         spec = json.loads(direct.read_text(encoding="utf-8"))
