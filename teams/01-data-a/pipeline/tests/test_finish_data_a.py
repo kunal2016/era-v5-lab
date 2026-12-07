@@ -182,8 +182,10 @@ def test_the_steps_read_a_store_in_the_attempt_layout_and_leave_a_stale_attempt_
     before = {p: sha(p) for d in stale for p in sorted(d.rglob("*")) if p.is_file()}
     assert len(stale) == 3 and fin.main(["--config", str(path)]) == 0
     r = receipt(config)
-    assert r["status"] == "complete" and all(s["status"] == "passed" and set(s["exit"]) == {0} for s in r["steps"].values())
-    s = {k: v["checked"] for k, v in r["steps"].items()}
+    assert r["status"] == "complete" and r["steps"]["s3_readback"]["status"] == "skipped"   # s3 null: no S3 here
+    ran = {k: v for k, v in r["steps"].items() if k != "s3_readback"}
+    assert all(s["status"] == "passed" and set(s["exit"]) == {0} for s in ran.values())
+    s = {k: v["checked"] for k, v in ran.items()}
     assert s["store_check"]["parts"] == s["r2b"]["documents_in"] // 3 == s["reconcile_check"]["parts"] == 3
     assert s["r2b"]["documents_dropped"] == 6 and s["reconcile_stamp"]["stamped"] is True
     assert s["stamped_check"]["part_manifests_stamped_with_this_list"] == 3          # a stale attempt's manifests are not counted
@@ -775,3 +777,37 @@ def test_a_local_only_run_says_so_in_the_receipt(setup):
     assert fin.main(["--config", str(path)]) == 0
     r = receipt(config)
     assert r["steps"]["s3_readback"]["status"] == "skipped" and r["completion"] == "local_only"
+
+
+def test_in_the_attempt_layout_only_the_committed_attempts_stamped_manifests_are_synced(setup):
+    """#1604: a part's upload is under out/<part id>/<attempt>/, the done marker's keys name the committed attempt, and a
+    worker that lost its claim may have left a stale attempt next to it. The stamp changes the committed attempt's part
+    manifests; a stale attempt's manifest that also reads "applied" (here stamped by hand) must not be synced, and the
+    S3 keys of the sync are the committed attempt's."""
+    sys.path.insert(0, str(SHARDS_TESTS))
+    sys.path.insert(0, str(PIPELINE))
+    import s3_readback as rb
+    from attempt_layout import ATTEMPT, STALE, to_attempt_layout
+    path, config = setup
+    store, queue = REPO / config["store"], REPO / config["queue"]
+    to_attempt_layout(store)                                   # every part committed under ATTEMPT, a stale copy under STALE
+    assert fin.main(["--config", str(path)]) == 0              # dedup on: the reconcile stamps the committed manifests
+    stale = sorted(store.glob(f"out/*/{STALE}/parts/**/*.json"))
+    assert stale
+    for f in stale:                                            # a stale attempt's manifest that reads as stamped
+        m = json.loads(f.read_text(encoding="utf-8"))
+        m["drop_list"] = {"status": "applied", "sha256": "f" * 64}
+        f.write_text(json.dumps(m), encoding="utf-8")
+    changes = rb.stamped_changes(store, queue)
+    assert len(changes) == 3 and all(f"/{ATTEMPT}/parts/" in rel and STALE not in rel for _, rel, _ in changes)
+    puts = []
+
+    class Client:
+        def put_object(self, **kw):
+            puts.append(kw["Key"])
+    synced, problems = rb.sync_stamped(store, queue, S3, Client())
+    assert problems == [] and len(puts) == 3
+    assert all(k.startswith("corpus/shared/run/out/") and f"/{ATTEMPT}/parts/" in k and STALE not in k for k in puts)
+    objects, plan_problems, _ = rb.store_plan(store, queue, S3)
+    assert plan_problems == [] and sum(bool(o.get("restamped")) for o in objects) == 3
+    assert not any(STALE in o["key"] for o in objects)

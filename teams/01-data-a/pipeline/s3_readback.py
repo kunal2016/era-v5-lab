@@ -268,17 +268,24 @@ def store_plan(store, queue, s3, check_local=True):
 
 def stamped_changes(store, queue):
     """[(part id, its key under the store prefix, local path)] of the part manifests the reconcile stamped after the upload:
-    out/<part id>/parts/**.json whose drop_list status is "applied" and whose bytes are not the done marker's upload list's.
-    These, and nothing else, go back up after the stamp (the runbook's parts/** sync)."""
+    <the committed upload folder>/parts/**.json whose drop_list status is "applied" and whose bytes are not the done
+    marker's upload list's. These, and nothing else, go back up after the stamp (the runbook's parts/** sync). The folder
+    is the one the done marker's keys name (committed_prefix, #1604: out/<part id>/<attempt>/, or out/<part id>/ in the
+    legacy layout), so a stale attempt's manifests, stamped or not, are never synced; a marker whose keys give no one
+    prefix contributes nothing (store_plan reports it, and the sync is skipped)."""
     changes = []
     for pid in [json.loads(line)["part"] for line in Path(queue).read_text(encoding="utf-8").splitlines() if line.strip()]:
-        up, done = Path(store) / "out" / pid, Path(store) / "done" / f"{pid}.json"
+        done = Path(store) / "done" / f"{pid}.json"
         if not done.is_file():
             continue
-        listed = {o.get("key"): o.get("sha256") for o in json.loads(done.read_text(encoding="utf-8")).get("outputs") or []
-                  if isinstance(o, dict)}
+        outputs = json.loads(done.read_text(encoding="utf-8")).get("outputs") or []
+        prefix, _, _ = committed_prefix(pid, outputs)
+        if prefix is None:
+            continue
+        up = Path(store) / prefix
+        listed = {o.get("key"): o.get("sha256") for o in outputs if isinstance(o, dict)}
         for f in sorted((up / "parts").rglob("*.json")):
-            rel = f"out/{pid}/{f.relative_to(up).as_posix()}"
+            rel = f"{prefix}/{f.relative_to(up).as_posix()}"
             if rel in listed and sha256_file(f) != listed[rel] and                     (json.loads(f.read_text(encoding="utf-8")).get("drop_list") or {}).get("status") == "applied":
                 changes.append((pid, rel, f))
     return changes
