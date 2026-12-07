@@ -21,7 +21,8 @@ result are written in the receipt (steps 2, 3 and 8).
 | `$RUN_OF_RECORD` | the run of record (its `cfg/clean.json` gives the cleaner pins) | TSAI |
 | `$R2B_CONFIG` | a copy of `teams/01-data-a/jobs/2026-12-05-r2b-global-dedup-sharded/global_dedup_sharded.json` with this run's `store`, `queue`, `out` | step 6 |
 | `$R2B_OUT` | R2b's output folder (inside `out/`) | the config's `out` |
-| `$TOKENIZER`, `$TOKENIZER_SHA256`, `$VOCAB_SIZE`, `$EOS_ID`, `$SPECIAL_START`, `$SPECIAL_END` | the shard tokenizer's values | p1536 today; indic3 (V = 1,287,967, EOS 130,822) once item 2 lands |
+| `$TOKENIZER`, `$TOKENIZER_SHA256`, `$VOCAB_SIZE`, `$EOS_ID`, `$SPECIAL_START`, `$SPECIAL_END` | the shard tokenizer's values | p1536 (`--tokenizer`) |
+| `$DICT_DIR`, `$ENCODER_BINARY`, `$THREADS`, `$BYTE_TABLE_DIR`, `$BYTE_TABLE_SHA256`, `$DICTIONARY_SHA256` | dictionary mode (#1540, #1566): the top-1M dictionary folder, the `supertok_enc` binary, its threads, the plain byte table folder and its pin; `--tokenizer-sha256` is then the dictionary's sha256 | indic3, as `stages_top1m.json` passes them (V = 1,287,967, EOS 130,822, specials 130,725 to 131,072, 12 forced rows from 1,131,072, placeholders in `$DICT_DIR/MANIFEST.json`) |
 | `$FORCED_ROWS`, `$FORCED_START`, `$FORCED_PLACEHOLDERS` | the forced placeholder rows (#1522) | indic3: 12, 1131072, the dictionary's `spec.json` or `MANIFEST.json`; p1536: leave all three out |
 | `$PACK_TABLE` | the pack metadata table | the run's `pack_metadata.json` |
 | `$SAMPLE` | the verify sample: one part per pack whose cleaned part is kept | `$RUN/verify_sample.json`, step 2 |
@@ -91,12 +92,16 @@ root):
 ```json
 {"store": "$STORE", "queue": "$QUEUE", "r2b_config": "$R2B_CONFIG", "run_of_record": "$RUN_OF_RECORD",
  "expect_pins": "$PINS", "pack_table": "$PACK_TABLE", "verify_sample": "$SAMPLE", "out": "$CHECKS",
- "shards": {"tokenizer": "$TOKENIZER", "tokenizer_sha256": "$TOKENIZER_SHA256", "vocab_size": $VOCAB_SIZE,
-            "eos_id": $EOS_ID, "special_start": $SPECIAL_START, "special_end": $SPECIAL_END,
-            "forced_rows": $FORCED_ROWS, "forced_start": $FORCED_START, "forced_placeholders": "$FORCED_PLACEHOLDERS"}}
+ "shards": {"tokenizer": null, "dictionary": "$DICT_DIR", "encoder": "$ENCODER_BINARY", "threads": $THREADS,
+            "byte_table": "$BYTE_TABLE_DIR", "byte_table_sha256": "$BYTE_TABLE_SHA256",
+            "tokenizer_sha256": "$DICTIONARY_SHA256", "vocab_size": 1287967, "eos_id": 130822,
+            "special_start": 130725, "special_end": 131072,
+            "forced_rows": 12, "forced_start": 1131072, "forced_placeholders": "$DICT_DIR/MANIFEST.json"}}
 ```
-`special_start`, `special_end` and the three forced values may be `null` (not passed; p1536: the forced three are
-`null`). The steps below say what each step runs and checks.
+That is indic3 in dictionary mode, the values `stages_top1m.json` passes to `run_shards.py`. With p1536 instead:
+`"tokenizer": "$TOKENIZER"`, `"dictionary"`, `"encoder"`, `"threads"`, `"byte_table"` and `"byte_table_sha256"` `null`, `"tokenizer_sha256": "$TOKENIZER_SHA256"`,
+and the three forced values `null`. Exactly one of `tokenizer` and `dictionary` is set. `special_start`, `special_end`
+and the three forced values may be `null` (not passed). The steps below say what each step runs and checks.
 
 ## 5. Store checks, before dedup (Team 1)
 
@@ -146,12 +151,15 @@ python -I teams/01-data-a/pipeline/part_invariants.py --store $STORE --queue $QU
     --stamped --run-of-record $RUN_OF_RECORD --expect-pins $PINS --out $CHECKS/invariants_after
 for p in <the sample's parts>; do
   python -I teams/01-data-a/shards/verify_shards.py --out "$STORE/out/$p" --final "$STORE/out/$p/final_sample" \
-      --tokenizer $TOKENIZER --tokenizer-sha256 $TOKENIZER_SHA256 \
-      --vocab-size $VOCAB_SIZE --eos-id $EOS_ID --special-start $SPECIAL_START --special-end $SPECIAL_END \
-      [--forced-rows $FORCED_ROWS --forced-start $FORCED_START --forced-placeholders $FORCED_PLACEHOLDERS] \
+      --dictionary $DICT_DIR --encoder $ENCODER_BINARY --threads $THREADS \
+      --byte-table $BYTE_TABLE_DIR --byte-table-sha256 $BYTE_TABLE_SHA256 --tokenizer-sha256 $DICTIONARY_SHA256 \
+      --vocab-size 1287967 --eos-id 130822 --special-start 130725 --special-end 131072 \
+      --forced-rows 12 --forced-start 1131072 --forced-placeholders $DICT_DIR/MANIFEST.json \
       --pack-table $PACK_TABLE
 done
 ```
+(indic3, dictionary mode. With p1536: `--tokenizer $TOKENIZER --tokenizer-sha256 $TOKENIZER_SHA256` and its own vocabulary,
+EOS and special values, no forced rows.)
 **Check:** `part_invariants.py --stamped`: every part manifest names this drop list, applied, and every listed copy is a
 written document of its part (the loader can match every row). `verify_shards.py`, on the sampled parts: 0 problems (files and
 their sha256, the `.bin` header with the tokenizer sha256, ids below the vocabulary, the only special id the EOS at each

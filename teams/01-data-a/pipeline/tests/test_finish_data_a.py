@@ -123,7 +123,9 @@ def setup(area, tmp_path, cfg, dictionary):
     config = {"_comment": "test", "store": rel(store), "queue": rel(store / "queue.jsonl"), "r2b_config": rel(r2b),
               "run_of_record": str(cfg.parent.parent), "expect_pins": str(pins), "pack_table": str(table),
               "verify_sample": rel(sample), "out": rel(area / "finish"),
-              "shards": {"tokenizer": str(dictionary), "tokenizer_sha256": spec["--tokenizer-sha256"],
+              "shards": {"tokenizer": str(dictionary), "dictionary": None, "encoder": None, "threads": None,
+                         "byte_table": None, "byte_table_sha256": None,
+                         "tokenizer_sha256": spec["--tokenizer-sha256"],
                          "vocab_size": int(spec["--vocab-size"]), "eos_id": int(spec["--eos-id"]), "special_start": None,
                          "special_end": None, "forced_rows": None, "forced_start": None, "forced_placeholders": None}}
     path = area / "finish.json"
@@ -253,6 +255,13 @@ def test_another_drop_list_in_r2b_out_is_caught_by_the_link(setup, monkeypatch):
     (lambda c: c["shards"].update(vocab_size="400"), "vocab_size must be an integer"),
     (lambda c: c["shards"].update(forced_rows=12), "all null or all set"),
     (lambda c: c.update(verify_sample=""), "verify_sample must be a non-empty string"),
+    (lambda c: c["shards"].pop("dictionary"), "missing keys \\['dictionary'\\]"),
+    (lambda c: c["shards"].update(dictionary="out"), "exactly one of tokenizer and dictionary"),
+    (lambda c: c["shards"].update(tokenizer=None), "exactly one of tokenizer and dictionary"),
+    (lambda c: c["shards"].update(threads=4), "with tokenizer, encoder, threads, byte_table, byte_table_sha256 are null"),
+    (lambda c: c["shards"].update(byte_table_sha256="b" * 64), "with tokenizer, encoder, threads, byte_table"),
+    (lambda c: c["shards"].update(tokenizer=None, dictionary="out", encoder=None, threads=4), "with dictionary, encoder, threads"),
+    (lambda c: c["shards"].update(threads=0), "threads must be an integer >= 1"),
     (lambda c: c.update(queue=c["store"] + "/other.jsonl"), "queue: .* does not exist"),
 ])
 def test_the_config_is_checked_before_anything_runs(setup, change, message, capsys):
@@ -293,12 +302,20 @@ def test_plan_prints_every_command_and_writes_nothing(setup, capsys):
     assert not (REPO / config["out"]).exists()
 
 
-def test_indic3s_forced_rows_go_to_verify_shards_as_given():
-    sh = {"tokenizer": "t.json", "tokenizer_sha256": "s", "vocab_size": 1287967, "eos_id": 130822, "special_start": 130725,
-          "special_end": 131072, "forced_rows": 12, "forced_start": 1131072, "forced_placeholders": "spec.json"}
+INDIC3 = {"tokenizer": None, "dictionary": "dict", "encoder": "supertok_enc", "threads": 8, "byte_table": "bt",
+          "byte_table_sha256": "b" * 64, "tokenizer_sha256": "d" * 64,
+          "vocab_size": 1287967, "eos_id": 130822, "special_start": 130725, "special_end": 131072, "forced_rows": 12,
+          "forced_start": 1131072, "forced_placeholders": "dict/MANIFEST.json"}   # the values of stages_top1m.json
+
+
+def test_indic3s_dictionary_mode_and_forced_rows_go_to_verify_shards_as_given():
+    sh = INDIC3
     argv = fin.spec_argv(sh)
+    assert argv[:10] == ["--dictionary", "dict", "--encoder", "supertok_enc", "--threads", "8", "--byte-table", "bt",
+                         "--byte-table-sha256", "b" * 64] and "--tokenizer" not in argv
+    assert argv[argv.index("--tokenizer-sha256") + 1] == "d" * 64
     assert argv[argv.index("--forced-rows") + 1] == "12" and argv[argv.index("--forced-start") + 1] == "1131072"
-    assert argv[argv.index("--forced-placeholders") + 1] == "spec.json"
+    assert argv[argv.index("--forced-placeholders") + 1] == "dict/MANIFEST.json"
     assert argv[argv.index("--special-start") + 1] == "130725" and argv[argv.index("--special-end") + 1] == "131072"
 
 
@@ -427,3 +444,71 @@ def test_minhash_off_skips_the_dedup_steps_and_keeps_the_store_check_and_the_sha
         assert r["steps"][step]["status"] == "skipped" and "minhash off" in r["steps"][step]["reason"]
     assert r["steps"]["store_check"]["status"] == "passed" and r["steps"]["verify_shards"]["status"] == "passed"
     assert "r2b skipped (minhash off)" in capsys.readouterr().out
+
+
+@pytest.fixture
+def indic3_config(setup, tmp_path):
+    """The test config in dictionary mode: a dictionary folder (MANIFEST.json) and an encoder file, as stages_top1m.json
+    passes them."""
+    path, config = setup
+    d = tmp_path / "dictionary_dir"
+    d.mkdir()
+    (d / "MANIFEST.json").write_text(json.dumps({"forced_placeholders": ["<EMAIL>"]}), encoding="utf-8")
+    enc = tmp_path / "supertok_enc"
+    enc.write_bytes(b"stand-in")
+    bt = tmp_path / "byte_table"
+    bt.mkdir()
+    (bt / "byte_table.sha256").write_text("stand-in\n", encoding="utf-8")
+    config = json.loads(json.dumps(config))
+    config["shards"].update(INDIC3, dictionary=str(d), encoder=str(enc), byte_table=str(bt),
+                            forced_placeholders=str(d / "MANIFEST.json"))
+    return write(path, config), config
+
+
+def test_a_dictionary_mode_config_is_accepted_and_checked(indic3_config):
+    path, config = indic3_config
+    cfg, _ = fin.load_config(path)
+    assert cfg["shards"]["dictionary"] == config["shards"]["dictionary"]
+    spec = Path(config["shards"]["dictionary"]).parent / "spec.json"
+    spec.write_text(json.dumps({"forced_placeholders": ["<EMAIL>"]}), encoding="utf-8")
+    write(path, {**config, "shards": {**config["shards"], "forced_placeholders": str(spec)}})
+    (Path(config["shards"]["dictionary"]) / "MANIFEST.json").unlink()
+    with pytest.raises(fin.Refused, match="is not a dictionary folder"):
+        fin.load_config(path)
+    (Path(config["shards"]["dictionary"]) / "MANIFEST.json").write_text("{}", encoding="utf-8")
+    (Path(config["shards"]["byte_table"]) / "byte_table.sha256").unlink()
+    with pytest.raises(fin.Refused, match="is not a byte table folder"):
+        fin.load_config(path)
+
+
+def test_verify_shards_takes_every_flag_of_dictionary_mode(indic3_config, monkeypatch):
+    """The dictionary-mode commands checked against verify_shards.py's own argparse (#1540's --dictionary, --encoder,
+    --threads; #1566's --byte-table, --byte-table-sha256; --tokenizer-sha256 is then the dictionary's sha256)."""
+    import argparse
+    import importlib.util
+    path, _ = indic3_config
+    cfg, r2b = fin.load_config(path)
+    parts = fin.queue_parts(cfg["queue"])
+    cmd = fin.commands(cfg, r2b, parts, fin.sample_of(cfg, parts))["verify_shards"][0]
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def capture(self, args=None, namespace=None):
+        seen["ns"] = argparse.ArgumentParser.parse_known_args(self, args, namespace)
+        raise Stop
+
+    script = REPO / cmd[2]
+    spec = importlib.util.spec_from_file_location("_fin_verify_dictionary", script)
+    mod = importlib.util.module_from_spec(spec)
+    monkeypatch.syspath_prepend(str(script.parent))
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", capture)
+    with pytest.raises(Stop):
+        mod.main(cmd[3:])
+    ns, unknown = seen["ns"]
+    assert unknown == [] and ns.tokenizer is None and str(ns.dictionary) == cfg["shards"]["dictionary"]
+    assert str(ns.encoder) == cfg["shards"]["encoder"] and ns.threads == 8 and ns.forced_rows == 12
+    assert str(ns.byte_table) == cfg["shards"]["byte_table"] and ns.byte_table_sha256 == "b" * 64
+    assert mod.byte_table.arguments_problem(ns) is None   # verify_shards.py's own check: the mode has its byte table
