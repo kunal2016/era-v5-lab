@@ -604,7 +604,7 @@ def test_keep_refuses_a_parquet_file_that_is_not_a_docs_table(tmp_path):
                     "--out", str(tmp_path / "bad2")]) == 1   # also for a part that is not in the sample
 
 
-# --- step 7: the stamped part manifests synced up, then the S3 read-back (Kunal on #1546, 7 Dec) ------------------------------
+# --- step 7: the stamped part manifests synced up, then the S3 read-back (#1546 review, 7 Dec) ------------------------------
 
 S3 = "s3://made-up-bucket/corpus/shared/run"
 
@@ -613,9 +613,13 @@ def s3_report(config, **change):
     """A read-back receipt as s3_readback.py --store writes it, for the link checks."""
     queue = REPO / config["queue"]
     rep = {"mode": "store", "s3": S3, "queue_sha256": sha(queue), "queue_parts": 3, "verified": True, "problems": [],
-           "counts": {"parts": 3, "objects": 60, "ok": 60, "failed": 0, "restamped": 3, "bytes": 1, "synced": 3}}
+           "counts": {"parts": 3, "objects": 60, "ok": 60, "failed": 0, "restamped": 3, "bytes": 1, "synced": 3},
+           "sync": {"asked": True, "objects": []}}
     for k, v in change.items():
-        (rep["counts"] if k in rep["counts"] else rep)[k] = v
+        if k == "asked":
+            rep["sync"]["asked"] = v
+        else:
+            (rep["counts"] if k in rep["counts"] else rep)[k] = v
     f = REPO / config["out"] / "s3_readback" / "receipt.json"
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(rep), encoding="utf-8")
@@ -628,6 +632,7 @@ def s3_report(config, **change):
     ({"queue_sha256": "0" * 64}, "another queue"),
     ({"parts": 2}, "covers 2 of 3"),
     ({"restamped": 2}, "2 stamped part manifests read back"),
+    ({"asked": False}, "did not sync the stamped manifests"),
 ])
 def test_the_read_back_links(setup, change, message):
     path, config = setup
@@ -670,7 +675,7 @@ def test_the_whole_phase_against_s3_syncs_the_stamped_manifests_and_reads_everyt
         r = receipt(config)
         step = r["steps"]["s3_readback"]
         assert r["status"] == "complete" and step["status"] == "passed" and step["exit"] == [0]
-        assert step["checked"]["restamped"] == 3 and step["checked"]["synced"] == 3
+        assert step["checked"]["restamped"] == 3 and step["checked"]["synced"] == 3 and r["completion"] == "s3_verified"
         rb = json.loads((REPO / config["out"] / "s3_readback" / "receipt.json").read_text(encoding="utf-8"))
         assert sorted(o["key"].rsplit("/", 1)[-1] for o in rb["sync"]["objects"]) == \
             ["part-00000.parquet.json", "part-00000.parquet.json", "part-00001.parquet.json"]
@@ -685,9 +690,10 @@ def test_the_whole_phase_against_s3_syncs_the_stamped_manifests_and_reads_everyt
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"restamped": 0, "synced": 0}, None),
-    ({"restamped": 3, "synced": 3}, "expected 0 \\(minhash off: no stamp\\)"),
-    ({"restamped": 0, "synced": 1}, "1 part manifests synced up, expected 0 \\(minhash off"),
+    ({"restamped": 0, "synced": 0, "asked": False}, None),
+    ({"restamped": 3, "synced": 3, "asked": False}, "expected 0 \\(minhash off: no stamp\\)"),
+    ({"restamped": 0, "synced": 1, "asked": False}, "1 part manifests synced up, expected 0 \\(minhash off"),
+    ({"restamped": 0, "synced": 0, "asked": True}, "synced the stamped manifests though minhash is off: it must be read-only"),
 ])
 def test_with_minhash_off_the_read_back_expects_no_stamped_manifest(minhash_off, setup, change, message):
     """#1582: no stamp, so step 7 uploads nothing and reads every object back with its upload-list bytes."""
@@ -732,5 +738,40 @@ def test_with_minhash_off_the_whole_phase_against_s3_uploads_nothing_and_reads_e
         assert step["status"] == "passed" and step["checked"]["restamped"] == 0 and step["checked"]["synced"] == 0
         rb = json.loads((REPO / config["out"] / "s3_readback" / "receipt.json").read_text(encoding="utf-8"))
         assert rb["verified"] is True and rb["counts"]["parts"] == 3 and not (rb.get("sync") or {}).get("objects")
+        assert rb["sync"]["asked"] is False and r["completion"] == "s3_verified"   # strictly read-only: no --sync-stamped
+        cmd = json.dumps(fin.commands(*fin.load_config(path), fin.queue_parts(config["queue"]),
+                                      fin.sample_of(fin.load_config(path)[0], fin.queue_parts(config["queue"])))["s3_readback"])
+        assert "--sync-stamped" not in cmd
     finally:
         srv.stop()
+
+
+def test_a_store_that_fails_its_checks_gets_no_s3_write(setup, monkeypatch):
+    """#1588 review: store_plan runs before any write. A part manifest stamped locally (so --sync-stamped would upload it)
+    in a store whose done marker is missing: the read-back writes nothing and says why."""
+    sys.path.insert(0, str(PIPELINE))
+    import s3_readback as rb
+    path, config = setup
+    assert fin.main(["--config", str(path)]) == 0   # dedup on: the stamp changes every part manifest
+    store = REPO / config["store"]
+    (store / "done" / f"{part_id('pk-b')}.json").unlink()   # the local store now fails store_plan
+    writes = []
+
+    class Client:
+        def put_object(self, **kw):
+            writes.append(kw["Key"])
+
+        def get_object(self, **kw):
+            raise AssertionError("not reached in this test")
+    monkeypatch.setattr(rb, "read_back", lambda o, client: dict(o, read_sha256=o["sha256"], read_bytes=o["bytes"], status="ok"))
+    rep = rb.verify_store(store, REPO / config["queue"], S3, client=Client(), sync=True)
+    assert writes == [] and rep["verified"] is False and rep["counts"]["synced"] == 0
+    assert "nothing was written to S3" in rep["sync"]["skipped"]
+    assert any(part_id("pk-b") in p for p in rep["problems"])
+
+
+def test_a_local_only_run_says_so_in_the_receipt(setup):
+    path, config = setup
+    assert fin.main(["--config", str(path)]) == 0
+    r = receipt(config)
+    assert r["steps"]["s3_readback"]["status"] == "skipped" and r["completion"] == "local_only"

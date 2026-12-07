@@ -388,7 +388,7 @@ def test_point_2_an_upload_list_that_disagrees_with_a_manifest_fails(store):
 
 
 
-# --- --sync-stamped: the stamped part manifests go back up, then everything is read back (Kunal on #1546) -------------------
+# --- --sync-stamped: the stamped part manifests go back up, then everything is read back (#1546 review) -------------------
 
 def test_sync_uploads_only_the_stamped_manifests_then_reads_everything_back(store, tmp_path):
     dl = drop_list(tmp_path / "dl.csv", [["pk-b", "train", "pk-b/part-00000.parquet", "0", "b0", "H1"]])

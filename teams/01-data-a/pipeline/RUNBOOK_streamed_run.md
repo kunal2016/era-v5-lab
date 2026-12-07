@@ -175,16 +175,19 @@ Then, after the stamped manifests are synced up (`finish_data_a.py` does both in
 python -I teams/01-data-a/pipeline/s3_readback.py --store $STORE --queue $QUEUE --s3 $S3_STORE --sync-stamped --out $CHECKS/s3_readback/receipt.json
 ```
 With MinHash off (the run of record's `"minhash": false`, #1582) there is no stamp: steps 6 and 7's dedup commands do not
-run, `--sync-stamped` uploads nothing, and the read-back expects 0 restamped and 0 synced part manifests (a manifest
-that differs from its upload list then changed without a stamp, and stops the step).
-**Check:** `part_invariants.py --stamped`: every part manifest names this drop list, applied, and every listed copy is a
-written document of its part (the loader can match every row). `verify_shards.py`, on the sampled parts: 0 problems (files and
-their sha256, the `.bin` header with the tokenizer sha256, ids below the vocabulary, the only special id the EOS at each
-document's end, the forced rows, the pack fields, the settings recorded in the summary, and each shard's first and last
-document against the part's cleaned output).
+run, and the read-back is strictly read-only: `finish_data_a.py` does not pass `--sync-stamped`, so nothing is written
+to S3, and it expects 0 restamped and 0 synced part manifests. In both modes `s3_readback.py` checks the local store
+first (store_plan) and writes nothing to S3 when that check fails.
 
-`s3_readback.py`: `verified` true, every queued part covered, and `counts.restamped` equal to the queue's part count, so
-every stamped part manifest is in S3 with its new bytes. It reads every object on each done marker's upload list, and the
+`s3_readback.py`: `verified` true and every queued part covered, and the stamp's counts for the run's mode:
+
+| MinHash (run of record) | `--sync-stamped` | `counts.synced` | `counts.restamped` |
+|---|---|---|---|
+| on | passed | the queue's part count | the queue's part count (every stamped part manifest in S3 with its new bytes) |
+| off (#1582) | not passed: read-only | 0 | 0 |
+
+**Handover:** the receipt's `completion` is `s3_verified` only when this read-back passed; with `"s3": null` it is
+`local_only` (the checks saw the local copy of the store, not S3). Only `s3_verified` is a production handover to Team 6. It reads every object on each done marker's upload list, and the
 marker, back from S3. `stream_v1.py`'s read-back checks each object once, at upload; this one catches a later overwrite or
 delete.
 
@@ -212,6 +215,6 @@ includes the drop list's sha256, so a resumed run with another list is refused.
 | 6, `failed_invariants` | the drop list breaks an invariant | report it with the summary; do not reconcile |
 | 7, exit 1 | the drop list and the parts disagree | report; do not stamp |
 | 8, `part_invariants --stamped` | a stamped manifest not synced up | sync `parts/**` up again |
-| 8, `s3_readback` after the sync | an object in S3 differs from the upload list, is missing, or a stamped manifest is not there with its stamped bytes (`restamped` below the part count) | rerun `finish_data_a.py` (the sync uploads the stamped manifests again); an object other than a part manifest that differs: re-upload that part's object from the worker's record, and report |
+| 8, `s3_readback` after the sync | an object in S3 differs from the upload list, is missing, or a stamped manifest is not there with its stamped bytes (`restamped` below the part count with MinHash on; above 0 with MinHash off) | rerun `finish_data_a.py` (the sync uploads the stamped manifests again); an object other than a part manifest that differs: re-upload that part's object from the worker's record, and report |
 | 8, `verify_shards` on the sample | a sampled part's shards do not match its kept part, or a sampled part has no `final_sample/` | stop; tell the team channel which part (the receipt's `reason`); do not hand over |
 | `finish_data_a.py` refuses the config | the sample is not the rule's choice for the queue (the queue changed after step 2) | make the sample again from this queue only if no part has streamed yet; otherwise report |

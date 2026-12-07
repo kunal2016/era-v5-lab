@@ -307,15 +307,18 @@ def verify_store(store, queue, s3, *, client=None, dry_run=False, workers=8, che
     object of its done marker's upload list (shards, shards_summary.json, cleaning_pipeline.json, quality reports, part
     manifests, MinHash files) and the done marker itself, against the sha256 store_plan expects. "verified" only when
     every object of every queued part reads back as expected and store_plan found nothing wrong.
-    sync: first upload the part manifests the reconcile stamped (sync_stamped), so the read-back checks that they reached
-    S3; with dry_run they are only listed."""
-    synced, sync_problems = [], []
-    if sync and not dry_run:
+    sync: upload the part manifests the reconcile stamped (sync_stamped), so the read-back checks that they reached S3;
+    with dry_run they are only listed. store_plan checks the local store first, and the sync writes to S3 only when it
+    found nothing wrong: a store that fails its checks gets no remote write at all (sync "skipped" with why)."""
+    objects, problems, ids = store_plan(store, queue, s3, check_local)
+    synced, sync_problems, sync_skipped = [], [], None
+    if sync and problems:
+        sync_skipped = f"the local store failed its checks ({len(problems)} problem(s)): nothing was written to S3"
+    elif sync and not dry_run:
         client = client or _client(workers)
         synced, sync_problems = sync_stamped(store, queue, s3, client)
     elif sync:
         synced = [{"key": rel, "would_sync": True} for _, rel, _ in stamped_changes(store, queue)]
-    objects, problems, ids = store_plan(store, queue, s3, check_local)
     problems = sync_problems + problems
     if dry_run:
         results = [dict(o, read_sha256=None, read_bytes=None, status="planned") for o in objects]
@@ -332,7 +335,7 @@ def verify_store(store, queue, s3, *, client=None, dry_run=False, workers=8, che
                        "failed": sum(r["status"] not in ("ok", "planned") for r in results),
                        "restamped": sum(bool(r.get("restamped")) for r in results), "bytes": sum(r["bytes"] or 0 for r in results),
                        "synced": len(synced)},
-            "sync": {"asked": bool(sync), "objects": synced},
+            "sync": {"asked": bool(sync), "objects": synced, **({"skipped": sync_skipped} if sync_skipped else {})},
             "verified": not dry_run and not problems and bool(results) and all(r["status"] == "ok" for r in results),
             "raw_deletion_allowed": False,  # a streamed run's raw files are the Hub's; stream_v1.py deletes the worker's copy
             "problems": problems, "objects": results}

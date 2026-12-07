@@ -67,6 +67,8 @@ a comment; any other unknown key is refused. A relative path is relative to the 
 RECEIPT  <out>/finish_receipt.json, rewritten (.tmp, then renamed) after every step: the config and its sha256, every
 script's sha256, and per step its command, exit code, seconds, the sha256 of its reports and the values the links read.
 "status" is "complete" when every step that runs passed; a step 7 that did not run ("s3": null) is "skipped" in "steps".
+"completion" (only on a complete run) is "s3_verified" when step 7's read-back passed, else "local_only": only
+"s3_verified" is a production handover (the local checks saw the synced copy, not S3).
 The receipt's "verify_sample" holds the rule, the sample file's sha256 and {pack: part}; step 6 holds every sampled
 part's exit code. "status" is "complete" only when every step that runs passed; otherwise "failed" with the step and the
 reason. A failed step 6 stops the stage: tell the team channel which sampled part failed (the receipt and
@@ -253,8 +255,9 @@ def commands(cfg, r2b, parts, sample):
     up = {p: store_layout.upload_dir(path_of(cfg["store"]), p)[0] for p in sample.values()}  # each sampled part's committed folder
     verify = [[py, "-I", SCRIPTS["verify_shards"], "--out", str(up[p]), "--final", str(up[p] / vs.SAMPLE_DIR),
                *spec_argv(cfg["shards"]), "--pack-table", cfg["pack_table"]] for p in sample.values()]
+    # with minhash off there is no stamp: the read-back is strictly read-only, no --sync-stamped (no S3 write can happen)
     s3 = [[py, "-I", SCRIPTS["s3_readback"], "--store", cfg["store"], "--queue", cfg["queue"], "--s3", cfg["s3"],
-           "--sync-stamped", "--out", str(out / "s3_readback" / "receipt.json")]] if cfg["s3"] else []
+           *([] if minhash_off(cfg) else ["--sync-stamped"]), "--out", str(out / "s3_readback" / "receipt.json")]] if cfg["s3"] else []
     return {"store_check": [inv + ["--out", str(out / "store_check")]],
             "r2b": [[py, "-I", SCRIPTS["r2b"], "--config", cfg["r2b_config"]]],
             "reconcile_check": [rec + ["--out", str(out / "reconcile_check" / "reconcile_check.json")]],
@@ -345,6 +348,9 @@ def check_step(step, cfg, r2b, parts, state):
         link(step, counts.get("synced") == stamped,
              f"{counts.get('synced')} part manifests synced up, expected {stamped}"
              + (" (minhash off: no stamp, so a manifest that differs from its upload list changed without one)" if stamped == 0 else ""))
+        link(step, bool((rep.get("sync") or {}).get("asked")) == (stamped > 0),
+             "the read-back " + ("synced" if stamped == 0 else "did not sync") + " the stamped manifests"
+             + (" though minhash is off: it must be read-only" if stamped == 0 else ""))
         return {"report_sha256": sha256(f), "objects": counts.get("objects"), "bytes": counts.get("bytes"),
                 "restamped": counts.get("restamped"), "synced": counts.get("synced")}
     raise AssertionError(step)
@@ -436,6 +442,9 @@ def finish(config_path):
         write_receipt(out, receipt)
         print(f"finish_data_a: {step} passed ({entry['seconds']} s)", flush=True)
     receipt["status"] = "complete"
+    # the handover contract: only "s3_verified" (the read-back of step 7 passed) is a production handover; "local_only"
+    # (s3 null) checked the local copy of the store, not what is in S3
+    receipt["completion"] = "s3_verified" if receipt["steps"]["s3_readback"].get("status") == "passed" else "local_only"
     write_receipt(out, receipt)
     return receipt
 
@@ -464,9 +473,10 @@ def main(argv=None):
         print(f"finish_data_a: FAILED at {r['failed_step']}: {r['reason']}", file=sys.stderr)
         return 1
     if r["steps"]["r2b"].get("status") == "skipped":
-        print(f"finish_data_a: complete; minhash off, no drop list, {r['queue_parts']} parts; receipt {path_of(r['config']['out']) / RECEIPT}")
+        print(f"finish_data_a: complete ({r['completion']}); minhash off, no drop list, {r['queue_parts']} parts; "
+              f"receipt {path_of(r['config']['out']) / RECEIPT}")
         return 0
-    print(f"finish_data_a: complete; drop list {r['steps']['r2b']['checked']['drop_list_sha256']}, "
+    print(f"finish_data_a: complete ({r['completion']}); drop list {r['steps']['r2b']['checked']['drop_list_sha256']}, "
           f"{r['steps']['r2b']['checked']['documents_dropped']} documents dropped, {r['queue_parts']} parts; "
           f"receipt {path_of(r['config']['out']) / RECEIPT}")
     return 0
