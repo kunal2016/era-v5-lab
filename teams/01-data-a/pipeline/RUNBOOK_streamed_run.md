@@ -5,6 +5,10 @@ moving on. Team 2's and the workers' steps are referenced, not repeated. Every v
 TSAI fills in at run time (TSAI's rule: stage values are variables, no defaults in code). Commands run from the
 repository root.
 
+**Shard check against the cleaned data (TSAI on #1546, 7 Dec):** the production stages keep one cleaned part per pack,
+chosen by a fixed rule (the first part by id), `verify_shards.py --final` runs on that sample, and the choice and the
+result are written in the receipt (steps 2, 3 and 8).
+
 ## Variables
 
 | Variable | What | Example / where it comes from |
@@ -27,7 +31,8 @@ repository root.
 
 - Cleaner: `pins_v1.json` and `clean.json` at the approved version (v1.4 is in progress: #1450, #1463).
 - Tokenizer, dictionary and encoder: the shards stage's values above (indic3 integration: #1519 part 2).
-- Stages file: filled from `teams/02-data-b/pipeline/stages_team1_template.json` (#1534: every tokenizer value is a placeholder).
+- Stages file: filled from `teams/02-data-b/pipeline/stages_team1_template.json` (#1534: every tokenizer value is a placeholder;
+  #1546: its last stage, `keep_sample`, keeps one cleaned part per pack, the first part by id).
 - Caps table: `teams/02-data-b/supply/source_list_v1_caps_1t.csv` (#1406).
 - R2b config: 21×6, `lanes_file` = the caps table (#1492, #1513).
 
