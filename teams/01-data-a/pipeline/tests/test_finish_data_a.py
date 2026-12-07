@@ -533,3 +533,59 @@ def test_verify_shards_takes_every_flag_of_dictionary_mode(indic3_config, monkey
     assert str(ns.encoder) == cfg["shards"]["encoder"] and ns.threads == 8 and ns.forced_rows == 12
     assert str(ns.byte_table) == cfg["shards"]["byte_table"] and ns.byte_table_sha256 == "b" * 64
     assert mod.byte_table.arguments_problem(ns) is None   # verify_shards.py's own check: the mode has its byte table
+
+
+def test_with_keep_sample_puts_the_keep_stage_last_once_with_the_shards_stages_input_as_final():
+    stages = [{"name": n, "cmd": ["x"]} for n in ("part", "clean", "shards")]
+    spec = {"stages": stages, "upload": ["*.bin", "*.json"], "skip": ["*.dump.md", "*.log"]}
+    once = vs.with_keep_sample(spec)
+    assert [s["name"] for s in once["stages"]] == ["part", "clean", "shards", "keep_sample"]
+    cmd = once["stages"][-1]["cmd"]
+    assert cmd[cmd.index("--final") + 1] == "{in}/../01-clean" and cmd[cmd.index("--sample") + 1] == vs.SAMPLE_PLACEHOLDER
+    assert once["upload"] == ["*.bin", "*.json", "*.parquet", "*.dump.md"] and once["skip"] == ["*.log"]
+    assert vs.with_keep_sample(once) == once and spec["stages"] == stages   # idempotent; the input is not changed
+    f2 = vs.with_keep_sample({"stages": [{"name": n, "cmd": []} for n in ("clean", "f2", "shards")]})
+    assert "{in}/../01-f2" in f2["stages"][-1]["cmd"] and "upload" not in f2
+    for bad in (["clean"], ["shards"], ["clean", "shards", "other"]):
+        with pytest.raises(ValueError, match="follows the shards stage"):
+            vs.keep_sample_stage([{"name": n} for n in bad])
+
+
+def test_check_accepts_only_the_sample_plan_makes_from_this_queue(tmp_path):
+    q = tmp_path / "q.jsonl"
+    q.write_text("".join(json.dumps({"part": p}) + "\n" for p in ("pk-a--1", "pk-a--0", "pk-b--0")), encoding="utf-8")
+    sample = tmp_path / "s.json"
+    assert vs.main(["plan", "--queue", str(q), "--out", str(sample)]) == 0
+    assert vs.check(sample, q) == [] and vs.main(["check", "--sample", str(sample), "--queue", str(q)]) == 0
+    good = json.loads(sample.read_text())
+    wrong = dict(good, parts={**good["parts"], "pk-a": "pk-a--1"})          # not the first part id of pk-a
+    sample.write_text(json.dumps(wrong), encoding="utf-8")
+    assert any("pack pk-a" in p for p in vs.check(sample, q))
+    sample.write_text(json.dumps(dict(good, parts={"pk-a": "pk-a--0"})), encoding="utf-8")   # pk-b not covered
+    assert any("pack pk-b" in p for p in vs.check(sample, q))
+    sample.write_text(json.dumps(good), encoding="utf-8")
+    with open(q, "a", encoding="utf-8") as f:                               # the queue changed after plan: a new pack
+        f.write(json.dumps({"part": "pk-c--0"}) + "\n")
+    problems = vs.check(sample, q)
+    assert any("another queue" in p for p in problems) and any("pack pk-c" in p for p in problems)
+    assert vs.main(["check", "--sample", str(sample), "--queue", str(q)]) == 1
+
+
+def test_keep_refuses_a_parquet_file_that_is_not_a_docs_table(tmp_path):
+    """The upload list takes *.parquet for final_sample/; with the keep stage last, a part's only Parquet files are the
+    shards' <shard>.docs.parquet and final_sample/'s, so no other Parquet (say a stage's stray copy) can be uploaded."""
+    shards, clean = tmp_path / "shards", tmp_path / "clean"
+    (shards / "parts").mkdir(parents=True)
+    (shards / "pk-train-000000.docs.parquet").write_bytes(b"d")
+    (clean / "train/pk").mkdir(parents=True)
+    (clean / "train/pk/part-00000.parquet").write_bytes(b"c")
+    sample = tmp_path / "sample.json"
+    sample.write_text(json.dumps({"format": vs.FORMAT, "rule": vs.RULE, "parts": {"pk": "pk--part-00000"}}))
+    vs.keep(sample, "pk--part-00000", shards, clean, tmp_path / "ok")
+    kept = sorted(p.relative_to(tmp_path / "ok").as_posix() for p in (tmp_path / "ok").rglob("*.parquet"))
+    assert kept == ["final_sample/train/pk/part-00000.parquet", "pk-train-000000.docs.parquet"]
+    (shards / "parts" / "copy.parquet").write_bytes(b"stray")
+    with pytest.raises(ValueError, match="other than the shards' docs tables"):
+        vs.keep(sample, "pk--part-00000", shards, clean, tmp_path / "bad")
+    assert vs.main(["keep", "--sample", str(sample), "--part", "pk--part-00001", "--shards", str(shards), "--final", str(clean),
+                    "--out", str(tmp_path / "bad2")]) == 1   # also for a part that is not in the sample

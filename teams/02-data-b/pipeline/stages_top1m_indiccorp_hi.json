@@ -1,5 +1,5 @@
 {
-  "_note": "TEMPLATE for byte pieces of IndicCorpV2 hi .txt files (KE2, 5 Dec 2026): stages_top1m.json with the first stage text_to_part_v1.py instead of hub_to_part_v1.py (one document per non-empty line, --lang hi). Make the queue with make-queue --source-list ... --pack ind-hi-indiccorp --piece-bytes 134217728. Other text packs: copy this file and change --hub-id, --lang and (for .jsonl) --text-field. The pack must be in the cleaner's family table and the shards pack table (Team 1 adds the 11 missing packs).",
+  "_note": "TEMPLATE for byte pieces of IndicCorpV2 hi .txt files (KE2, 5 Dec 2026): stages_top1m.json with the first stage text_to_part_v1.py instead of hub_to_part_v1.py (one document per non-empty line, --lang hi). Make the queue with make-queue --source-list ... --pack ind-hi-indiccorp --piece-bytes 134217728. Other text packs: copy this file and change --hub-id, --lang and (for .jsonl) --text-field. The pack must be in the cleaner's family table and the shards pack table (Team 1 adds the 11 missing packs). KEEP_SAMPLE (Team 1, TSAI on #1546, 7 Dec): the last stage keeps one cleaned part per pack, the first part by id (teams/01-data-a/pipeline/verify_sample.py plan writes the sample from the queue before the stream; start_workers.sh fills <VERIFY_SAMPLE> from VERIFY_SAMPLE), as final_sample/, so finish_data_a.py can run verify_shards.py --final on it; upload holds *.parquet (those files) and *.dump.md (verify_shards.py requires each shard's dump: ids, counts, hashes).",
   "stages": [
     {
       "name": "part",
@@ -84,6 +84,25 @@
         "--out",
         "{out}"
       ]
+    },
+    {
+      "name": "keep_sample",
+      "cmd": [
+        "{python}",
+        "-I",
+        "teams/01-data-a/pipeline/verify_sample.py",
+        "keep",
+        "--sample",
+        "<VERIFY_SAMPLE>",
+        "--part",
+        "{part}",
+        "--shards",
+        "{in}",
+        "--final",
+        "{in}/../01-clean",
+        "--out",
+        "{out}"
+      ]
     }
   ],
   "upload": [
@@ -97,9 +116,9 @@
     "*.code.npy",
     "*.wsh.npy",
     "*.numd.npy",
-    "*.url.npy"
-  ],
-  "skip": [
+    "*.url.npy",
+    "*.parquet",
     "*.dump.md"
-  ]
+  ],
+  "skip": []
 }

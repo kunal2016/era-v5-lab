@@ -4,7 +4,9 @@
 The pack table (pack_converters_v1.json) says for each pack which converter reads its raw files and with which columns, and
 where those columns were read from (a real file of the pack: its path, size and the columns found). A stages file is the
 template with its first stage (part) replaced by that converter's command; the clean and shards stages are the template's
-(fill the <...> values with start_workers.sh as for any pack). A pack with a "blocked" text has no stages file: the text says
+(fill the <...> values with start_workers.sh as for any pack), and the last stage is Team 1's keep_sample
+(verify_sample.with_keep_sample: one cleaned part per pack, the first part by id, kept for verify_shards.py --final, with
+*.parquet and *.dump.md in the upload list; TSAI on #1546). A pack with a "blocked" text has no stages file: the text says
 which column is not confirmed.
 
   python3 -I teams/02-data-b/pipeline/make_pack_stages.py            write stages_packs/stages_top1m_<pack>.json
@@ -16,6 +18,19 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+def _load_verify_sample():
+    """Team 1's verify_sample.py (the keep stage of the sampled --final check, #1546), loaded by its file path so nothing is
+    put on sys.path: a module of Team 1's folder can never shadow one this script or its tests import."""
+    import importlib.util
+    path = HERE.parents[1] / "01-data-a" / "pipeline" / "verify_sample.py"
+    spec = importlib.util.spec_from_file_location("team1_verify_sample", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+verify_sample = _load_verify_sample()
 TABLE = HERE / "pack_converters_v1.json"
 TEMPLATE = HERE / "stages_top1m_v14.json"
 OUT = HERE / "stages_packs"
@@ -52,7 +67,7 @@ def stages_for(pack, row, template):
     first["cmd"] = part_command(pack, row)
     spec["_note"] = (f"{pack}: stages_top1m.json with the part stage of {row['converter']} (pack_converters_v1.json, made by "
                      f"make_pack_stages.py; do not edit by hand). " + template.get("_note", ""))
-    return spec
+    return verify_sample.with_keep_sample(spec)   # the keep stage last, even if the template lost it (TSAI on #1546)
 
 
 def render(spec):

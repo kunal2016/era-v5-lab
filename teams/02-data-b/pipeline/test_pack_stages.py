@@ -160,7 +160,11 @@ class PackStages(unittest.TestCase):
             queue = work / "q.jsonl"
             subprocess.run([sys.executable, "-I", "teams/02-data-b/pipeline/stream_v1.py", "make-queue", "--source-list", "teams/02-data-b/supply/source_list_v1_files.csv",
                             "--pack", "ind-brx-sangraha-v", "--out", str(queue)], cwd=REPO, check=True, capture_output=True)
-            env = dict(os.environ, QUEUE=str(queue), STORE=str(work / "corpus/shared"), WORK_ROOT=str(work / "w"),
+            sample = work / "run#2 & co \\ \"x\"" / "verify_sample.json"   # characters a sed fill would break on
+            sample.parent.mkdir()
+            subprocess.run([sys.executable, "-I", "teams/01-data-a/pipeline/verify_sample.py", "plan", "--queue", str(queue), "--out", str(sample)],
+                           cwd=REPO, check=True, capture_output=True)
+            env = dict(os.environ, QUEUE=str(queue), STORE=str(work / "corpus/shared"), WORK_ROOT=str(work / "w"), VERIFY_SAMPLE=str(sample),
                        STAGES_TEMPLATE="teams/02-data-b/pipeline/stages_packs/stages_top1m_ind-brx-sangraha-v.json", DICT_DIR="/d", ENCODER="/e",
                        DATASET_VERSION="corpus-v1", SCRIPT_COMMIT="a" * 40, PREFIX="t", DRY="1", VCPU="2")
             bad = subprocess.run(["bash", "teams/02-data-b/pipeline/start_workers.sh", "start", "1"], cwd=REPO, env=env, capture_output=True, text=True)
@@ -172,9 +176,82 @@ class PackStages(unittest.TestCase):
             filled = json.loads((work / "w" / "stages_t.json").read_text(encoding="utf-8"))
             shards = next(s for s in filled["stages"] if s["name"] == "shards")["cmd"]
             self.assertEqual((shards[shards.index("--byte-table") + 1], shards[shards.index("--byte-table-sha256") + 1]), ("/bt", "b" * 64))
+            keep = filled["stages"][-1]["cmd"]
+            self.assertEqual((filled["stages"][-1]["name"], keep[keep.index("--sample") + 1]), ("keep_sample", str(sample)))
+            stale = work / "stale_sample.json"   # a sample that is not this queue's: refused, before any worker starts
+            stale.write_text(json.dumps(dict(json.loads(sample.read_text(encoding="utf-8")), queue_sha256="0" * 64)), encoding="utf-8")
+            bad = subprocess.run(["bash", "teams/02-data-b/pipeline/start_workers.sh", "start", "1"], cwd=REPO,
+                                 env=dict(env, VERIFY_SAMPLE=str(stale)), capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("another queue", bad.stderr)
+            env.pop("VERIFY_SAMPLE")   # no sample file: refused, before any worker starts
+            bad = subprocess.run(["bash", "teams/02-data-b/pipeline/start_workers.sh", "start", "1"], cwd=REPO, env=env, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("VERIFY_SAMPLE", bad.stderr)
+            env["VERIFY_SAMPLE"] = str(work / "no-such-file.json")
+            bad = subprocess.run(["bash", "teams/02-data-b/pipeline/start_workers.sh", "start", "1"], cwd=REPO, env=env, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("is not a file", bad.stderr)
         finally:
             subprocess.run(["pkill", "-f", f"test_bt_{os.getpid()}"], capture_output=True)
             shutil.rmtree(work, ignore_errors=True)
+
+    def test_every_production_stages_file_ends_with_the_keep_sample_stage(self):
+        """TSAI on #1546 (7 Dec): every stages_packs file, every stages_top1m*.json and KE2's .txt piece stages keep one
+        cleaned part per pack for verify_shards.py --final: the keep stage last, its --final the folder the shards stage
+        read, its sample the <VERIFY_SAMPLE> start_workers.sh fills, and *.parquet and *.dump.md uploaded."""
+        packs = {f"stages_top1m_{p}.json" for p, row in TABLE.items() if not row.get("blocked")}
+        self.assertEqual({f.name for f in mk.OUT.glob("*.json")}, packs)   # one file per pack that is not blocked, no other
+        files = [*HERE.glob("stages_top1m*.json"), *mk.OUT.glob("*.json"), REPO / "teams/04-ke2/txt_pieces/stages_txt_part_dictionary_nof2.json"]
+        for f in files:
+            spec = json.loads(f.read_text(encoding="utf-8"))
+            names = [st["name"] for st in spec["stages"]]
+            self.assertEqual(names[-2:], ["shards", "keep_sample"], f.name)
+            keep = spec["stages"][-1]["cmd"]
+            self.assertEqual(keep[keep.index("--final") + 1], f"{{in}}/../{len(names) - 3:02d}-{names[-3]}", f.name)
+            self.assertEqual(keep[keep.index("--sample") + 1], "<VERIFY_SAMPLE>", f.name)
+            self.assertEqual(spec, mk.verify_sample.with_keep_sample(spec), f.name)   # nothing else missing or different
+            if "upload" in spec:
+                self.assertTrue({"*.parquet", "*.dump.md"} <= set(spec["upload"]), f.name)
+                self.assertNotIn("*.dump.md", spec.get("skip", []), f.name)
+
+    def test_no_stages_file_holds_a_placeholder_nothing_fills(self):
+        """A stages file with the keep stage is run through start_workers.sh, which fills every <...> value it names; a
+        stages file that is run directly (KE2's stream_check.py runs stages_txt_part_nof2.json with stream_v1.py run) must hold none,
+        so it has no keep stage either (its sample would be the literal <VERIFY_SAMPLE>)."""
+        script = (HERE / "start_workers.sh").read_text(encoding="utf-8")
+        filled = set(re.findall(r'"(<[^<>"]+>)" "\$', script))
+        self.assertTrue({"<VERIFY_SAMPLE>", "<RUN>", "<DICT_DIR>", "<BYTE_TABLE_DIR>"} <= filled, filled)
+        files = [*HERE.glob("stages_*.json"), *mk.OUT.glob("*.json"), *(REPO / "teams/04-ke2/txt_pieces").glob("stages_*.json")]
+        keeping = []
+        for f in files:   # a file with the keep stage is run through start_workers.sh: every <...> it holds gets filled there
+            spec = json.loads(f.read_text(encoding="utf-8"))
+            if "keep_sample" not in [st["name"] for st in spec["stages"]] or f.name == "stages_team1_template.json":
+                continue   # the Team 1 template is filled by hand: every value a placeholder (#1534)
+            keeping.append(f.name)
+            used = {m for st in spec["stages"] for a in st["cmd"] for m in re.findall(r"<[^<>{}]+>", a)}
+            self.assertLessEqual(used, filled, f.name)
+        self.assertIn("stages_top1m_v14.json", keeping)
+        # The directly-run file rule: KE2's stream_check.py runs stages_txt_part_nof2.json with stream_v1.py run itself, not
+        # through start_workers.sh, so nothing would fill a <VERIFY_SAMPLE> there; that file is a check run, not a production
+        # stages file, and it has no keep stage (#1606 review). The production .txt piece file,
+        # stages_txt_part_dictionary_nof2.json, goes through start_workers.sh and has the keep stage.
+        direct = REPO / "teams/04-ke2/txt_pieces/stages_txt_part_nof2.json"
+        self.assertIn(direct.name, (REPO / "teams/04-ke2/txt_pieces/stream_check.py").read_text(encoding="utf-8"))
+        spec = json.loads(direct.read_text(encoding="utf-8"))
+        self.assertEqual({m for st in spec["stages"] for a in st["cmd"] for m in re.findall(r"<[^<>{}]+>", a)}, set())
+        self.assertNotIn("keep_sample", [st["name"] for st in spec["stages"]])
+
+    def test_the_generator_adds_the_keep_stage_even_to_a_template_without_it(self):
+        template = json.loads(mk.TEMPLATE.read_text(encoding="utf-8"))
+        template["stages"] = [st for st in template["stages"] if st["name"] != "keep_sample"]
+        template["upload"] = [p for p in template["upload"] if p not in ("*.parquet", "*.dump.md")]
+        template["skip"] = ["*.dump.md"]
+        pack, row = next((p, r) for p, r in sorted(TABLE.items()) if not r.get("blocked"))
+        spec = mk.stages_for(pack, row, template)
+        self.assertEqual([st["name"] for st in spec["stages"]], ["part", "clean", "shards", "keep_sample"])
+        self.assertIn("{in}/../01-clean", spec["stages"][-1]["cmd"])
+        self.assertTrue({"*.parquet", "*.dump.md"} <= set(spec["upload"]) and spec["skip"] == [])
 
     def test_a_blocked_pack_has_no_stages_file_and_the_reason_names_the_column(self):
         for pack, row in TABLE.items():
