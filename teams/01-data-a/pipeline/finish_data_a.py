@@ -42,8 +42,12 @@ a comment; any other unknown key is refused. A relative path is relative to the 
                    cleaned part per pack, the first part by id, is kept by the stages and checked here)
   out              this script's folder: the step reports, the logs and finish_receipt.json
   shards           the shard values, as the stage file passed them to run_shards.py:
-                   tokenizer, tokenizer_sha256, vocab_size, eos_id, special_start, special_end, forced_rows, forced_start,
-                   forced_placeholders. special_start, special_end and the three forced values may be null (not
+                   tokenizer, dictionary, encoder, threads, byte_table, byte_table_sha256, tokenizer_sha256, vocab_size, eos_id, special_start,
+                   special_end, forced_rows, forced_start, forced_placeholders. Exactly one of tokenizer (a tokenizer.json:
+                   p1536) and dictionary (the top-1M dictionary folder: indic3, as in stages_top1m.json) is set, the
+                   other null; with dictionary, encoder (the supertok_enc binary), threads, byte_table (the plain byte
+                   table folder) and byte_table_sha256 (its pin) are set and tokenizer_sha256 is the dictionary's
+                   sha256 (verify_shards.py's dictionary mode, #1540 and #1566); with tokenizer, those four are null. special_start, special_end and the three forced values may be null (not
                    passed: p1536 has no forced rows); forced_rows, forced_start and forced_placeholders are all null or all set
 
 RECEIPT  <out>/finish_receipt.json, rewritten (.tmp, then renamed) after every step: the config and its sha256, every
@@ -76,10 +80,12 @@ SCRIPTS = {"part_invariants": "teams/01-data-a/pipeline/part_invariants.py",
            "reconcile": "teams/01-data-a/shards/reconcile_drop_list.py",
            "verify_shards": "teams/01-data-a/shards/verify_shards.py"}
 KEYS = ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "verify_sample", "out", "shards")
-SHARD_KEYS = ("tokenizer", "tokenizer_sha256", "vocab_size", "eos_id", "special_start", "special_end", "forced_rows",
+SHARD_KEYS = ("tokenizer", "dictionary", "encoder", "threads", "byte_table", "byte_table_sha256", "tokenizer_sha256", "vocab_size", "eos_id", "special_start", "special_end", "forced_rows",
               "forced_start", "forced_placeholders")
 FORCED = ("forced_rows", "forced_start", "forced_placeholders")
-NULLABLE = ("special_start", "special_end") + FORCED
+DICTIONARY_ONLY = ("encoder", "threads", "byte_table", "byte_table_sha256")
+MODE = ("tokenizer", "dictionary") + DICTIONARY_ONLY
+NULLABLE = MODE + ("special_start", "special_end") + FORCED
 STEPS = ("store_check", "r2b", "reconcile_check", "reconcile_stamp", "stamped_check", "verify_shards")
 DEDUP_STEPS = ("r2b", "reconcile_check", "reconcile_stamp", "stamped_check")   # need the MinHash signature files: skipped when the run of record has minhash off
 
@@ -138,22 +144,32 @@ def load_config(path):
         v = sh[k]
         if v is None and k in NULLABLE:
             continue
-        if k in ("vocab_size", "eos_id", "special_start", "special_end", "forced_rows", "forced_start"):
-            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
-                raise Refused(f"shards.{k} must be an integer >= 0, not {v!r}")
+        if k in ("vocab_size", "eos_id", "special_start", "special_end", "forced_rows", "forced_start", "threads"):
+            if not isinstance(v, int) or isinstance(v, bool) or v < (1 if k == "threads" else 0):
+                raise Refused(f"shards.{k} must be an integer >= {1 if k == 'threads' else 0}, not {v!r}")
         elif not isinstance(v, str) or not v:
             raise Refused(f"shards.{k} must be a non-empty string, not {v!r}")
     if len({sh[k] is None for k in FORCED}) != 1:
         raise Refused("shards: forced_rows, forced_start and forced_placeholders are all null or all set")
+    if (sh["tokenizer"] is None) == (sh["dictionary"] is None):
+        raise Refused("shards: exactly one of tokenizer and dictionary is set, the other null")
+    if sh["dictionary"] is not None and any(sh[k] is None for k in DICTIONARY_ONLY):
+        raise Refused(f"shards: with dictionary, {', '.join(DICTIONARY_ONLY)} are set")
+    if sh["tokenizer"] is not None and any(sh[k] is not None for k in DICTIONARY_ONLY):
+        raise Refused(f"shards: with tokenizer, {', '.join(DICTIONARY_ONLY)} are null (they belong to dictionary mode)")
     for k in KEYS:
         if k != "shards" and (not isinstance(cfg[k], str) or not cfg[k]):
             raise Refused(f"{k} must be a non-empty string")
     for k in ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "verify_sample"):
         if not path_of(cfg[k]).exists():
             raise Refused(f"{k}: {cfg[k]} does not exist")
-    for k in ("tokenizer",) + (("forced_placeholders",) if sh["forced_placeholders"] else ()):
-        if not path_of(sh[k]).is_file():
+    for k in ("tokenizer", "encoder", "forced_placeholders"):
+        if sh[k] is not None and not path_of(sh[k]).is_file():
             raise Refused(f"shards.{k}: {sh[k]} is not a file")
+    if sh["dictionary"] is not None and not (path_of(sh["dictionary"]) / "MANIFEST.json").is_file():
+        raise Refused(f"shards.dictionary: {sh['dictionary']} is not a dictionary folder (no MANIFEST.json)")
+    if sh["byte_table"] is not None and not (path_of(sh["byte_table"]) / "byte_table.sha256").is_file():
+        raise Refused(f"shards.byte_table: {sh['byte_table']} is not a byte table folder (no byte_table.sha256)")
     try:
         r2b = json.loads(path_of(cfg["r2b_config"]).read_text(encoding="utf-8"))
     except ValueError as e:
@@ -191,7 +207,10 @@ def sample_of(cfg, parts):
 
 
 def spec_argv(sh):
-    argv = ["--tokenizer", sh["tokenizer"], "--tokenizer-sha256", sh["tokenizer_sha256"], "--vocab-size", str(sh["vocab_size"]),
+    argv = (["--tokenizer", sh["tokenizer"]] if sh["tokenizer"] is not None else
+            ["--dictionary", sh["dictionary"], "--encoder", sh["encoder"], "--threads", str(sh["threads"]),
+             "--byte-table", sh["byte_table"], "--byte-table-sha256", sh["byte_table_sha256"]])
+    argv += ["--tokenizer-sha256", sh["tokenizer_sha256"], "--vocab-size", str(sh["vocab_size"]),
             "--eos-id", str(sh["eos_id"])]
     if sh["special_start"] is not None:
         argv += ["--special-start", str(sh["special_start"])]
