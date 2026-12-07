@@ -282,7 +282,14 @@ def write_receipt(out, receipt):
     out.mkdir(parents=True, exist_ok=True)
     tmp = out / f".{RECEIPT}.{os.getpid()}.tmp"
     tmp.write_text(json.dumps(receipt, indent=1) + "\n", encoding="utf-8", newline="\n")
-    os.replace(tmp, out / RECEIPT)
+    for attempt in range(20):  # Windows refuses the rename while another process (a virus scanner, an indexer) holds the
+        try:                   # old receipt open for a moment; Linux never does
+            os.replace(tmp, out / RECEIPT)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.25)
 
 
 def run_command(cmd, log):

@@ -391,3 +391,19 @@ def test_the_stage_template_keeps_the_sample_and_uploads_it():
     import fnmatch
     for name in ("part-00000.parquet", "x.dump.md"):   # the kept cleaned part, and the dump verify_shards.py requires
         assert any(fnmatch.fnmatchcase(name, p) for p in t["upload"]), name
+
+
+def test_the_receipt_is_written_again_when_windows_holds_the_old_one_for_a_moment(tmp_path, monkeypatch):
+    real, calls = fin.os.replace, []
+
+    def busy(src, dst):
+        calls.append(dst)
+        if len(calls) < 3:
+            raise PermissionError("[WinError 5] Access is denied")
+        return real(src, dst)
+
+    monkeypatch.setattr(fin.os, "replace", busy)
+    monkeypatch.setattr(fin.time, "sleep", lambda s: None)
+    fin.write_receipt(tmp_path, {"status": "complete"})
+    assert len(calls) == 3 and json.loads((tmp_path / fin.RECEIPT).read_text()) == {"status": "complete"}
+    assert [p.name for p in tmp_path.iterdir()] == [fin.RECEIPT]
