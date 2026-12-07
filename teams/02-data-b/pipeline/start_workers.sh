@@ -23,6 +23,7 @@ case $cmd in
     PREFIX=${PREFIX:-$(hostname -s)}
     STAGES=$WORK_ROOT/stages_$PREFIX.json
     [ -f "$VERIFY_SAMPLE" ] || { echo "VERIFY_SAMPLE $VERIFY_SAMPLE is not a file (make it with teams/01-data-a/pipeline/verify_sample.py plan --queue \$QUEUE --out FILE)" >&2; exit 2; }
+    python3 -I teams/01-data-a/pipeline/verify_sample.py check --sample "$VERIFY_SAMPLE" --queue "$QUEUE" || { echo "VERIFY_SAMPLE is not this queue's sample: make it again with verify_sample.py plan --queue \$QUEUE" >&2; exit 2; }
     # the <...> values are filled in Python, inside the parsed JSON (str.replace), so a value holding #, &, \ or " cannot break the file
     python3 -I -c 'import json, sys
 pairs = list(zip(sys.argv[3::2], sys.argv[4::2]))

@@ -178,6 +178,12 @@ class PackStages(unittest.TestCase):
             self.assertEqual((shards[shards.index("--byte-table") + 1], shards[shards.index("--byte-table-sha256") + 1]), ("/bt", "b" * 64))
             keep = filled["stages"][-1]["cmd"]
             self.assertEqual((filled["stages"][-1]["name"], keep[keep.index("--sample") + 1]), ("keep_sample", str(sample)))
+            stale = work / "stale_sample.json"   # a sample that is not this queue's: refused, before any worker starts
+            stale.write_text(json.dumps(dict(json.loads(sample.read_text(encoding="utf-8")), queue_sha256="0" * 64)), encoding="utf-8")
+            bad = subprocess.run(["bash", "teams/02-data-b/pipeline/start_workers.sh", "start", "1"], cwd=REPO,
+                                 env=dict(env, VERIFY_SAMPLE=str(stale)), capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("another queue", bad.stderr)
             env.pop("VERIFY_SAMPLE")   # no sample file: refused, before any worker starts
             bad = subprocess.run(["bash", "teams/02-data-b/pipeline/start_workers.sh", "start", "1"], cwd=REPO, env=env, capture_output=True, text=True)
             self.assertNotEqual(bad.returncode, 0)
