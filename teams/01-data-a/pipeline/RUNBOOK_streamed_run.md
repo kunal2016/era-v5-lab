@@ -146,7 +146,11 @@ python -I teams/01-data-a/shards/reconcile_drop_list.py --parts $STORE/out --dro
 The first run only checks; the second writes the drop list's sha256 (and the rows it drops in that part) into every
 part manifest. Then the stamped part manifests go back up to `$S3_STORE`, nothing else: `finish_data_a.py`'s last step
 does it (`s3_readback.py --sync-stamped` uploads only the manifests whose bytes the stamp changed, then reads everything
-back, step 8). By hand, only with `"s3": null`: sync `parts/**` up.
+back, step 8). Each stamped manifest goes to a new key, `<committed folder>/stamped/<drop list sha256>/parts/...`; the
+committed manifest the done marker lists is never overwritten, so the marker stays true and `stream_v1.py` still reuses
+the part on a resume. The receipt binds each stamped key to its original manifest key and sha256, the done marker's sha256
+and the drop list's sha256 (`stamped_manifests`). By hand, only with `"s3": null`: upload `parts/**` to that `stamped/`
+key, never over the original.
 **Check:** both exit 0. Exit 1 means the drop list and the parts disagree (a part the drop list did not read, a part
 with no shards, a cleaned sha256 the drop list did not sign, another drop list already named): stop and report, do not
 stamp.
@@ -214,7 +218,7 @@ includes the drop list's sha256, so a resumed run with another list is refused.
 | 6, R2b refuses at plan | the store or queue is not complete, a lane or cap differs from the caps table, a signature file's sha256 is wrong | fix the input; rerun the same command (finished jobs are kept) |
 | 6, `failed_invariants` | the drop list breaks an invariant | report it with the summary; do not reconcile |
 | 7, exit 1 | the drop list and the parts disagree | report; do not stamp |
-| 8, `part_invariants --stamped` | a stamped manifest not synced up | sync `parts/**` up again |
+| 8, `part_invariants --stamped` | a stamped manifest not synced up | rerun `finish_data_a.py` (it uploads to the `stamped/` keys) |
 | 8, `s3_readback` after the sync | an object in S3 differs from the upload list, is missing, or a stamped manifest is not there with its stamped bytes (`restamped` below the part count with MinHash on; above 0 with MinHash off) | rerun `finish_data_a.py` (the sync uploads the stamped manifests again); an object other than a part manifest that differs: re-upload that part's object from the worker's record, and report |
 | 8, `verify_shards` on the sample | a sampled part's shards do not match its kept part, or a sampled part has no `final_sample/` | stop; tell the team channel which part (the receipt's `reason`); do not hand over |
 | `finish_data_a.py` refuses the config | the sample is not the rule's choice for the queue (the queue changed after step 2) | make the sample again from this queue only if no part has streamed yet; otherwise report |

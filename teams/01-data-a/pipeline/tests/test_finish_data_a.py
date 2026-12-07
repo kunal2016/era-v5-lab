@@ -12,6 +12,7 @@ removed afterwards. Made-up documents only.
   python -m pytest teams/01-data-a/pipeline/tests/test_finish_data_a.py -q
 """
 import csv
+import hashlib
 import json
 import shutil
 import sys
@@ -681,9 +682,27 @@ def test_the_whole_phase_against_s3_syncs_the_stamped_manifests_and_reads_everyt
         rb = json.loads((REPO / config["out"] / "s3_readback" / "receipt.json").read_text(encoding="utf-8"))
         assert sorted(o["key"].rsplit("/", 1)[-1] for o in rb["sync"]["objects"]) == \
             ["part-00000.parquet.json", "part-00000.parquet.json", "part-00001.parquet.json"]
-        for pack, n, *_ in PARTS:   # S3 now holds each stamped manifest
-            key = f"corpus/shared/run/out/{part_id(pack, n)}/parts/train/{pack}/part-{n:05d}.parquet.json"
-            assert json.loads(c.get_object(Bucket="made-up-bucket", Key=key)["Body"].read())["drop_list"]["status"] == "applied"
+        dl = r["steps"]["r2b"]["checked"]["drop_list_sha256"]
+        bound = step["checked"]["stamped_manifests"]
+        assert len(bound) == 3 and {b["drop_list_sha256"] for b in bound} == {dl}
+        sv = stream_v1
+        s3store = sv.S3Store("s3://made-up-bucket/corpus/shared/run", client=c)
+        for pack, n, *_ in PARTS:
+            pid = part_id(pack, n)
+            key = f"out/{pid}/parts/train/{pack}/part-{n:05d}.parquet.json"
+            marker = json.loads((store / "done" / f"{pid}.json").read_text(encoding="utf-8"))
+            listed = next(o for o in marker["outputs"] if o["key"] == key)
+            original = c.get_object(Bucket="made-up-bucket", Key=f"corpus/shared/run/{key}")["Body"].read()
+            assert hashlib.sha256(original).hexdigest() == listed["sha256"]          # the committed manifest is untouched
+            stamped = c.get_object(Bucket="made-up-bucket", Key=f"corpus/shared/run/out/{pid}/stamped/{dl}/parts/train/{pack}/"
+                                                               f"part-{n:05d}.parquet.json")["Body"].read()
+            assert json.loads(stamped)["drop_list"] == {**json.loads(stamped)["drop_list"], "status": "applied", "sha256": dl}
+            b = next(b for b in bound if b["part"] == pid)
+            assert (b["manifest"], b["manifest_sha256"]) == (f"corpus/shared/run/{key}", listed["sha256"])
+            assert b["done_marker_sha256"] == sha(store / "done" / f"{pid}.json")
+            # the regression: the original done marker still passes stream_v1's reuse check after the read-back
+            assert sv.done_problems(s3store, marker, marker.get("fingerprint"), marker.get("identity") or {},
+                                    accept_unfingerprinted=True) == []
         assert fin.main(["--config", str(path)]) == 0   # a resume uploads the same stamped bytes again and reads back the same
         rb = json.loads((REPO / config["out"] / "s3_readback" / "receipt.json").read_text(encoding="utf-8"))
         assert rb["counts"]["synced"] == 3 and rb["verified"]  # the stamped bytes still differ from the upload list
@@ -799,7 +818,8 @@ def test_in_the_attempt_layout_only_the_committed_attempts_stamped_manifests_are
         m["drop_list"] = {"status": "applied", "sha256": "f" * 64}
         f.write_text(json.dumps(m), encoding="utf-8")
     changes = rb.stamped_changes(store, queue)
-    assert len(changes) == 3 and all(f"/{ATTEMPT}/parts/" in rel and STALE not in rel for _, rel, _ in changes)
+    assert len(changes) == 3 and all(f"/{ATTEMPT}/parts/" in rel and STALE not in rel for _, rel, *_ in changes)
+    assert all(srel.startswith(rel.split("/parts/")[0] + "/stamped/") for _, rel, _, srel, *_ in changes)
     puts = []
 
     class Client:
@@ -807,7 +827,7 @@ def test_in_the_attempt_layout_only_the_committed_attempts_stamped_manifests_are
             puts.append(kw["Key"])
     synced, problems = rb.sync_stamped(store, queue, S3, Client())
     assert problems == [] and len(puts) == 3
-    assert all(k.startswith("corpus/shared/run/out/") and f"/{ATTEMPT}/parts/" in k and STALE not in k for k in puts)
+    assert all(k.startswith("corpus/shared/run/out/") and f"/{ATTEMPT}/stamped/" in k and STALE not in k for k in puts)
     objects, plan_problems, _ = rb.store_plan(store, queue, S3)
     assert plan_problems == [] and sum(bool(o.get("restamped")) for o in objects) == 3
     assert not any(STALE in o["key"] for o in objects)

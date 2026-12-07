@@ -357,13 +357,19 @@ def test_point_2_the_read_back_covers_part_manifests_signatures_and_the_done_mar
         assert files >= {o["key"] for o in json.loads(done_path(store, pack).read_text(encoding="utf-8"))["outputs"]}
 
 
+def stamped_key(store, pack):
+    """The stamped copy's key under PREFIX: <committed folder>/stamped/<drop list sha256>/parts/... (#1588 review)."""
+    dl_sha = json.loads(part_manifest(store, pack).read_text(encoding="utf-8"))["drop_list"]["sha256"]
+    return f"corpus/shared/run/out/{part_id(pack)}/stamped/{dl_sha}/parts/train/{pack}/part-00000.parquet.json"
+
+
 def test_point_2_a_restamped_part_manifest_reads_back_once_it_is_synced_up(store, tmp_path):
     dl = drop_list(tmp_path / "dl.csv", [["pk-b", "train", "pk-b/part-00000.parquet", "0", "b0", "H1"]])
-    old = FakeS3(store)
+    s3 = FakeS3(store)   # S3 as the workers uploaded it
     stamp(store, dl, ("pk-b",))
-    r = s3r.verify_store(store, store / "queue.jsonl", PREFIX, client=old)  # stamped here, not synced up
+    r = s3r.verify_store(store, store / "queue.jsonl", PREFIX, client=s3)  # stamped here, not synced up
     assert not r["verified"] and r["counts"]["restamped"] == 1
-    r = s3r.verify_store(store, store / "queue.jsonl", PREFIX, client=FakeS3(store))  # parts/** synced back up
+    r = s3r.verify_store(store, store / "queue.jsonl", PREFIX, client=s3, sync=True)
     assert r["verified"] and r["counts"]["restamped"] == 1
 
 
@@ -397,7 +403,7 @@ def test_sync_uploads_only_the_stamped_manifests_then_reads_everything_back(stor
     assert not s3r.verify_store(store, store / "queue.jsonl", PREFIX, client=s3)["verified"]  # not synced yet
     r = s3r.verify_store(store, store / "queue.jsonl", PREFIX, client=s3, sync=True)
     assert r["verified"] and r["counts"]["synced"] == 2 == r["counts"]["restamped"]
-    assert sorted(s3.put) == sorted(f"corpus/shared/run/out/{part_id(p)}/parts/train/{p}/part-00000.parquet.json" for p in ("pk-a", "pk-b"))
+    assert sorted(s3.put) == sorted(stamped_key(store, p) for p in ("pk-a", "pk-b"))   # new keys: no committed object is overwritten
     assert [o["sha256"] for o in r["sync"]["objects"]] == [sha(part_manifest(store, p)) for p in ("pk-a", "pk-b")]
 
 
@@ -414,7 +420,8 @@ def test_sync_with_dry_run_only_lists_what_it_would_upload(store, tmp_path):
     dl = drop_list(tmp_path / "dl.csv", [["pk-b", "train", "pk-b/part-00000.parquet", "0", "b0", "H1"]])
     stamp(store, dl, ("pk-b",))
     r = s3r.verify_store(store, store / "queue.jsonl", PREFIX, dry_run=True, sync=True)
-    assert r["sync"]["objects"] == [{"key": f"out/{part_id('pk-b')}/parts/train/pk-b/part-00000.parquet.json", "would_sync": True}]
+    assert r["sync"]["objects"] == [{"key": stamped_key(store, "pk-b")[len("corpus/shared/run/"):],
+                                     "manifest": f"out/{part_id('pk-b')}/parts/train/pk-b/part-00000.parquet.json", "would_sync": True}]
     assert r["counts"]["synced"] == 1 and r["verified"] is False
 
 

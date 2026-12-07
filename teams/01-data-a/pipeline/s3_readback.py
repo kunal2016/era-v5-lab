@@ -208,8 +208,10 @@ def store_plan(store, queue, s3, check_local=True):
     ("outputs": stream_v1.py's own record of each uploaded key, bytes and sha256) and the done marker itself. Checked
     before anything is read: every local file of out/<part id>/ is on that list with the same sha256 (check_local), and
     the list holds every file the shard manifests (plan) and the part manifests' MinHash entries hash, with those sha256.
-    A part manifest the reconcile stamped after the upload (drop_list status "applied", synced back up) is expected with
-    its stamped bytes, and is marked "restamped". The part's folder is the one the done marker's keys name (committed_prefix:
+    A part manifest the reconcile stamped after the upload (drop_list status "applied") is expected twice: at its own key
+    with the done marker's bytes (the stamp never overwrites a committed object, so the marker stays true and stream_v1.py
+    can reuse the part), and at its stamped key (stamped_rel) with the local stamped bytes, marked "restamped" and bound
+    to the original key and sha256, the done marker's sha256 and the drop list's sha256. The part's folder is the one the done marker's keys name (committed_prefix:
     out/<part id>/<attempt>/ of the winning attempt, or out/<part id>/ in a store written before #1604); another attempt's folder
     is a stale worker's orphan and is neither read nor counted."""
     parsed = urlparse(s3)
@@ -235,16 +237,17 @@ def store_plan(store, queue, s3, check_local=True):
             outputs = []
         listed = {o.get("key"): o for o in outputs if isinstance(o, dict)}
         expected = {k: o.get("sha256") for k, o in listed.items()}
-        restamped = set()
+        restamped = {}
         for f in sorted(x for x in up.rglob("*") if x.is_file()):
             rel = f"{up_prefix}/{f.relative_to(up).as_posix()}"
+            if rel.startswith(f"{up_prefix}/{STAMPED_DIR}/"):
+                continue   # a stamped copy synced back down: Team 1's own publication, not a worker output
             if rel not in listed:
                 problems.append(f"{rel}: a local file that is not on the done marker's upload list")
             elif check_local and sha256_file(f) != listed[rel].get("sha256"):
-                stamped = rel.startswith(f"{up_prefix}/parts/") and                     (json.loads(f.read_text(encoding="utf-8")).get("drop_list") or {}).get("status") == "applied"
-                if stamped:
-                    expected[rel] = sha256_file(f)
-                    restamped.add(rel)
+                dl = (json.loads(f.read_text(encoding="utf-8")).get("drop_list") or {}) if rel.startswith(f"{up_prefix}/parts/") else {}
+                if dl.get("status") == "applied":
+                    restamped[rel] = (f, dl.get("sha256"))
                 else:
                     problems.append(f"{rel}: the local file's sha256 is not the upload list's")
         shard_objects, _, plan_problems = plan(up, "s3://x/y", check_local=check_local)
@@ -260,20 +263,40 @@ def store_plan(store, queue, s3, check_local=True):
                 problems.append(f"{rel}: the upload list's sha256 is not the manifest's")
         for rel, o in sorted(listed.items()):
             objects.append({"part": pid, "file": rel, "bucket": bucket, "key": key_of(rel), "sha256": expected[rel], "layout": layout,
-                            "bytes": None if rel in restamped else o.get("bytes"), **({"restamped": True} if rel in restamped else {})})
+                            "bytes": o.get("bytes")})
+        for rel, (f, dl_sha) in sorted(restamped.items()):
+            if not dl_sha:
+                problems.append(f"{rel}: stamped (status applied) but names no drop list sha256")
+                continue
+            srel = stamped_rel(up_prefix, rel, dl_sha)
+            objects.append({"part": pid, "file": srel, "bucket": bucket, "key": key_of(srel), "sha256": sha256_file(f),
+                            "bytes": f.stat().st_size, "layout": layout, "restamped": True, "manifest": key_of(rel),
+                            "manifest_sha256": listed[rel].get("sha256"), "done_marker_sha256": sha256_file(done_path),
+                            "drop_list_sha256": dl_sha})
         objects.append({"part": pid, "file": f"done/{pid}.json", "bucket": bucket, "key": key_of(f"done/{pid}.json"),
                         "sha256": sha256_file(done_path), "bytes": done_path.stat().st_size})
     return objects, problems, ids
 
 
+STAMPED_DIR = "stamped"
+
+
+def stamped_rel(up_prefix, rel, drop_list_sha256):
+    """Where a stamped part manifest is published: <committed folder>/stamped/<drop list sha256>/<its path in the folder>,
+    e.g. out/<part>/<attempt>/stamped/<sha>/parts/train/<pack>/part-00000.parquet.json. Never the committed key itself:
+    the done marker lists that key with the bytes stream_v1.py uploaded, and must stay true (stream_v1.done_problems)."""
+    return f"{up_prefix}/{STAMPED_DIR}/{drop_list_sha256}/{rel[len(up_prefix) + 1:]}"
+
+
 def stamped_changes(store, queue):
-    """[(part id, its key under the store prefix, local path)] of the part manifests the reconcile stamped after the upload:
+    """[(part id, its key under the store prefix, local path, stamped key, drop list sha256, done marker)] of the part manifests the reconcile stamped after the upload:
     <the committed upload folder>/parts/**.json whose drop_list status is "applied" and whose bytes are not the done
-    marker's upload list's. These, and nothing else, go back up after the stamp (the runbook's parts/** sync). The folder
+    marker's upload list's. These, and nothing else, go up after the stamp, each to its stamped key
+    (<committed folder>/stamped/<drop list sha256>/parts/..., never over the committed manifest). The folder
     is the one the done marker's keys name (committed_prefix, #1604: out/<part id>/<attempt>/, or out/<part id>/ in the
     legacy layout), so a stale attempt's manifests, stamped or not, are never synced; a marker whose keys give no one
     prefix contributes nothing (store_plan reports it, and the sync is skipped)."""
-    changes = []
+    changes = []   # (part id, the manifest's committed key, local path, its stamped key, drop list sha256, done marker path)
     for pid in [json.loads(line)["part"] for line in Path(queue).read_text(encoding="utf-8").splitlines() if line.strip()]:
         done = Path(store) / "done" / f"{pid}.json"
         if not done.is_file():
@@ -286,24 +309,30 @@ def stamped_changes(store, queue):
         listed = {o.get("key"): o.get("sha256") for o in outputs if isinstance(o, dict)}
         for f in sorted((up / "parts").rglob("*.json")):
             rel = f"{prefix}/{f.relative_to(up).as_posix()}"
-            if rel in listed and sha256_file(f) != listed[rel] and                     (json.loads(f.read_text(encoding="utf-8")).get("drop_list") or {}).get("status") == "applied":
-                changes.append((pid, rel, f))
+            dl = json.loads(f.read_text(encoding="utf-8")).get("drop_list") or {}
+            if rel in listed and sha256_file(f) != listed[rel] and dl.get("status") == "applied" and dl.get("sha256"):
+                changes.append((pid, rel, f, stamped_rel(prefix, rel, dl["sha256"]), dl["sha256"], done))
     return changes
 
 
 def sync_stamped(store, queue, s3, client):
-    """Upload the part manifests stamped_changes names to <s3>/<key>, each with its sha256 given to S3 to check
-    (ChecksumSHA256). Returns ([{key, sha256, bytes}], problems)."""
+    """Upload the part manifests stamped_changes names to <s3>/<their stamped key> (stamped_rel: a new key, the committed
+    manifest stays as the done marker lists it), each with its sha256 given to S3 to check (ChecksumSHA256). Returns
+    ([{key, sha256, bytes, part, manifest, manifest_sha256, done_marker_sha256, drop_list_sha256}], problems): each stamped
+    copy bound to the committed manifest it stamps, the done marker that commits it and the drop list it names."""
     import base64
     parsed = urlparse(s3)
     bucket, prefix = parsed.netloc, parsed.path.strip("/")
     synced, problems = [], []
-    for pid, rel, f in stamped_changes(store, queue):
-        data, key = f.read_bytes(), "/".join(x for x in (prefix, rel) if x)
+    for pid, rel, f, srel, dl_sha, done in stamped_changes(store, queue):
+        data, key = f.read_bytes(), "/".join(x for x in (prefix, srel) if x)
         digest = hashlib.sha256(data)
-        try:
+        listed = {o.get("key"): o for o in json.loads(done.read_text(encoding="utf-8")).get("outputs") or [] if isinstance(o, dict)}
+        try:   # a new key: the committed manifest the done marker lists is never overwritten
             client.put_object(Bucket=bucket, Key=key, Body=data, ChecksumSHA256=base64.b64encode(digest.digest()).decode())
-            synced.append({"key": key, "sha256": digest.hexdigest(), "bytes": len(data)})
+            synced.append({"key": key, "sha256": digest.hexdigest(), "bytes": len(data), "part": pid,
+                           "manifest": "/".join(x for x in (prefix, rel) if x), "manifest_sha256": listed[rel].get("sha256"),
+                           "done_marker_sha256": sha256_file(done), "drop_list_sha256": dl_sha})
         except Exception as e:  # recorded; the read-back then finds the manifest not synced
             problems.append(f"{bucket}/{key}: upload failed: {type(e).__name__}: {str(e)[:160]}")
     return synced, problems
@@ -325,7 +354,7 @@ def verify_store(store, queue, s3, *, client=None, dry_run=False, workers=8, che
         client = client or _client(workers)
         synced, sync_problems = sync_stamped(store, queue, s3, client)
     elif sync:
-        synced = [{"key": rel, "would_sync": True} for _, rel, _ in stamped_changes(store, queue)]
+        synced = [{"key": srel, "manifest": rel, "would_sync": True} for _, rel, _, srel, _, _ in stamped_changes(store, queue)]
     problems = sync_problems + problems
     if dry_run:
         results = [dict(o, read_sha256=None, read_bytes=None, status="planned") for o in objects]

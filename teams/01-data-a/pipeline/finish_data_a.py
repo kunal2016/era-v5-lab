@@ -20,8 +20,11 @@ STEPS (the step's report and log go to <out>/<step>/ and <out>/logs/<step>.log)
                       checked against its cleaned part, which the keep stage uploaded as final_sample/ in the part's committed upload
                       folder (store_layout.upload_dir: out/<part>/<attempt>/ since #1604, from the done marker)
   7 s3_readback       pipeline/s3_readback.py --store --queue --s3 --sync-stamped: uploads the part manifests the stamp
-                      changed (only those: the runbook's parts/** sync), then reads back from S3 every object on each done
-                      marker's upload list and the marker itself, the stamped manifests with their stamped bytes. The
+                      changed (only those) to new keys, <committed folder>/stamped/<drop list sha256>/parts/..., never over the
+                      committed manifest the done marker lists (the marker stays true; stream_v1.py reuses the part on
+                      resume). Then it reads back from S3 every object on each done marker's upload list and the marker
+                      itself with the marker's bytes, and each stamped copy with its stamped bytes. The receipt binds
+                      each stamped key to the original manifest, the done marker and the drop list (stamped_manifests). The
                       upload-time read-back of stream_v1.py checks each object once, at write time; this catches a later
                       overwrite or delete, and shows the stamped manifests reached S3. With "s3": null it does not run,
                       and the receipt says so.
@@ -351,7 +354,16 @@ def check_step(step, cfg, r2b, parts, state):
         link(step, bool((rep.get("sync") or {}).get("asked")) == (stamped > 0),
              "the read-back " + ("synced" if stamped == 0 else "did not sync") + " the stamped manifests"
              + (" though minhash is off: it must be read-only" if stamped == 0 else ""))
+        bound = (rep.get("sync") or {}).get("objects") or []
+        if stamped:   # each stamped copy names the committed manifest it stamps, its done marker, and this run's drop list
+            dl = state.get("drop_list_sha256")
+            off = [o.get("key") for o in bound if o.get("drop_list_sha256") != dl or not o.get("manifest")
+                   or not o.get("manifest_sha256") or not o.get("done_marker_sha256")]
+            link(step, not off, f"stamped manifests not bound to a committed manifest, its done marker and this drop list "
+                                f"({dl}): {off[:5]}")
         return {"report_sha256": sha256(f), "objects": counts.get("objects"), "bytes": counts.get("bytes"),
+                "stamped_manifests": [{k: o.get(k) for k in ("part", "key", "sha256", "manifest", "manifest_sha256",
+                                                             "done_marker_sha256", "drop_list_sha256")} for o in bound],
                 "restamped": counts.get("restamped"), "synced": counts.get("synced")}
     raise AssertionError(step)
 
