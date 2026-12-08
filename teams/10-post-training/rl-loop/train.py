@@ -175,6 +175,15 @@ def stop_id(tok, mcfg: dict) -> int | None:
     return ids[0]
 
 
+def stop_below_head(sid: int | None, model) -> int | None:
+    """A stop id at or past the loaded model's head width can never be sampled, so the run would never stop: refused at
+    launch. A model without an output-embedding accessor (a loader stand-in) is not checked."""
+    head = model.get_output_embeddings() if hasattr(model, "get_output_embeddings") else None
+    if sid is not None and head is not None and sid >= int(head.weight.shape[0]):
+        raise ValueError(f"model.stop_token_id {sid} is not below the model's head width {int(head.weight.shape[0])}")
+    return sid
+
+
 def build_model(mcfg: dict, device: str):
     kind = mcfg["kind"]
     if kind == "tiny_olmoe":
@@ -202,7 +211,7 @@ def build_model(mcfg: dict, device: str):
             tok = None  # the toy task needs no tokenizer
         if mcfg.get("gradient_checkpointing"):
             model.gradient_checkpointing_enable()
-        return hf_policy(model, stop_id(tok, mcfg), device), tok
+        return hf_policy(model, stop_below_head(stop_id(tok, mcfg), model), device), tok
     if kind == "team5":
         import numpy as np  # noqa: PLC0415
         sys.path.insert(0, str(TEAM5_HARNESS))
@@ -295,7 +304,7 @@ def math_task(tcfg: dict, tokenizer):
 
 def stdio_task(tcfg: dict, tokenizer, pool=None):
     """stdin/stdout program tasks (rl-data/build.py records, e.g. RL data v1 code_contests) scored by
-    rl-data/stdio_check.py (Docker, or G10_STDIO_RUNNER=local where Docker is absent, e.g. Modal).
+    rl-data/stdio_check.py in Docker only (require_docker_runner refuses G10_STDIO_RUNNER=local and local_unisolated).
 
     task: {kind: stdio, tasks: <jsonl>, train_ids: <file>, heldout_ids: <file>}
     The known-answer preflight and the runner-failure errors are always on (an infrastructure outcome is never a reward).
