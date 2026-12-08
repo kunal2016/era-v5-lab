@@ -301,7 +301,7 @@ def test_ld007_the_trainer_state_holds_the_mtp_depths_and_the_representation(tmp
     for _ in range(2):
         a.next()
     saved = a.state_dict()
-    assert saved["trainer"] == {"representation": "trainer-rows-v1", "mtp_depths": [3]}
+    assert {k: v for k, v in saved["trainer"].items() if k != "counters"} == {"representation": "trainer-rows-v1", "mtp_depths": [3]}
     ref = a.next().hash
     same = ml.MixtureLoader(_cfg(c, (0, 16, 4, 3))).trainer()
     same.load_state_dict(saved)
@@ -334,3 +334,111 @@ def test_ld007_a_stage_declared_exactly_at_the_saved_position_may_carry_its_own_
         assert b.extra == d + 1
     with pytest.raises(ValueError, match="MTP depths"):                # stage 0 has produced batches: its D may not change
         ml.MixtureLoader(_cfg(c, (0, 16, 4, 2), (5, 16, 4, 3))).trainer().load_state_dict(saved)
+
+
+# ---- LD-006: the cut counters are kept by pack and saved in the trainer state -------------------------------------
+
+PACK_KEYS = ("targets_placed", "targets_kept", "targets_cut", "pieces", "pieces_cut")
+
+
+def _short_view(c):
+    return ml.MixtureLoader(_cfg(c, (0, 8, 6, 0))).trainer()          # short docs, small T: many pieces per row, so rows are cut
+
+
+def _check_counts(counters):
+    tot, by = counters["total"], counters["by_pack"]
+    for c in [tot, *by.values()]:
+        assert c["targets_placed"] == c["targets_kept"] + c["targets_cut"]
+    for k in PACK_KEYS:
+        assert sum(c[k] for c in by.values()) == tot[k]
+        assert sum(c[k] for c in counters["by_language"].values()) == tot[k]
+
+
+def test_ld006_cut_targets_are_counted_by_pack(tmp_path):
+    c = _corpus(tmp_path, (1, 2, 3, 9))
+    t = _short_view(c)
+    for _ in range(6):
+        t.next()
+    counters = t.state_dict()["trainer"]["counters"]
+    assert counters["total"]["targets_cut"] > 0 and counters["total"]["pieces_cut"] > 0
+    assert len(counters["by_pack"]) > 1
+    _check_counts(counters)
+    assert counters["total"] == t.stats
+    assert any(v["targets_cut"] > 0 for v in counters["by_pack"].values())
+
+
+def test_ld006_a_resume_gives_the_same_totals_as_an_uninterrupted_run(tmp_path):
+    c = _corpus(tmp_path, (1, 2, 3, 9))
+    N, k = 7, 3
+    whole = _short_view(c)
+    for _ in range(N):
+        whole.next()
+    first = _short_view(c)
+    for _ in range(k):
+        first.next()
+    saved = json.loads(json.dumps(first.state_dict()))                 # as a checkpoint file holds it
+    second = _short_view(c)
+    second.load_state_dict(saved)
+    assert second.stats == first.stats and second.by_pack == first.by_pack
+    for _ in range(N - k):
+        second.next()
+    assert second.stats == whole.stats
+    assert second.by_pack == whole.by_pack
+    assert second.state_dict()["trainer"]["counters"] == whole.state_dict()["trainer"]["counters"]
+    _check_counts(second.state_dict()["trainer"]["counters"])
+
+
+def test_ld006_a_state_without_counters_starts_from_zero(tmp_path):
+    c = _corpus(tmp_path, (1, 2, 3, 9))
+    a = _short_view(c)
+    a.next()
+    saved = a.state_dict()
+    del saved["trainer"]["counters"]
+    b = _short_view(c)
+    b.load_state_dict(saved)
+    assert all(v == 0 for v in b.stats.values()) and b.by_pack == {}
+
+
+def _world_view(c, rank, world):
+    return ml.MixtureLoader(_cfg(c, (0, 8, 6, 0)), dp_rank=rank, dp_world=world).trainer()
+
+
+def _counters(t):
+    return t.state_dict()["trainer"]["counters"]
+
+
+def test_ld006_counters_are_global_and_the_same_on_every_rank(tmp_path):
+    """The counters count the whole global batch: every rank holds the same dict, equal to the world-1 dict, and a world-1 state
+    loaded on both ranks of world 2 resumes to the uninterrupted totals. (An uneven row split is refused by the loader, so it has no case.)"""
+    c = _corpus(tmp_path, (1, 2, 3, 9))
+    one = _world_view(c, 0, 1)
+    for _ in range(8):
+        one.next()
+    ranks = [_world_view(c, r, 2) for r in range(2)]
+    for _ in range(8):
+        for t in ranks:
+            t.next()
+    assert _counters(ranks[0]) == _counters(ranks[1]) == _counters(one)             # (a) and (b)
+    assert _counters(one)["total"]["targets_cut"] > 0
+    first = _world_view(c, 0, 1)
+    for _ in range(4):
+        first.next()
+    saved = json.loads(json.dumps(first.state_dict()))
+    resumed = [_world_view(c, r, 2) for r in range(2)]
+    for t in resumed:
+        t.load_state_dict(saved)
+        assert _counters(t) == _counters(first)
+    for _ in range(4):
+        for t in resumed:
+            t.next()
+    assert _counters(resumed[0]) == _counters(resumed[1]) == _counters(one)         # (c)
+    _check_counts(_counters(resumed[1]))
+
+
+def test_ld006_the_global_counts_equal_the_sum_of_the_rank_counts(tmp_path):
+    c = _corpus(tmp_path, (1, 2, 3, 9))
+    ranks = [_world_view(c, r, 2) for r in range(2)]
+    for _ in range(5):
+        bs = [t.next() for t in ranks]
+        for k in ml.COUNTER_KEYS:
+            assert sum(b.stats[k] for b in bs) == bs[0].stats["global"]["total"][k]
