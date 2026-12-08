@@ -196,6 +196,58 @@ class PackStages(unittest.TestCase):
             subprocess.run(["pkill", "-f", f"test_bt_{os.getpid()}"], capture_output=True)
             shutil.rmtree(work, ignore_errors=True)
 
+    def test_the_launcher_renders_every_production_clean_stage_with_the_pinned_cleaner(self):
+        """A stages file whose clean stage names another cleaner than pins_v1.json's gets no done marker from stream_v1.py run.
+        Every production template's clean stage, rendered with start_workers.sh's default RUN, must name a clean.json whose
+        cleaner is the pinned one, and its shards stage must read the production pack table. KE2's .txt dictionary template
+        is also rendered by start_workers.sh itself (DRY=1), as a worker gets it."""
+        import hashlib
+        import os
+        import shutil
+        import subprocess
+        script = (HERE / "start_workers.sh").read_text(encoding="utf-8")
+        run = re.search(r'"\$\{RUN:=([^}]+)\}"', script).group(1)
+        pinned = json.loads((HERE / "pins_v1.json").read_text(encoding="utf-8"))["pins"]["cleaner_sha256"]
+        v14 = json.loads((HERE / "stages_top1m_v14.json").read_text(encoding="utf-8"))
+        table = next(s for s in v14["stages"] if s["name"] == "shards")["cmd"]
+        table = table[table.index("--pack-table") + 1]
+
+        def arg(spec, stage, flag):
+            cmd = next(s for s in spec["stages"] if s["name"] == stage)["cmd"]
+            return cmd[cmd.index(flag) + 1]
+
+        def cleaner(config):
+            cfg = json.loads((REPO / config).read_text(encoding="utf-8"))
+            return cfg["clean_sha256"], hashlib.sha256((REPO / cfg["clean"]).read_bytes()).hexdigest()
+
+        ke2 = REPO / "teams/04-ke2/txt_pieces/stages_txt_part_dictionary_nof2.json"
+        for f in [HERE / "stages_top1m_v14.json", *mk.OUT.glob("*.json"), ke2]:
+            spec = json.loads(f.read_text(encoding="utf-8"))
+            self.assertEqual(cleaner(arg(spec, "clean", "--config").replace("<RUN>", run)), (pinned, pinned), f.name)
+            self.assertEqual(arg(spec, "shards", "--pack-table"), table, f.name)
+        work = REPO / "out" / f"test_ke2_{os.getpid()}"
+        try:
+            work.mkdir(parents=True)
+            queue = work / "q.jsonl"
+            queue.write_text("".join(json.dumps({"part": f"ind-hi-indiccorp--hi.txt--p{n:05d}"}) + "\n" for n in (1, 0)), encoding="utf-8")
+            sample = work / "verify_sample.json"
+            subprocess.run([sys.executable, "-I", "teams/01-data-a/pipeline/verify_sample.py", "plan", "--queue", str(queue), "--out", str(sample)],
+                           cwd=REPO, check=True, capture_output=True)
+            env = {k: v for k, v in os.environ.items() if k not in ("RUN", "DICTIONARY_SHA256")}
+            env.update(QUEUE=str(queue), STORE=str(work / "corpus/shared"), WORK_ROOT=str(work / "w"), VERIFY_SAMPLE=str(sample),
+                       STAGES_TEMPLATE=str(ke2.relative_to(REPO)), DICT_DIR="/d", ENCODER="/e", DATASET_VERSION="corpus-v1",
+                       BYTE_TABLE_DIR="/bt", BYTE_TABLE_SHA256="b" * 64, SCRIPT_COMMIT="a" * 40, PREFIX="t", DRY="1", VCPU="2")
+            ok = subprocess.run(["bash", "teams/02-data-b/pipeline/start_workers.sh", "start", "1"], cwd=REPO, env=env, capture_output=True, text=True)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            rendered = json.loads((work / "w" / "stages_t.json").read_text(encoding="utf-8"))
+            self.assertEqual(arg(rendered, "clean", "--config"), f"{run}/cfg/clean.json")
+            self.assertEqual(cleaner(arg(rendered, "clean", "--config")), (pinned, pinned))
+            self.assertEqual(arg(rendered, "shards", "--manifest"), f"{run}/pipeline_manifest.json")
+            self.assertEqual(arg(rendered, "shards", "--pack-table"), table)
+        finally:
+            subprocess.run(["pkill", "-f", f"test_ke2_{os.getpid()}"], capture_output=True)
+            shutil.rmtree(work, ignore_errors=True)
+
     def test_every_production_stages_file_ends_with_the_keep_sample_stage(self):
         """TSAI on #1546 (7 Dec): every stages_packs file, every stages_top1m*.json and KE2's .txt piece stages keep one
         cleaned part per pack for verify_shards.py --final: the keep stage last, its --final the folder the shards stage
