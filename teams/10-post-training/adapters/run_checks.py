@@ -478,10 +478,52 @@ def _():
 
 @check("TOOL-04")
 def _():
-    p = HERE.parents[1] / "10-post-training" / "sft" / "convert.py"
-    txt = p.read_text(errors="ignore") if p.exists() else ""
-    has = any(k in txt for k in ("environment_id", "env_image", "container_image", "repo_commit"))
-    return ("PASS", "sft/convert.py records an environment identity field") if has else ("FAIL", "missing: records for SWE and terminal data carry no environment identity (image digest, repo commit, task id) and no flag that tells a recorded transcript from a runnable backend")
+    """Tested, not grepped: SWE and terminal rows go through sft/convert.py and must come out with an environment identity (source dataset,
+    task id, image digest and repo commit, "unavailable" where the real schema holds none) and a backend flag with no default; a row missing
+    its task id is a counted skip; a runnable backend refuses "unavailable"."""
+    import importlib.util
+    d = HERE.parents[1] / "10-post-training" / "sft"
+    if not (d / "convert.py").exists() or not (d / "env_identity.py").exists():
+        return ("FAIL", "missing: sft/convert.py or sft/env_identity.py (records for SWE and terminal data carry no environment identity)")
+    sys.path.insert(0, str(d))
+    try:
+        spec = importlib.util.spec_from_file_location("tool04_convert", d / "convert.py")
+        conv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(conv)
+        import env_identity as ei
+    finally:
+        sys.path.remove(str(d))
+    traj = [{"role": "user", "content": "fix"}, {"role": "assistant", "content": "ok"}]
+    row = {"trajectory_id": "z1", "instance_id": "o__r-1", "repo": "o/r", "model_patch": "diff", "trajectory": traj}
+    lines, manifest = conv.convert("sft-code-swe-zero-openhands", [row], None, None)
+    if manifest["rows"] != 1:
+        return ("FAIL", f"a complete SWE row was not converted: {manifest['skipped']}")
+    env = json.loads(lines[0]).get("environment")
+    want = {"backend_kind": "recorded_transcript", "source_dataset": manifest.get("source") or env.get("source_dataset"), "task_id": "o__r-1",
+            "image_digest": "unavailable", "repo_commit": "unavailable", "context": {"repo": "o/r"}}
+    if env != want or not env["source_dataset"]:
+        return ("FAIL", f"the record carries no (or a wrong) environment identity: {env}")
+    for name, r in {"task id": {k: v for k, v in row.items() if k != "instance_id"}, "repo": {k: v for k, v in row.items() if k != "repo"}}.items():
+        out, m = conv.convert("sft-code-swe-zero-openhands", [r], None, None, allow_identity_skips=1)
+        if out or not any(k.startswith("environment identity:") for k in m["skipped"]):
+            return ("FAIL", f"a row with a missing {name} was not refused with a counted reason: {m['skipped']}")
+        try:
+            conv.convert("sft-code-swe-zero-openhands", [r], None, None)
+            return ("FAIL", f"a run whose only row lacks the {name} did not stop (no identity gate)")
+        except conv.IdentityGateError:
+            pass
+    digest, commit = "sha256:" + "cd" * 32, "0123456789abcdef0123456789abcdef01234567"
+    try:
+        ei.make("runnable_backend", "swe-envs", "t", "unavailable", commit)
+        return ("FAIL", "a runnable backend accepted an unavailable image digest")
+    except ei.EnvIdentityError:
+        pass
+    try:
+        ei.make(source_dataset="s", task_id="t", image_digest=digest, repo_commit=commit)
+        return ("FAIL", "the backend flag has a default")
+    except TypeError:
+        pass
+    return ("PASS", "SWE rows convert as recorded_transcript with source, task id and \"unavailable\" digest and commit; a missing task id or repo is a counted skip and stops the run; a runnable backend refuses \"unavailable\"; the flag has no default")
 
 
 ALL_IDS = ("TOK-01 TOK-02 TOK-03 TOK-04 TOK-05 TOK-06 TOK-07 TOK-08 TOK-09 SFT-01 SFT-02 SFT-03 SFT-04 SFT-05 SFT-06 SFT-07 LOSS-01 LOSS-02 "

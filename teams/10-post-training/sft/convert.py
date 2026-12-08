@@ -69,6 +69,7 @@ def _load(name: str, path: Path):
 
 render = _load("g10_render", TEAM / "chat-format" / "render.py")
 text_prep = _load("g10_text_prep", TEAM / "swe-task" / "hindi_text_prep.py")
+env_identity = _load("g10_env_identity", Path(__file__).resolve().parent / "env_identity.py")
 T = render.T
 EFFORTS = sorted(render.EFFORT_BUDGETS, key=render.EFFORT_BUDGETS.get)
 ASSISTANT_HEAD = f"{T['im_start']}assistant\n"
@@ -79,6 +80,10 @@ TRACE = re.compile(
     ),
     re.S,
 )
+
+
+class IdentityGateError(RuntimeError):
+    """An environment-bound set lost too many rows to the environment-identity rule (see convert.ENV_SET_KINDS)."""
 
 
 class Skip(Exception):
@@ -126,6 +131,17 @@ def codeforces_cots(row: dict) -> list[dict]:
             raise Skip("assistant turn does not start with one <think>...</think> block")
         messages.append({"role": "assistant", "think": hit[1].strip(), "content": hit[2]})
     return messages
+
+
+# TOOL-04: sets whose records are bound to an execution environment. Each record of these sets carries {image_digest, repo_commit,
+# task_id, backend_kind} (env_identity.py); a row without a valid identity is skipped with a counted reason. All three are stored
+# transcripts of past runs (their real columns hold no image and no commit: "unavailable" is recorded explicitly), so the flag is
+# recorded_transcript; a set that a backend can re-run would be listed as runnable_backend and then needs a real digest and commit.
+ENV_SET_KINDS = {
+    "sft-code-swe-rebench-openhands": "recorded_transcript",
+    "sft-code-swe-zero-openhands": "recorded_transcript",
+    "sft-code-nemotron-terminal": "recorded_transcript",
+}
 
 
 def swe_rebench_openhands(row: dict) -> list[dict]:
@@ -800,7 +816,7 @@ CHUNK_ROWS = 32  # rows tokenised per `encode_batch` call (the Rust tokenizer sp
 
 def convert(
     set_id: str, rows: Iterable[dict], limit: int | None, tokenizer_path: str | None, first_index: int = 0, sink=None, progress=None,
-    max_len: int | None = None, no_length_gate: bool = False, codec=None,
+    max_len: int | None = None, no_length_gate: bool = False, codec=None, allow_identity_skips: int | None = None,
 ) -> tuple[list[str], dict]:
     """Convert up to `limit` selected rows. Returns (JSONL lines, manifest).
 
@@ -928,6 +944,15 @@ def convert(
                 skipped[reason] += 1
                 continue
             effort, text, spans = done
+            env = None
+            if set_id in ENV_SET_KINDS:
+                try:
+                    env = env_identity.from_row(row, set_id, meta["source"], ENV_SET_KINDS[set_id])
+                except env_identity.EnvIdentityError as exc:
+                    if tok or codec is not None:
+                        next(encodings)                  # keep the encodings aligned with the rows
+                    skipped[f"environment identity: {exc}"] += 1
+                    continue
             enc = next(encodings) if (tok or codec is not None) else None
             if isinstance(enc, str):
                 skipped[enc] += 1
@@ -944,6 +969,8 @@ def convert(
             if id_field:
                 sample["source_id"] = row.get(id_field)
             sample.update(effort=effort, text=text, train_spans=[list(s) for s in spans])
+            if env is not None:
+                sample["environment"] = env
             if turn_ids.get(index) is not None:
                 sample["train_turns"] = turn_ids[index]
             if tok or codec is not None:
@@ -960,6 +987,19 @@ def convert(
                 sink.write(line)
             else:
                 lines.append(line)
+
+    if set_id in ENV_SET_KINDS:
+        identity_skips = sum(n for reason, n in skipped.items() if reason.startswith("environment identity:"))
+        allowed = allow_identity_skips if allow_identity_skips is not None else int(0.05 * taken)
+        if identity_skips > allowed:
+            raise IdentityGateError(
+                f"{set_id}: {identity_skips} of {taken} rows were skipped for the environment-identity rule "
+                + (f"(allowance {allowed})" if allow_identity_skips is not None else "(more than 5%)")
+                + f"; the source columns are probably not the ones env_identity.COLUMNS looks for. Counted reasons: "
+                + "; ".join(f"{r} x{n}" for r, n in skipped.items() if r.startswith("environment identity:"))
+                + ". Pin the right columns, or pass allow_identity_skips=N (CLI --allow-identity-skips N) to accept N such rows on purpose.")
+        if taken > 0 and written == 0 and allow_identity_skips is None:
+            raise IdentityGateError(f"{set_id}: no row converted out of {taken}; pass allow_identity_skips=N (CLI --allow-identity-skips N) only if that is intended")
 
     manifest = {
         **meta,
@@ -1253,6 +1293,9 @@ def main() -> None:
     ap.add_argument("--limit", type=int, help="stop after this many selected rows")
     ap.add_argument("--tokenizer", help="tokenizer.json for real token counts, input_ids and loss_mask")
     ap.add_argument("--max-len", type=int, default=None, help="profile length: a row with more tokens after final encoding is refused whole (required with --tokenizer unless --no-length-gate; refused without one)")
+    ap.add_argument("--allow-identity-skips", type=int, default=None, metavar="N",
+                    help="environment-bound sets (SWE, terminal): accept up to N rows skipped for a missing/malformed environment identity; "
+                         "without it more than 5%% skipped, or no row converted, is an error")
     ap.add_argument("--no-length-gate", action="store_true", help="declare that no profile length applies (with --tokenizer)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--file-spec", help="with --hf-file: read this file (or `a|b` list) instead of the set's whole source")
@@ -1294,13 +1337,15 @@ def main() -> None:
 
     if a.roll_mb:
         sink = RollingSink(a.out, a.roll_mb)
-        _, manifest = convert(a.set, rows, a.limit, a.tokenizer, first, sink, report, max_len=a.max_len, no_length_gate=a.no_length_gate)
+        _, manifest = convert(a.set, rows, a.limit, a.tokenizer, first, sink, report, max_len=a.max_len, no_length_gate=a.no_length_gate,
+                               allow_identity_skips=a.allow_identity_skips)
         sink.close()
         manifest["parts"] = [p.name for p in sink.parts]
         manifest_path = Path(f"{a.out}.manifest.json")
     else:
         with open(a.out, "w", encoding="utf-8", newline="") as sink:
-            _, manifest = convert(a.set, rows, a.limit, a.tokenizer, first, sink, report, max_len=a.max_len, no_length_gate=a.no_length_gate)
+            _, manifest = convert(a.set, rows, a.limit, a.tokenizer, first, sink, report, max_len=a.max_len, no_length_gate=a.no_length_gate,
+                               allow_identity_skips=a.allow_identity_skips)
         manifest_path = Path(f"{a.out}.manifest.json")
     report(manifest["rows_scanned"], manifest["rows"])
     manifest["input"] = where
