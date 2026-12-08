@@ -1,5 +1,6 @@
 """Data A's post-stream phase of a streamed run, as one command: store check, R2b, reconcile (check, then stamp), the stamped
-store check and verify_shards.py --final on one sampled part per pack, in that order, stopping at the first failure.
+store check, verify_shards.py --final on one sampled part per pack, and the sync-up of the stamped part manifests with the
+S3 read-back of the whole store, in that order, stopping at the first failure.
 
   python -I teams/01-data-a/pipeline/finish_data_a.py --config <finish config>.json [--plan]
 
@@ -18,6 +19,15 @@ STEPS (the step's report and log go to <out>/<step>/ and <out>/logs/<step>.log)
   6 verify_shards     shards/verify_shards.py --final on the sampled parts only (verify_sample, below): one part per pack,
                       checked against its cleaned part, which the keep stage uploaded as final_sample/ in the part's committed upload
                       folder (store_layout.upload_dir: out/<part>/<attempt>/ since #1604, from the done marker)
+  7 s3_readback       pipeline/s3_readback.py --store --queue --s3 --sync-stamped: uploads the part manifests the stamp
+                      changed (only those) to new keys, <committed folder>/stamped/<drop list sha256>/parts/..., never over the
+                      committed manifest the done marker lists (the marker stays true; stream_v1.py reuses the part on
+                      resume). Then it reads back from S3 every object on each done marker's upload list and the marker
+                      itself with the marker's bytes, and each stamped copy with its stamped bytes. The receipt binds
+                      each stamped key to the original manifest, the done marker and the drop list (stamped_manifests). The
+                      upload-time read-back of stream_v1.py checks each object once, at write time; this catches a later
+                      overwrite or delete, and shows the stamped manifests reached S3. With "s3": null it does not run,
+                      and the receipt says so.
 
 LINKS (checked after each step; a link that does not hold fails that step)
   - every step exits 0 and its report says ok (R2b: status complete and every invariant true)
@@ -28,6 +38,10 @@ LINKS (checked after each step; a link that does not hold fails that step)
   - the queue: R2b's config names this store and this queue, and its summary's queue_sha256 is the queue file's
   - the drop list: the sha256 of drop_list.csv is the one R2b's summary records, the one both reconcile reports name, and
     step 5 counts every part manifest as stamped with it
+  - the read-back (step 7): verified true, of this s3 prefix and this queue (queue_sha256), every queued part covered,
+    and the restamped and synced counts equal to the queue's part count (every stamped part manifest is in S3 with its
+    new bytes); with minhash off (no stamp), both are 0: a part manifest that differs from its upload list changed
+    without a stamp, and stops the step
 
 CONFIG (JSON; every key is required, no value has a default: TSAI fills them in at run time. A key starting with "_" is
 a comment; any other unknown key is refused. A relative path is relative to the repository root.)
@@ -42,6 +56,8 @@ a comment; any other unknown key is refused. A relative path is relative to the 
                    is skipped, since each worker verifies its shards before the upload and keeps no cleaned part; one
                    cleaned part per pack, the first part by id, is kept by the stages and checked here)
   out              this script's folder: the step reports, the logs and finish_receipt.json
+  s3               the store's S3 prefix, s3://<bucket>/<store prefix> (the folder `store` is synced from), or null: then
+                   step 7 does not run and the receipt records it as skipped. Credentials: boto3's own chain.
   shards           the shard values, as the stage file passed them to run_shards.py:
                    tokenizer, dictionary, encoder, threads, byte_table, byte_table_sha256, tokenizer_sha256, vocab_size, eos_id, special_start,
                    special_end, forced_rows, forced_start, forced_placeholders. Exactly one of tokenizer (a tokenizer.json:
@@ -53,8 +69,11 @@ a comment; any other unknown key is refused. A relative path is relative to the 
 
 RECEIPT  <out>/finish_receipt.json, rewritten (.tmp, then renamed) after every step: the config and its sha256, every
 script's sha256, and per step its command, exit code, seconds, the sha256 of its reports and the values the links read.
+"status" is "complete" when every step that runs passed; a step 7 that did not run ("s3": null) is "skipped" in "steps".
+"completion" (only on a complete run) is "s3_verified" when step 7's read-back passed, else "local_only": only
+"s3_verified" is a production handover (the local checks saw the synced copy, not S3).
 The receipt's "verify_sample" holds the rule, the sample file's sha256 and {pack: part}; step 6 holds every sampled
-part's exit code. "status" is "complete" only when all six steps passed; otherwise "failed" with the step and the
+part's exit code. "status" is "complete" only when every step that runs passed; otherwise "failed" with the step and the
 reason. A failed step 6 stops the stage: tell the team channel which sampled part failed (the receipt and
 logs/verify_shards.log say why).
 
@@ -80,15 +99,16 @@ import verify_sample as vs  # noqa: E402
 SCRIPTS = {"part_invariants": "teams/01-data-a/pipeline/part_invariants.py",
            "r2b": "teams/01-data-a/dedup/global_dedup_sharded.py",
            "reconcile": "teams/01-data-a/shards/reconcile_drop_list.py",
-           "verify_shards": "teams/01-data-a/shards/verify_shards.py"}
-KEYS = ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "verify_sample", "out", "shards")
+           "verify_shards": "teams/01-data-a/shards/verify_shards.py",
+           "s3_readback": "teams/01-data-a/pipeline/s3_readback.py"}
+KEYS = ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "verify_sample", "out", "shards", "s3")
 SHARD_KEYS = ("tokenizer", "dictionary", "encoder", "threads", "byte_table", "byte_table_sha256", "tokenizer_sha256", "vocab_size", "eos_id", "special_start", "special_end", "forced_rows",
               "forced_start", "forced_placeholders")
 FORCED = ("forced_rows", "forced_start", "forced_placeholders")
 DICTIONARY_ONLY = ("encoder", "threads", "byte_table", "byte_table_sha256")
 MODE = ("tokenizer", "dictionary") + DICTIONARY_ONLY
 NULLABLE = MODE + ("special_start", "special_end") + FORCED
-STEPS = ("store_check", "r2b", "reconcile_check", "reconcile_stamp", "stamped_check", "verify_shards")
+STEPS = ("store_check", "r2b", "reconcile_check", "reconcile_stamp", "stamped_check", "verify_shards", "s3_readback")
 DEDUP_STEPS = ("r2b", "reconcile_check", "reconcile_stamp", "stamped_check")   # need the MinHash signature files: skipped when the run of record has minhash off
 
 
@@ -160,8 +180,11 @@ def load_config(path):
     if sh["tokenizer"] is not None and any(sh[k] is not None for k in DICTIONARY_ONLY):
         raise Refused(f"shards: with tokenizer, {', '.join(DICTIONARY_ONLY)} are null (they belong to dictionary mode)")
     for k in KEYS:
-        if k != "shards" and (not isinstance(cfg[k], str) or not cfg[k]):
+        if k not in ("shards", "s3") and (not isinstance(cfg[k], str) or not cfg[k]):
             raise Refused(f"{k} must be a non-empty string")
+    s3 = cfg["s3"]
+    if s3 is not None and (not isinstance(s3, str) or not s3.startswith("s3://") or len(s3[5:].strip("/").split("/", 1)) != 2):
+        raise Refused(f"s3 must be s3://<bucket>/<store prefix> or null, not {s3!r}")
     for k in ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "verify_sample"):
         if not path_of(cfg[k]).exists():
             raise Refused(f"{k}: {cfg[k]} does not exist")
@@ -235,12 +258,16 @@ def commands(cfg, r2b, parts, sample):
     up = {p: store_layout.upload_dir(path_of(cfg["store"]), p)[0] for p in sample.values()}  # each sampled part's committed folder
     verify = [[py, "-I", SCRIPTS["verify_shards"], "--out", str(up[p]), "--final", str(up[p] / vs.SAMPLE_DIR),
                *spec_argv(cfg["shards"]), "--pack-table", cfg["pack_table"]] for p in sample.values()]
+    # with minhash off there is no stamp: the read-back is strictly read-only, no --sync-stamped (no S3 write can happen)
+    s3 = [[py, "-I", SCRIPTS["s3_readback"], "--store", cfg["store"], "--queue", cfg["queue"], "--s3", cfg["s3"],
+           *([] if minhash_off(cfg) else ["--sync-stamped"]), "--out", str(out / "s3_readback" / "receipt.json")]] if cfg["s3"] else []
     return {"store_check": [inv + ["--out", str(out / "store_check")]],
             "r2b": [[py, "-I", SCRIPTS["r2b"], "--config", cfg["r2b_config"]]],
             "reconcile_check": [rec + ["--out", str(out / "reconcile_check" / "reconcile_check.json")]],
             "reconcile_stamp": [rec + ["--out", str(out / "reconcile_stamp" / "reconcile.json"), "--stamp"]],
             "stamped_check": [inv + ["--drop-list", dl, "--stamped", "--out", str(out / "stamped_check")]],
-            "verify_shards": verify}
+            "verify_shards": verify,
+            "s3_readback": s3}
 
 
 def read_json(path, step):
@@ -306,6 +333,38 @@ def check_step(step, cfg, r2b, parts, state):
                 "by_status": rep["counts"]["by_status"], "stamped": rep.get("stamped")}
     if step == "verify_shards":
         return {"sampled_parts": len(state["sample"])}
+    if step == "s3_readback":
+        f = out / step / "receipt.json"
+        rep = read_json(f, step)
+        counts = rep.get("counts") or {}
+        link(step, rep.get("verified") is True, f"the read-back is not verified: {rep.get('problems', [])[:5]}")
+        link(step, rep.get("s3") == cfg["s3"], f"the read-back read {rep.get('s3')}, not this run's {cfg['s3']}")
+        link(step, rep.get("queue_sha256") == sha256(path_of(cfg["queue"])), "the read-back read another queue (queue_sha256)")
+        link(step, rep.get("queue_parts") == n and counts.get("parts") == n,
+             f"the read-back covers {counts.get('parts')} of {rep.get('queue_parts')} queued parts, the queue has {n}")
+        # dedup on: the stamp changed every part manifest, step 7 uploads each and reads it back with its stamped bytes;
+        # dedup off (minhash off, #1582): no stamp, so no manifest differs from its upload list and none is uploaded
+        stamped = 0 if minhash_off(cfg) else n
+        link(step, counts.get("restamped") == stamped,
+             f"{counts.get('restamped')} stamped part manifests read back with their stamped bytes, expected {stamped} "
+             f"({'minhash off: no stamp' if stamped == 0 else f'the queue has {n} parts'})")
+        link(step, counts.get("synced") == stamped,
+             f"{counts.get('synced')} part manifests synced up, expected {stamped}"
+             + (" (minhash off: no stamp, so a manifest that differs from its upload list changed without one)" if stamped == 0 else ""))
+        link(step, bool((rep.get("sync") or {}).get("asked")) == (stamped > 0),
+             "the read-back " + ("synced" if stamped == 0 else "did not sync") + " the stamped manifests"
+             + (" though minhash is off: it must be read-only" if stamped == 0 else ""))
+        bound = (rep.get("sync") or {}).get("objects") or []
+        if stamped:   # each stamped copy names the committed manifest it stamps, its done marker, and this run's drop list
+            dl = state.get("drop_list_sha256")
+            off = [o.get("key") for o in bound if o.get("drop_list_sha256") != dl or not o.get("manifest")
+                   or not o.get("manifest_sha256") or not o.get("done_marker_sha256")]
+            link(step, not off, f"stamped manifests not bound to a committed manifest, its done marker and this drop list "
+                                f"({dl}): {off[:5]}")
+        return {"report_sha256": sha256(f), "objects": counts.get("objects"), "bytes": counts.get("bytes"),
+                "stamped_manifests": [{k: o.get(k) for k in ("part", "key", "sha256", "manifest", "manifest_sha256",
+                                                             "done_marker_sha256", "drop_list_sha256")} for o in bound],
+                "restamped": counts.get("restamped"), "synced": counts.get("synced")}
     raise AssertionError(step)
 
 
@@ -358,6 +417,11 @@ def finish(config_path):
             write_receipt(out, receipt)
             print(f"finish_data_a: {step} skipped (minhash off)", flush=True)
             continue
+        if step == "s3_readback" and not cfg["s3"]:
+            receipt["steps"][step] = {"status": "skipped", "reason": "s3 is null: the S3 read-back did not run"}
+            write_receipt(out, receipt)
+            print(f"finish_data_a: {step} skipped (s3 is null)", flush=True)
+            continue
         t0 = time.time()
         log = out / "logs" / f"{step}.log"
         log.write_text("", encoding="utf-8")
@@ -390,6 +454,9 @@ def finish(config_path):
         write_receipt(out, receipt)
         print(f"finish_data_a: {step} passed ({entry['seconds']} s)", flush=True)
     receipt["status"] = "complete"
+    # the handover contract: only "s3_verified" (the read-back of step 7 passed) is a production handover; "local_only"
+    # (s3 null) checked the local copy of the store, not what is in S3
+    receipt["completion"] = "s3_verified" if receipt["steps"]["s3_readback"].get("status") == "passed" else "local_only"
     write_receipt(out, receipt)
     return receipt
 
@@ -407,6 +474,8 @@ def main(argv=None):
                 print(f"== {step}")
                 for c in cmds:
                     print("  " + " ".join(c))
+                if not cmds:
+                    print("  (does not run: s3 is null)")
             return 0
         r = finish(a.config)
     except Refused as e:
@@ -416,9 +485,10 @@ def main(argv=None):
         print(f"finish_data_a: FAILED at {r['failed_step']}: {r['reason']}", file=sys.stderr)
         return 1
     if r["steps"]["r2b"].get("status") == "skipped":
-        print(f"finish_data_a: complete; minhash off, no drop list, {r['queue_parts']} parts; receipt {path_of(r['config']['out']) / RECEIPT}")
+        print(f"finish_data_a: complete ({r['completion']}); minhash off, no drop list, {r['queue_parts']} parts; "
+              f"receipt {path_of(r['config']['out']) / RECEIPT}")
         return 0
-    print(f"finish_data_a: complete; drop list {r['steps']['r2b']['checked']['drop_list_sha256']}, "
+    print(f"finish_data_a: complete ({r['completion']}); drop list {r['steps']['r2b']['checked']['drop_list_sha256']}, "
           f"{r['steps']['r2b']['checked']['documents_dropped']} documents dropped, {r['queue_parts']} parts; "
           f"receipt {path_of(r['config']['out']) / RECEIPT}")
     return 0
