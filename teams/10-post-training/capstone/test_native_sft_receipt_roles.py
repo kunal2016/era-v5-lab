@@ -144,7 +144,14 @@ def test_a_row_whose_own_split_contradicts_its_role_is_refused_before_the_model_
 
 def test_a_legacy_receipt_without_a_file_role_is_usable_only_when_every_row_names_its_split(generic, monkeypatch):
     d, codec, proto = generic
-    r = write_receipt(d)                                                                       # route, codec, length profile and hashes; no role bindings
+    def unbound():                                                                            # route, codec, length profile and hashes; no role bindings
+        r = write_receipt(d)
+        rec = json.loads(r.read_text())
+        for e in rec["files"].values():
+            del e["split"]
+        r.write_text(json.dumps(rec))
+        return r
+    r = unbound()
     built = no_model(monkeypatch)
     with pytest.raises(SystemExit, match="split|role"):                                           # the rows carry no split of their own
         run(d, r)
@@ -154,7 +161,7 @@ def test_a_legacy_receipt_without_a_file_role_is_usable_only_when_every_row_name
         for x in raw:
             x["split"] = role
         write(d / name, raw)
-    assert run(d, write_receipt(d))
+    assert run(d, unbound())
 
 
 def test_the_ocr2_writer_records_the_role_of_each_file(tmp_path, monkeypatch):
