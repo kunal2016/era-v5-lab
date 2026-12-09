@@ -1071,23 +1071,43 @@ def _charge_pilot(admission, pilot_ledger, part, pins):
 CHARGED_MARK = ".charged.json"
 
 
-def _mark_charged(pwork, out, inputs, pins):
-    """V5-PK-001: after the pilot charge, record which verified output folder carries it (and the input hashes and pins it was made with)."""
+def _tree_digest(out):
+    """sha256 over (relative path, file sha256) of every file under `out`, in path order: the content of a stage output folder."""
+    h = hashlib.sha256()
+    out = Path(out)
+    for p in sorted(x for x in out.rglob("*") if x.is_file()):
+        fh = hashlib.sha256()
+        with open(p, "rb") as f:
+            for c in iter(lambda: f.read(1 << 22), b""):
+                fh.update(c)
+        h.update(f"{p.relative_to(out).as_posix()}\0{fh.hexdigest()}\n".encode())
+    return h.hexdigest()
+
+
+def _mark_charged(pwork, out, inputs, pins, fingerprint=None, components=None):
+    """V5-PK-001, V6-PK-001: after the pilot charge, record which verified output folder carries it AND the complete computation identity it was made
+    under: the part fingerprint (stages, configurations, code, native assets, allocation and split identity), its components and the digest of the output
+    bytes. A later run reuses the output only when all of them are equal to the current ones."""
     tmp = pwork / (CHARGED_MARK + ".tmp")
-    tmp.write_text(json.dumps({"out": str(out), "inputs": inputs, "pins": pins}, sort_keys=True, default=str), encoding="utf-8")
+    tmp.write_text(json.dumps({"out": str(out), "inputs": inputs, "pins": pins, "fingerprint": fingerprint, "components": components,
+                               "out_digest": _tree_digest(out)}, sort_keys=True, default=str), encoding="utf-8")
     os.replace(tmp, pwork / CHARGED_MARK)
 
 
-def _reuse_charged_output(pwork, record, inputs):
-    """(out, pins) of a charged output that survived a publication-only failure, when its folder is still there, the part's inputs are the same and
-    the pins read from the files equal the recorded ones; else (None, None) and the stages run as usual."""
+def _reuse_charged_output(pwork, record, inputs, fingerprint=None, components=None):
+    """(out, pins) of a charged output that survived a publication-only failure, when its folder is still there, the part's inputs are the same, the
+    COMPLETE processing identity (fingerprint and components) is the current one, the output bytes still have the recorded digest and the pins read
+    from the files equal the recorded ones; else (None, None) and the stages run again from a clean folder. Old bytes are never stamped with a new identity."""
     mark = pwork / CHARGED_MARK
     if not mark.is_file():
         return None, None
     try:
         m = json.loads(mark.read_text(encoding="utf-8"))
         out = Path(m["out"])
-        if out.is_dir() and m["inputs"] == json.loads(json.dumps(inputs, default=str)):
+        if (out.is_dir() and m["inputs"] == json.loads(json.dumps(inputs, default=str))
+                and fingerprint is not None and m.get("fingerprint") == fingerprint
+                and m.get("components") == json.loads(json.dumps(components, default=str))
+                and m.get("out_digest") == _tree_digest(out)):
             pins = record(out)
             if json.loads(json.dumps(pins, sort_keys=True, default=str)) == m["pins"]:
                 return out, pins
@@ -2617,13 +2637,13 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                     _renew(claims, pid, "start")  # the part may have waited in the prefetch slot behind another
                     _pilot_attempt(admission, pilot_ledger, part)  # V2-PK-006: a retry is cost, never new supply
                     inputs = input_sha256s(part, raw)  # before the stages, which could change their {in}
-                    out, pins = _reuse_charged_output(pwork, record, inputs)   # V5-PK-001: a charged part's verified output survives a publication failure
+                    out, pins = _reuse_charged_output(pwork, record, inputs, *ident[pid])   # V5-PK-001, V6-PK-001: a charged part's verified output survives a publication failure
                     if out is None:
                         out = run_stages(part, raw, pwork, stages, limits=stage_limits_cfg)
                         pins = record(out)  # condition 2: a part whose outputs lack a pin fails here, before any upload
                     _charge_pilot(admission, pilot_ledger, part, pins)  # V2-PK-006: kept native tokens against the pilot's token ceiling (idempotent for the same identity)
                     if _pilot_info(admission, pilot_ledger, pid):
-                        _mark_charged(pwork, out, inputs, pins)
+                        _mark_charged(pwork, out, inputs, pins, *ident[pid])
                     _renew(claims, pid, "processed, before upload")
                     store.put_json(f"state/{pid}.json", dict(state, status="processed", updated=now()))
                     attempt = f"{claims.run[:12]}-{int(state.get('attempt', 0)):03d}"
