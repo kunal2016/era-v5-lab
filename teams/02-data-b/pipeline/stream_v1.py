@@ -767,15 +767,58 @@ def _hub_url(r):
     return r.get("url") or f"https://huggingface.co/datasets/{r['hub_id']}/resolve/{r['revision']}/{r['path']}"
 
 
+_SHARED_PLANS = {}   # V5-PF-001: one footer-plan cache per footer reader for the whole process, shared by canonical and selected planning
+
+
+def _plan_cache(footers):
+    key = (id(getattr(footers, "__self__", None)), id(getattr(footers, "__func__", footers)))   # a bound method is a new object on every access
+    return _SHARED_PLANS.setdefault(key, {})
+
+
+def _disk_plans():
+    """V5-PF-001: the footer plans of earlier processes. FOOTER_PLAN_CACHE names a JSON file; a plan is keyed by the source url, bytes, sha256 and the
+    split policy, so a changed source or policy is a different key and is read again. An unreadable or foreign file is ignored (the footers are read)."""
+    path = os.environ.get("FOOTER_PLAN_CACHE")
+    if not path:
+        return None, {}
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        return path, data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return path, {}
+
+
+def _save_disk_plans(path, data):
+    if not path:
+        return
+    tmp = Path(path).with_name(Path(path).name + f".tmp{os.getpid()}")
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+
+
 def _split_plan(r, split_bytes, footers, plans):
     """The sub-part plan [(first, last, compressed_bytes, rows)] of the source row r when it is a parquet file above split_bytes and has more
-    than one run of row groups, else None. The footers are read once per file (plans caches them by url)."""
+    than one run of row groups, else None. The footers are read once per file: `plans` caches them by url and split policy for the process, and
+    FOOTER_PLAN_CACHE keeps them across processes (keyed by url, bytes, sha256 and split_bytes; V5-PF-001)."""
     if not (split_bytes and r["path"].endswith(".parquet") and int(r["bytes"]) > split_bytes):
         return None
     url = _hub_url(r)
-    if url not in plans:
-        plans[url] = split_row_groups(footers(url, int(r["bytes"])), split_bytes)
-    return plans[url] if len(plans[url]) > 1 else None
+    key = (url, int(r["bytes"]), int(split_bytes))
+    if key not in plans:
+        dkey = f"{url}|{int(r['bytes'])}|{r.get('sha256', '')}|{int(split_bytes)}"
+        path, disk = _disk_plans()
+        if dkey in disk and r.get("sha256"):
+            plans[key] = [tuple(x) for x in disk[dkey]]
+        else:
+            plans[key] = split_row_groups(footers(url, int(r["bytes"])), split_bytes)
+            if path and r.get("sha256"):
+                disk[dkey] = [list(x) for x in plans[key]]
+                _save_disk_plans(path, disk)
+    return plans[key] if len(plans[key]) > 1 else None
 
 
 def canonical_lists(catalog):
@@ -790,7 +833,7 @@ def _pack_places(csv_path, packs=None, split_bytes=0, footers=None, plans=None, 
     split_bytes a big parquet file counts as its sub-parts (each its own place, so its own block of shard numbers): the footers of every
     such file of the pack, in every sibling list, are read for that (once; `plans` caches them)."""
     footers = footers or parquet_row_groups
-    plans = {} if plans is None else plans
+    plans = _plan_cache(footers) if plans is None else plans
     order, sizes = {}, {}
     for f in (sorted(lists) if lists is not None else sorted({*Path(csv_path).parent.glob("source_list_v1_files*.csv"), Path(csv_path)})):
         with open(f, encoding="utf-8") as fh:
@@ -827,7 +870,7 @@ def queue_from_source_list(csv_path, packs=None, sources=None, split_bytes=0, fo
     number is refused. Default (None): number from the sibling lists of csv_path (samples and tests only)."""
     workers = source_workers(sources or Path(csv_path).with_name("source_list_v1.csv"))
     footers = footers or parquet_row_groups
-    plans = {}
+    plans = _plan_cache(footers)
     out = []
     with open(csv_path, encoding="utf-8") as f:
         for r in csv.DictReader(f):

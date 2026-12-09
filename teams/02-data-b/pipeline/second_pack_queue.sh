@@ -39,6 +39,8 @@ print(json.dumps(a, sort_keys=True, separators=(",", ":")))
 PYEOF
 }
 queue_packs() { $PY -I -c 'import json,sys; print(",".join(sorted({json.loads(l)["pack"] for l in open(sys.argv[1]) if l.strip()})))' "$1"; }
+# V5-PF-001: the footer plans of earlier runs are kept next to the shared pilot ledger (keyed by source url, bytes, sha256 and split policy), so a new run id does not read the footers again
+[ -n "${PILOT_LEDGER:-}" ] && export FOOTER_PLAN_CACHE=${FOOTER_PLAN_CACHE:-$(dirname "$PILOT_LEDGER")/footer_plans.json}
 [ -d teams/02-data-b/pipeline ] || refuse "not a repository root (no teams/02-data-b/pipeline)"
 mkdir -p "$(dirname "$QUEUE")"
 if [ -f "$QUEUE" ] && [ -f "$QUEUE.admission.json" ] && [ -f "$VERIFY_SAMPLE" ] && $VS check --sample "$VERIFY_SAMPLE" --queue "$QUEUE" >/dev/null 2>&1 \
