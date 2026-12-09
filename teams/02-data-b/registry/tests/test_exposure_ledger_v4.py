@@ -184,3 +184,36 @@ def test_v5_pk005_a_failed_append_in_the_same_process_never_repeats_a_seq(tmp_pa
     seqs = _log_seqs(p)
     assert len(seqs) == len(set(seqs)), seqs                 # no seq twice
     assert seqs == sorted(seqs)
+
+
+def test_v6_pk005_a_torn_write_in_the_same_instance_is_cut_back_before_the_next_append(tmp_path, monkeypatch):
+    p = tmp_path / "w.jsonl"
+    l = el.ExposureLedger(p, 100, contract="u")
+    l.record(**ev("a", 5))
+    real = l._write_log
+
+    def torn(obj):
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(json.dumps(obj, sort_keys=True)[:25])     # half a line reaches the file ...
+        raise OSError("injected torn write")                   # ... and the append fails
+    monkeypatch.setattr(l, "_write_log", torn)
+    with pytest.raises(OSError):
+        l.record(**ev("b", 7))
+    monkeypatch.setattr(l, "_write_log", real)
+    l.record(**ev("c", 3))
+    assert el.audit_sequence(p) == []                          # every line whole JSON, no gap, no repeat
+    assert [json.loads(x)["seq"] for x in p.read_text().splitlines()] == sorted(set(json.loads(x)["seq"] for x in p.read_text().splitlines()))
+
+
+def test_v6_pk005_two_openers_appending_at_once_never_repeat_or_skip_a_seq(tmp_path):
+    import subprocess, sys
+    p = tmp_path / "c.jsonl"
+    el.ExposureLedger(p, 10 ** 9, contract="u").db.close()
+    code = ("import sys; sys.path.insert(0, %r)\nimport exposure_ledger as el\nl = el.ExposureLedger(%r, 10**9, contract='u')\n"
+            "for i in range(40):\n    l.record(event_id=sys.argv[1] + str(i), stage='rl', source='s', language='en', attempt=0, loaded=1, processed=1, padding=0, supervised_targets=0)\n"
+            % (str(Path(el.__file__).parent), str(p)))
+    procs = [subprocess.Popen([sys.executable, "-c", code, tag]) for tag in ("x", "y")]
+    assert [q.wait() for q in procs] == [0, 0]
+    assert el.audit_sequence(p) == []
+    lines = p.read_text().splitlines()
+    assert len(lines) == 80 and len({json.loads(x)["seq"] for x in lines}) == 80

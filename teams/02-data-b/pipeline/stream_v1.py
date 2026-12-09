@@ -621,14 +621,24 @@ def extract_subpart(f, dest):
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".tmp")
+    # V5-PA-001: the selected row groups are streamed into the output file ONE AT A TIME, so the decoded memory is one row group, not the whole selection
+    rows = 0
     with open_source(f["url"], f["bytes"]) as src:
         pf = pq.ParquetFile(src)
         if pf.metadata.num_row_groups <= last:
             raise ValueError(f"{f['url']}: has {pf.metadata.num_row_groups} row groups, the queue asks for {first}-{last}")
-        table = pf.read_row_groups(list(range(first, last + 1)))
-    if f.get("rows") is not None and table.num_rows != f["rows"]:
-        raise ValueError(f"{f['url']}: row groups {first}-{last} hold {table.num_rows} rows, the queue says {f['rows']}")
-    pq.write_table(table, tmp, compression="zstd")
+        writer = pq.ParquetWriter(tmp, pf.schema_arrow, compression="zstd")
+        try:
+            for i in range(first, last + 1):
+                group = pf.read_row_group(i)
+                rows += group.num_rows
+                writer.write_table(group)
+                del group
+        finally:
+            writer.close()
+    if f.get("rows") is not None and rows != f["rows"]:
+        Path(tmp).unlink(missing_ok=True)
+        raise ValueError(f"{f['url']}: row groups {first}-{last} hold {rows} rows, the queue says {f['rows']}")
     os.replace(tmp, dest)
 
 
@@ -757,15 +767,73 @@ def _hub_url(r):
     return r.get("url") or f"https://huggingface.co/datasets/{r['hub_id']}/resolve/{r['revision']}/{r['path']}"
 
 
+_SHARED_PLANS = {}   # V5-PF-001: one footer-plan cache per footer reader for the whole process, shared by canonical and selected planning
+
+
+def _plan_cache(footers):
+    key = (id(getattr(footers, "__self__", None)), id(getattr(footers, "__func__", footers)))   # a bound method is a new object on every access
+    plans = _SHARED_PLANS.setdefault(key, {"__reader__": footers})   # the reader is held here so its id cannot be reused by another object
+    return plans
+
+
+_DISK = {}   # path -> [data, dirty]: the disk cache is read once per process and written once per planning call
+
+
+def _disk_plans():
+    """V5-PF-001: the footer plans of earlier processes. FOOTER_PLAN_CACHE names a JSON file; a plan is keyed by the source url, bytes, sha256 and the
+    split policy, so a changed source or policy is a different key and is read again. An unreadable or foreign file is ignored (the footers are read)."""
+    path = os.environ.get("FOOTER_PLAN_CACHE")
+    if not path:
+        return None, {}
+    if path not in _DISK:
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            _DISK[path] = [data if isinstance(data, dict) else {}, False]
+        except (OSError, ValueError):
+            _DISK[path] = [{}, False]
+    return path, _DISK[path][0]
+
+
+def _flush_disk_plans():
+    """Write the disk cache once, if a plan was added (merged with what another build wrote meanwhile, an atomic rename)."""
+    for path, (data, dirty) in list(_DISK.items()):
+        if not dirty:
+            continue
+        try:
+            current = json.loads(Path(path).read_text(encoding="utf-8"))
+            current = current if isinstance(current, dict) else {}
+        except (OSError, ValueError):
+            current = {}
+        current.update(data)
+        tmp = Path(path).with_name(Path(path).name + f".tmp{os.getpid()}")
+        try:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(current, sort_keys=True), encoding="utf-8")
+            os.replace(tmp, path)
+            _DISK[path] = [current, False]
+        except OSError:
+            tmp.unlink(missing_ok=True)
+
+
 def _split_plan(r, split_bytes, footers, plans):
     """The sub-part plan [(first, last, compressed_bytes, rows)] of the source row r when it is a parquet file above split_bytes and has more
-    than one run of row groups, else None. The footers are read once per file (plans caches them by url)."""
+    than one run of row groups, else None. The footers are read once per file: `plans` caches them by url and split policy for the process, and
+    FOOTER_PLAN_CACHE keeps them across processes (keyed by url, bytes, sha256 and split_bytes; V5-PF-001)."""
     if not (split_bytes and r["path"].endswith(".parquet") and int(r["bytes"]) > split_bytes):
         return None
     url = _hub_url(r)
-    if url not in plans:
-        plans[url] = split_row_groups(footers(url, int(r["bytes"])), split_bytes)
-    return plans[url] if len(plans[url]) > 1 else None
+    key = (url, int(r["bytes"]), int(split_bytes))
+    if key not in plans:
+        dkey = f"{url}|{int(r['bytes'])}|{r.get('sha256', '')}|{int(split_bytes)}"
+        path, disk = _disk_plans()
+        if dkey in disk and r.get("sha256"):
+            plans[key] = [tuple(x) for x in disk[dkey]]
+        else:
+            plans[key] = split_row_groups(footers(url, int(r["bytes"])), split_bytes)
+            if path and r.get("sha256"):
+                disk[dkey] = [list(x) for x in plans[key]]
+                _DISK[path][1] = True
+    return plans[key] if len(plans[key]) > 1 else None
 
 
 def canonical_lists(catalog):
@@ -780,7 +848,7 @@ def _pack_places(csv_path, packs=None, split_bytes=0, footers=None, plans=None, 
     split_bytes a big parquet file counts as its sub-parts (each its own place, so its own block of shard numbers): the footers of every
     such file of the pack, in every sibling list, are read for that (once; `plans` caches them)."""
     footers = footers or parquet_row_groups
-    plans = {} if plans is None else plans
+    plans = _plan_cache(footers) if plans is None else plans
     order, sizes = {}, {}
     for f in (sorted(lists) if lists is not None else sorted({*Path(csv_path).parent.glob("source_list_v1_files*.csv"), Path(csv_path)})):
         with open(f, encoding="utf-8") as fh:
@@ -794,6 +862,7 @@ def _pack_places(csv_path, packs=None, split_bytes=0, footers=None, plans=None, 
                     if part not in order:
                         order[part] = sizes.get(pack, 0)
                         sizes[pack] = sizes.get(pack, 0) + 1
+    _flush_disk_plans()   # V5-PF-001: new footer plans are written once per planning call
     return {name: (pos, sizes[name.split("--", 1)[0]]) for name, pos in order.items()}
 
 
@@ -817,7 +886,7 @@ def queue_from_source_list(csv_path, packs=None, sources=None, split_bytes=0, fo
     number is refused. Default (None): number from the sibling lists of csv_path (samples and tests only)."""
     workers = source_workers(sources or Path(csv_path).with_name("source_list_v1.csv"))
     footers = footers or parquet_row_groups
-    plans = {}
+    plans = _plan_cache(footers)
     out = []
     with open(csv_path, encoding="utf-8") as f:
         for r in csv.DictReader(f):
@@ -864,6 +933,7 @@ def queue_from_source_list(csv_path, packs=None, sources=None, split_bytes=0, fo
     if missing:
         raise QueueRefused(f"{len(missing)} part(s) are not in the canonical allocation catalog, so they have no stable shard range (first: {missing[0]}); "
                            "the catalog is the committed source_list_v1_files*.csv (or --allocation-catalog), and the splitter policy must be the one it was numbered with")
+    _flush_disk_plans()
     return assign_first_shards(out, places)
 
 
@@ -1001,23 +1071,43 @@ def _charge_pilot(admission, pilot_ledger, part, pins):
 CHARGED_MARK = ".charged.json"
 
 
-def _mark_charged(pwork, out, inputs, pins):
-    """V5-PK-001: after the pilot charge, record which verified output folder carries it (and the input hashes and pins it was made with)."""
+def _tree_digest(out):
+    """sha256 over (relative path, file sha256) of every file under `out`, in path order: the content of a stage output folder."""
+    h = hashlib.sha256()
+    out = Path(out)
+    for p in sorted(x for x in out.rglob("*") if x.is_file()):
+        fh = hashlib.sha256()
+        with open(p, "rb") as f:
+            for c in iter(lambda: f.read(1 << 22), b""):
+                fh.update(c)
+        h.update(f"{p.relative_to(out).as_posix()}\0{fh.hexdigest()}\n".encode())
+    return h.hexdigest()
+
+
+def _mark_charged(pwork, out, inputs, pins, fingerprint=None, components=None):
+    """V5-PK-001, V6-PK-001: after the pilot charge, record which verified output folder carries it AND the complete computation identity it was made
+    under: the part fingerprint (stages, configurations, code, native assets, allocation and split identity), its components and the digest of the output
+    bytes. A later run reuses the output only when all of them are equal to the current ones."""
     tmp = pwork / (CHARGED_MARK + ".tmp")
-    tmp.write_text(json.dumps({"out": str(out), "inputs": inputs, "pins": pins}, sort_keys=True, default=str), encoding="utf-8")
+    tmp.write_text(json.dumps({"out": str(out), "inputs": inputs, "pins": pins, "fingerprint": fingerprint, "components": components,
+                               "out_digest": _tree_digest(out)}, sort_keys=True, default=str), encoding="utf-8")
     os.replace(tmp, pwork / CHARGED_MARK)
 
 
-def _reuse_charged_output(pwork, record, inputs):
-    """(out, pins) of a charged output that survived a publication-only failure, when its folder is still there, the part's inputs are the same and
-    the pins read from the files equal the recorded ones; else (None, None) and the stages run as usual."""
+def _reuse_charged_output(pwork, record, inputs, fingerprint=None, components=None):
+    """(out, pins) of a charged output that survived a publication-only failure, when its folder is still there, the part's inputs are the same, the
+    COMPLETE processing identity (fingerprint and components) is the current one, the output bytes still have the recorded digest and the pins read
+    from the files equal the recorded ones; else (None, None) and the stages run again from a clean folder. Old bytes are never stamped with a new identity."""
     mark = pwork / CHARGED_MARK
     if not mark.is_file():
         return None, None
     try:
         m = json.loads(mark.read_text(encoding="utf-8"))
         out = Path(m["out"])
-        if out.is_dir() and m["inputs"] == json.loads(json.dumps(inputs, default=str)):
+        if (out.is_dir() and m["inputs"] == json.loads(json.dumps(inputs, default=str))
+                and fingerprint is not None and m.get("fingerprint") == fingerprint
+                and m.get("components") == json.loads(json.dumps(components, default=str))
+                and m.get("out_digest") == _tree_digest(out)):
             pins = record(out)
             if json.loads(json.dumps(pins, sort_keys=True, default=str)) == m["pins"]:
                 return out, pins
@@ -1556,7 +1646,17 @@ def run_stage_process(cmd, log_path, out, env, deadline_s, stall_s, name="stage"
     with open(log_path, "w", encoding="utf-8") as log:
         proc = subprocess.Popen(_launch_cmd(cmd), stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         pgid = proc.pid
-        guardian = _start_guardian(pgid, grace)   # V3-LD-003: ends the whole group if this worker dies without cleaning up
+        # V6-LD-002: the new stage is owned from this line on. If the guardian cannot be created, the stage and its descendants are ended and reaped
+        # BEFORE the error leaves this function; the log closes (the with block) and the live registry never holds a group nobody supervises.
+        guardian = None
+        try:
+            guardian = _start_guardian(pgid, grace)   # V3-LD-003: ends the whole group if this worker dies without cleaning up
+        except BaseException:
+            with contextlib.suppress(Exception):
+                kill_group(pgid, grace=min(grace, 2))
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=grace + 5)
+            raise
         with _LIVE_GROUPS_LOCK:
             _LIVE_GROUPS.add(pgid)
         try:
@@ -2537,13 +2637,13 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                     _renew(claims, pid, "start")  # the part may have waited in the prefetch slot behind another
                     _pilot_attempt(admission, pilot_ledger, part)  # V2-PK-006: a retry is cost, never new supply
                     inputs = input_sha256s(part, raw)  # before the stages, which could change their {in}
-                    out, pins = _reuse_charged_output(pwork, record, inputs)   # V5-PK-001: a charged part's verified output survives a publication failure
+                    out, pins = _reuse_charged_output(pwork, record, inputs, *ident[pid])   # V5-PK-001, V6-PK-001: a charged part's verified output survives a publication failure
                     if out is None:
                         out = run_stages(part, raw, pwork, stages, limits=stage_limits_cfg)
                         pins = record(out)  # condition 2: a part whose outputs lack a pin fails here, before any upload
                     _charge_pilot(admission, pilot_ledger, part, pins)  # V2-PK-006: kept native tokens against the pilot's token ceiling (idempotent for the same identity)
                     if _pilot_info(admission, pilot_ledger, pid):
-                        _mark_charged(pwork, out, inputs, pins)
+                        _mark_charged(pwork, out, inputs, pins, *ident[pid])
                     _renew(claims, pid, "processed, before upload")
                     store.put_json(f"state/{pid}.json", dict(state, status="processed", updated=now()))
                     attempt = f"{claims.run[:12]}-{int(state.get('attempt', 0)):03d}"
@@ -2554,11 +2654,11 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                             + (f" and {len(left) - 10} more" if len(left) > 10 else ""))
                     store.put_json(f"state/{pid}.json", dict(state, status="uploaded", outputs=outputs, left_out=left,
                                                              updated=now()))
-                    shutil.rmtree(pwork)  # raw data and local outputs go only after every upload is verified
-                    _renew(claims, pid, "uploaded")
+                    _renew(claims, pid, "uploaded")   # V6-PK-002: raw data and local outputs go only after the completion is PUBLISHED (below), not before
                     fp, comp = ident[pid]
                     won = store.put_json_if_absent(f"done/{pid}.json", {"part": pid, "outputs": outputs, "at": now(), "attempt": attempt,
                                                                        "worker": claims.worker, "fingerprint": fp, "identity": comp, **pins})
+                    shutil.rmtree(pwork, ignore_errors=True)   # published (or lost the race): the local copy is no longer needed
                     if not won:  # the one conditional publication: another attempt's completion is committed, ours stays unreferenced
                         raise PartCommitted(f"{pid}: another attempt committed its completion first; this attempt's objects "
                                             f"(out/{pid}/{attempt}/) stay unreferenced")

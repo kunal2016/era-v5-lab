@@ -966,6 +966,8 @@ def _train(args) -> dict:
         if on_cuda:
             torch.cuda.set_rng_state(st["cuda_rng"], device)
         resumed = st
+    if resumed is None and _EXPOSURE is not None:
+        _EXPOSURE.restore(None)    # V6-PK-007: no saved state: the model is the origin; work completed but never saved leaves the accepted lineage
     if resumed is not None:
         start_step, prior_s, prior_peak = resumed["step"], resumed["elapsed_s"], resumed["peak_bytes"]
         report["resumed_from_step"] = start_step

@@ -76,7 +76,8 @@ class ExposureLedger:
                 self.db.execute("INSERT OR IGNORE INTO meta VALUES ('frontier', '')")
                 self.db.execute("INSERT OR IGNORE INTO meta VALUES ('exported', '0')")
                 if fresh and self.path.exists() and self.path.stat().st_size:
-                    self._import_log()                # V3-PK-005 review: an older JSONL log is the history; never start from zero
+                    self._import_log(adopt_legacy_budget)   # V3-PK-005 review: an older JSONL log is the history; never start from zero
+                    self.db.execute("INSERT OR REPLACE INTO meta VALUES ('budget_adopted', ?)", ("legacy JSONL import: " + self._budget,))
             elif contract is not None and self._meta("contract") != contract:
                 raise ExposureRefused(f"the budget was created with contract {self._meta('contract')!r}, not {contract!r}")
             stored = self._meta("budget")
@@ -145,49 +146,60 @@ class ExposureLedger:
         return 0
 
     def _flush(self):
-        """Append the outbox rows the log does not hold yet, in order, advancing the cursor per line. The caller holds the lock."""
+        """Append the outbox rows the log does not hold yet, in order, advancing the cursor per line. The caller holds the database lock.
+        V6-PK-005: the append is also one critical section across PROCESSES (an exclusive lock on <log>.lock), the tail is re-read under that lock (another
+        opener may have appended meanwhile) and a torn last line (a failed write in this very process, or another's crash) is cut back before anything is added."""
         done = int(self._meta("exported"))
         rows = self.db.execute("SELECT seq, obj FROM outbox WHERE seq > ? ORDER BY seq", (done,)).fetchall()
         if not rows:
             return
-        # V5-PK-005: the last seq already in the log is known on every flush (cached after the first read), not only while opening, so a same-process
-        # retry after a failed append or a failed database step never writes a seq twice
-        tail = self._last_logged if self._last_logged is not None else self._tail_seq()
+        # the caller's transaction (_txn) already holds the cross-process lock on <log>.lock, so this append is one critical section across processes
+        self._repair_tail()                                   # a torn last line (a failed write in this process, or another's crash) is cut back first
+        size = self.path.stat().st_size if self.path.exists() else 0
+        if self._last_logged is not None and self._last_logged[0] == size:
+            tail = self._last_logged[1]                       # the file is exactly as this instance left it: no re-read
+        else:
+            tail = self._tail_seq()                           # another opener appended (or a failure left it unknown): what is really in the file now
         try:
             for seq, obj in rows:
                 if seq > tail:
                     self._write_log(dict(json.loads(obj), seq=seq))
                     tail = seq
-                    self._last_logged = seq
                 self.db.execute("UPDATE meta SET v=? WHERE k='exported'", (str(seq),))
             self.db.execute("DELETE FROM outbox WHERE seq <= ?", (rows[-1][0],))
+            self._last_logged = (self.path.stat().st_size if self.path.exists() else 0, tail)
         except BaseException:
-            self._last_logged = None                      # unknown after a failure: the next flush re-reads the file's tail
+            self._last_logged = None
+            self._repair_tail()                               # a write that failed half way leaves no torn line behind
             raise
 
     def _repair_tail(self):
-        """V5-PK-005: a crash can leave a torn last line (no newline). It is cut back to the last complete line; its record is still in the outbox
-        (rows are deleted only after every line is written), so it is written again whole."""
+        """V5-PK-005, V6-PK-005: a crash or a failed write can leave a torn last line (no newline). It is cut back to the last complete line; its record is
+        still in the outbox (rows are deleted only after every line is written), so it is written again whole. Cheap on the hot path: one byte is read."""
         if not self.path.exists() or not self.path.stat().st_size:
             return
         with open(self.path, "rb+") as f:
-            data = f.read()
-            if data.endswith(b"\n"):
+            f.seek(-1, 2)
+            if f.read(1) == b"\n":
                 return
-            cut = data.rfind(b"\n") + 1
-            f.truncate(cut)
+            f.seek(0)
+            data = f.read()
+            f.truncate(data.rfind(b"\n") + 1)
 
     def _write_log(self, obj):
         with open(self.path, "a", encoding="utf-8") as f:
             f.write(json.dumps(obj, sort_keys=True) + "\n")
 
-    def _import_log(self):
+    def _import_log(self, adopt_legacy_budget=False):
         """Rebuild the state from an older JSONL log that has no database yet (events without the audit marker, and the old commit lines)."""
         committed = set()
         lines = self.path.read_text(encoding="utf-8").splitlines()
         if any('"seq"' in line for line in lines):
             raise ExposureRefused(f"{self.path} is the audit log of a ledger whose database is gone. It holds no reservations and no checkpoint "
                                   "totals, so it cannot recover the budget. Restore the database from a snapshot.")
+        if not adopt_legacy_budget:       # V6-PK-006: an older JSONL history has no stored cap; the first opener must not choose it silently
+            raise ExposureRefused(f"{self.path} is an older JSONL history with no stored budget identity. Importing it would let the first opener choose the "
+                                  "ceiling. Migrate it on purpose: open it once with adopt_legacy_budget=True and the intended cap and stage caps")
         for line in lines:
             if not line.strip():
                 continue

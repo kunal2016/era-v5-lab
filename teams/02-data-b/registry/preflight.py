@@ -121,7 +121,18 @@ DIST = {"yaml": "pyyaml", "tree_sitter_language_pack": "tree-sitter-language-pac
         "pygments": "pygments", "jinja2": "jinja2"}
 ENV_DIR = HERE / "env"
 # Packages only a route that is OFF in the main run imports (deduplication is off: #1392, #1582). They are not required in the role file.
-ROLE_OPTIONAL = {"cpu-worker": {"pandas", "scipy", "pygments"}}
+# V6-PK-003: optional packages by capability. A package is required only when its capability is selected (--capability NAME), by BOTH the requirements gate and
+# the import gate. dedup is off in the main run (#1392, #1582); the native RL samplers (policy, g5_batch) do not need vllm.
+CAPABILITY_PACKAGES = {"cpu-worker": {"dedup": {"pandas", "scipy", "pygments"}}, "rl": {"vllm": {"vllm"}}}
+
+
+def optional_packages(role, capabilities=()):
+    """The packages of `role` that are NOT required with these capabilities selected."""
+    out = set()
+    for cap, pk in CAPABILITY_PACKAGES.get(role, {}).items():
+        if cap not in capabilities:
+            out |= pk
+    return out
 
 
 def requirements_file(role):
@@ -143,25 +154,49 @@ def requirement_names(role):
     return names
 
 
-def role_environment_problems(role):
+def role_environment_problems(role, capabilities=()):
     """V4-PK-008: the role must have its own requirements file and it must name every package the role's closure imports. A role with no file is refused."""
     names = requirement_names(role)
     if names is None:
         return [f"role {role}: no env/requirements-{role}.txt: the environment for this role is not defined, so it cannot be reproduced"]
     pkgs, _ = role_closure(role)
     return sorted(f"role {role}: requirements file does not name {DIST.get(n, n).lower().replace('_', '-')} (imported by {pkgs[n][0]})"
-                  for n in pkgs if n not in ROLE_OPTIONAL.get(role, ()) and DIST.get(n, n).lower().replace("_", "-") not in names)
+                  for n in pkgs if n not in optional_packages(role, capabilities) and DIST.get(n, n).lower().replace("_", "-") not in names)
 
 
-def role_import_problems(role):
+def role_import_problems(role, capabilities=()):
     """Third-party packages imported at module level by the role's entry files AND by every repo-local module they import (the closure), that this
     interpreter cannot find (V3-PK-007)."""
     import importlib.util
     pkgs, out = role_closure(role)
+    skip = optional_packages(role, capabilities)
     for n, files in pkgs.items():
+        if n in skip:
+            continue
         if importlib.util.find_spec(n) is None:
             out += [f"{f}: needs {n}, which is not installed here (role {role})" for f in sorted(set(files))]
     return sorted(set(out))
+
+
+def environment_receipt(role, capabilities=()):
+    """V6-PK-003: what this interpreter actually is for `role`: Python, platform, the version of every package the role needs that is installed here (and which
+    are missing), the capabilities selected, and the sha256 of the role's entry files. Saved with a run so the environment is a record, not a name list."""
+    import importlib.metadata as md
+    import platform
+    pkgs, _ = role_closure(role)
+    skip = optional_packages(role, capabilities)
+    versions, missing = {}, []
+    for n in sorted(pkgs):
+        if n in skip:
+            continue
+        dist = DIST.get(n, n)
+        try:
+            versions[dist] = md.version(dist)
+        except md.PackageNotFoundError:
+            missing.append(dist)
+    entries = {rel: hashlib.sha256((TEAMS / rel).read_bytes()).hexdigest() for rel in ROLES[role]["entries"] if (TEAMS / rel).exists()}
+    return {"schema": "environment-receipt/1", "role": role, "capabilities": sorted(capabilities), "python": sys.version.split()[0],
+            "platform": platform.platform(), "machine": platform.machine(), "packages": versions, "missing": missing, "entry_sha256": entries}
 
 
 def sha256(p):
@@ -312,6 +347,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--registry", type=pathlib.Path)
     ap.add_argument("--role", choices=sorted(ROLES))
+    ap.add_argument("--receipt", help="V6-PK-003: write the environment receipt of the role (versions, platform, entry hashes) to this file")
+    ap.add_argument("--capability", action="append", default=[], help="V6-PK-003: an optional capability the role uses (dedup for cpu-worker, vllm for rl); its packages are then required")
     ap.add_argument("--dict-dir")
     ap.add_argument("--encoder")
     ap.add_argument("--byte-table-dir")
@@ -320,8 +357,10 @@ def main(argv=None):
     problems = {"registry": registry_problems(a.registry), "imports": import_problems(), "pins": pin_problems(),
                 "artifacts": [f"{k}: {p}" for k, (_, ps) in report.items() for p in ps]}
     if a.role:
-        problems["runtime"] = role_import_problems(a.role)
-        problems["environment"] = role_environment_problems(a.role)
+        problems["runtime"] = role_import_problems(a.role, a.capability)
+        problems["environment"] = role_environment_problems(a.role, a.capability)
+        if a.receipt:
+            pathlib.Path(a.receipt).write_text(json.dumps(environment_receipt(a.role, a.capability), indent=1, sort_keys=True), encoding="utf-8")
         problems["artifacts"] += [f"{k}: required by role {a.role} and not given" for k in ROLES[a.role]["artifacts"] if report[k][0] == "not_checked"]
     held = sum(1 for r in csv.DictReader((a.registry or HERE / "source_registry_v1.csv").open(encoding="utf-8", newline="")) if r["status"] == "HELD_NO_ROUTE")
     ok = not any(problems.values())

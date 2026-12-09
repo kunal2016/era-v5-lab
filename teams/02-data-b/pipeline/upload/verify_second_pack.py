@@ -1,7 +1,6 @@
 """Step 4 of run_second_pack.sh: verify the COMMITTED object set of the store and write RESULT.json (V5-LD-003).
 
     python3 verify_second_pack.py STORE OUT_BASE RUN_ID PACK COMMIT NPARTS    (run from the repository root)
-Env VERIFY_CHECKER: the shard checker script (default teams/02-data-b/pipeline/check_shard_v1.py; a test seam).
 """
 import hashlib, json, os, subprocess, sys, tempfile
 store, base, run_id, pack, commit, nparts = sys.argv[1:6] + [int(sys.argv[6])]
@@ -16,12 +15,15 @@ problems, files, checks = [], [], []
 done = sorted(f for f in os.listdir(os.path.join(store, "done")) if f.endswith(".json")) if os.path.isdir(os.path.join(store, "done")) else []
 if len(done) != nparts:
     problems.append(f"{len(done)} done markers for {nparts} parts")
-# V5-LD-003: the files are the COMMITTED object set (the keys the done markers list), not everything under the store: an orphan attempt that no marker
-# refers to is not verified, counted or hashed. Each listed object is read once to check its size and sha256 against the marker.
+# V5-LD-003, V6-LD-003: the files are the COMMITTED object set (the keys the done markers list), not everything under the store: an orphan attempt that no marker
+# refers to is not verified, counted or hashed. Each listed object is read once to check its size and sha256 against the marker, and each shard is checked IN PLACE
+# from its committed manifest (no copy, no link folder, no directory listing), so an unlisted sibling is never looked at.
 sys.path.insert(0, "teams/01-data-a/pipeline")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import store_layout
+import check_shard_v1
 committed = store_layout.committed_objects(store)      # [(part, key, bytes, sha256)]
-shard_dirs = set()
+keys = {key for _, key, _, _ in committed}
 for part, key, nbytes, want in committed:
     p = os.path.join(store, key)
     rel = os.path.relpath(p, base)
@@ -34,24 +36,38 @@ for part, key, nbytes, want in committed:
     if size != nbytes or got != want:
         problems.append(f"{part}: {key} differs from the done marker (bytes {size} vs {nbytes}, sha256 {got[:12]} vs {str(want)[:12]})")
     files.append({"path": rel, "bytes": size, "sha256": got})
-    if key.endswith(".idx.npy"):
-        shard_dirs.add(os.path.dirname(p))
 n_shards = 0
-for d in sorted(shard_dirs):
-    # check_shard_v1 wants ONE manifest in its --in: each committed shard's three files get a folder of links (no payload is copied; the immutable files are read in place)
-    for n in sorted(os.listdir(d)):
-        if not n.endswith(".idx.npy"):
-            continue
-        sid = n[: -len(".idx.npy")]
-        with tempfile.TemporaryDirectory(dir=base) as inp, tempfile.TemporaryDirectory(dir=base) as out:
-            for ext in (".json", ".bin", ".idx.npy"):
-                os.symlink(os.path.abspath(os.path.join(d, sid + ext)), os.path.join(inp, sid + ext))
-            r = subprocess.run([sys.executable, "-I", os.environ.get("VERIFY_CHECKER", "teams/02-data-b/pipeline/check_shard_v1.py"), "--in", inp, "--out", out], capture_output=True, text=True)
-            if r.returncode:
-                problems.append(f"check_shard_v1 {sid}: {(r.stdout + r.stderr)[-300:]}")
-            else:
-                checks.append(json.load(open(os.path.join(out, sid + ".check.json"))))
-        n_shards += 1
+for part, key, _, _ in committed:
+    if not key.endswith(".idx.npy"):
+        continue
+    stem = key[: -len(".idx.npy")]
+    mkey = stem + ".json"
+    if mkey not in keys:
+        problems.append(f"{part}: {key} has no committed manifest {mkey}")
+        continue
+    mpath = os.path.join(store, mkey)
+    try:
+        man = json.load(open(mpath, encoding="utf-8"))
+        folder = os.path.dirname(mkey)
+        for field in ("payload_uri", "index_uri"):
+            want_key = (folder + "/" if folder else "") + man[field]
+            if want_key not in keys:
+                problems.append(f"{part}: the manifest {mkey} names {man[field]}, which is not a committed object of this store")
+    except (OSError, ValueError, KeyError) as e:
+        problems.append(f"{part}: {mkey} is not a readable shard manifest ({e})")
+        continue
+    if any(pr.startswith(f"{part}: the manifest {mkey}") for pr in problems):
+        continue
+    try:
+        _, rep = check_shard_v1.check_manifest(mpath)
+    except Exception as e:                                           # a bad file must be a reported problem, not a crash with no result file
+        problems.append(f"check_shard_v1 {stem}: {e}")
+        continue
+    if rep["problems"]:
+        problems.append(f"check_shard_v1 {stem}: {rep['problems']}")
+    else:
+        checks.append(rep)
+    n_shards += 1
 markers = {}
 for f in done:
     m = json.load(open(os.path.join(store, "done", f)))

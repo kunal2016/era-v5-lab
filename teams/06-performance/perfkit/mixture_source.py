@@ -45,6 +45,8 @@ class MixtureSource:
         # The loader builds the next batch in its own thread (runtime.prefetch: 1); bench's own prefetch hook stays off.
         self.prefetch_enabled = False
         self.batches = self.scored = self.scored_bytes = 0
+        self._window = None        # (batches, scored, scored_bytes) when the clean window opened
+        self.clean_window = None   # the totals of the clean window: exactly the batches the timed steps consumed
 
     def _check_shape(self, stage) -> None:
         if (stage.rows, stage.seq_len) != (self.B, self.T):
@@ -70,10 +72,31 @@ class MixtureSource:
         xy = xy.to(self.device, non_blocking=True)
         return xy[:, 0], xy[:, 1]
 
+    def begin_window(self):
+        """V6-PF-002: the clean window opens now. Warmup, the first step, reconstruction checks and profile steps drew batches before this point; they stay in
+        the lifetime totals (the complete-run account) and never enter the clean numerator."""
+        self._window = (self.batches, self.scored, self.scored_bytes)
+
+    def end_window(self):
+        """The clean window closes: {batches, scored_tokens, scored_bytes} drawn inside it (the same batches the timed steps used)."""
+        if self._window is None:
+            return None
+        b0, s0, y0 = self._window
+        self.clean_window = {"batches": self.batches - b0, "scored_tokens": self.scored - s0, "scored_bytes": self.scored_bytes - y0}
+        self._window = None
+        return self.clean_window
+
     def scored_tokens_per_step(self):
+        """Per step of the clean window when one was measured, else the lifetime mean (a loader that never opened a window)."""
+        w = self.clean_window
+        if w is not None:
+            return w["scored_tokens"] / w["batches"] if w["batches"] else None
         return self.scored / self.batches if self.batches else None
 
     def scored_bytes_per_step(self):
+        w = self.clean_window
+        if w is not None:
+            return w["scored_bytes"] / w["batches"] if w["batches"] else None
         return self.scored_bytes / self.batches if self.batches else None
 
     def token_bytes(self, max_pos: int):

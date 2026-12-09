@@ -117,3 +117,58 @@ def test_v5_pk009_a_crash_before_the_first_checkpoint_does_not_enter_the_retry_l
     g2.record(processed=10, supervised=4)
     g2.checkpoint("c1")
     assert g2.totals()["processed"] == 40 and g2.totals()["accepted_lineage"] == 10
+
+
+def test_v6_pk007_completed_but_unsaved_work_does_not_enter_the_lineage_after_a_hard_stop(tmp_path):
+    g = eg.from_config(block(tmp_path), "run")
+    g.reserve(1, 30)
+    g.record(processed=30, supervised=10)                 # the step completed ...
+    g.ledger.db.close()                                   # ... and the process died before any model save
+    g2 = eg.from_config(block(tmp_path), "run")
+    g2.restore(None)                                      # the restart finds no saved state: the model is the origin
+    g2.reserve(1, 20)
+    g2.record(processed=20, supervised=8)
+    g2.checkpoint("c1")
+    t = g2.totals()
+    assert t["processed"] == 50 and t["accepted_lineage"] == 20     # 30 spent, only the 20 that the saved model holds are accepted
+
+
+def test_v6_pk007_a_resume_from_an_older_checkpoint_abandons_the_later_unsaved_work(tmp_path):
+    g = eg.from_config(block(tmp_path), "run")
+    g.reserve(1, 10); g.record(processed=10, supervised=4); g.checkpoint("c1")
+    state = g.state()
+    g.reserve(2, 15); g.record(processed=15, supervised=6)       # completed after c1, never saved
+    g.ledger.db.close()
+    g2 = eg.from_config(block(tmp_path), "run")
+    g2.restore(state)
+    t = g2.totals()
+    assert t["processed"] == 25 and t["accepted_lineage"] == 10
+
+
+def test_v6_pk004_a_paid_launch_must_use_the_one_campaign_contract_and_total_cap(tmp_path):
+    ok = block(tmp_path, contract="axiom-10t-v1", cap=10_000_000_000_000)
+    assert eg.from_config(ok, "run", paid_launch=True) is not None
+    with pytest.raises(eg.ExposureRefused):
+        eg.from_config(block(tmp_path / "a", contract="my-own-contract", cap=10_000_000_000_000), "run", paid_launch=True)
+    with pytest.raises(eg.ExposureRefused):                                      # another cap: a second budget
+        eg.from_config(block(tmp_path / "b", contract="axiom-10t-v1", cap=5_000_000_000_000), "run", paid_launch=True)
+    with pytest.raises(eg.ExposureRefused):
+        eg.from_config(block(tmp_path / "c", contract="axiom-10t-v1", cap=10_000_000_000_000, stage_caps={"rl": 11_000_000_000_000}), "run", paid_launch=True)
+    assert eg.from_config(block(tmp_path / "d"), "run") is not None              # the debug profile keeps its small caps
+
+
+def test_v6_pk004_all_stages_spend_from_one_ledger_across_a_retry_and_an_older_checkpoint(tmp_path):
+    b = block(tmp_path, contract="axiom-10t-v1", cap=10_000_000_000_000)
+    pre = eg.from_config(dict(b, stage="pretrain"), "pre", paid_launch=True)
+    pre.reserve(1, 100); pre.record(processed=90, padding=10, supervised=40); pre.checkpoint("p1")
+    sft = eg.from_config(dict(b, stage="sft"), "sft", paid_launch=True)          # another stage, the same ledger
+    sft.reserve(1, 50); sft.fail()                                              # a failed attempt: spent, not accepted
+    sft.reserve(1, 30); sft.record(processed=30, supervised=12)
+    rl = eg.from_config(dict(b, stage="rl"), "rl", paid_launch=True)
+    spent = []
+    for guard, n in ((rl, 20), (rl, 20)):
+        guard.reserve(len(spent) + 1, n); guard.record(processed=n, supervised=5); spent.append(guard.totals()["processed"])
+    assert spent == sorted(spent)                                                # spending never decreases
+    rl.restore({"checkpoint": None})                                             # restore an older model: the origin
+    t = rl.totals()
+    assert t["processed"] >= 90 + 50 + 30 + 40 and t["reserved"] == 0            # nothing refunded by the rollback

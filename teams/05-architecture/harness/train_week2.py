@@ -297,6 +297,8 @@ def main():
         "--tokenizer-release", choices=sorted(TOKENIZER_RELEASES), default="v0",
         help="Select the pinned tokenizer hash and byte-reconstruction policy",
     )
+    p.add_argument("--exposure-budget", type=Path, help="V5-PK-004: JSON {ledger_path, cap, contract, stage, source, language[, stage_caps]}: every optimizer step reserves and records its input positions in the one campaign exposure ledger (registry/exposure_ledger.py)")
+    p.add_argument("--paid-launch", action="store_true", help="V5-PK-004: a paid run: refuse to start without --exposure-budget (also AXIOM_PAID_LAUNCH=1)")
     p.add_argument("--growth-stage", type=Path, help="Frozen growth stage declaration; engineering smoke integration")
     p.add_argument("--growth-study", type=Path, help="Hash-sealed study manifest with input, code and budget pins")
     p.add_argument("--growth-key", help="Stage key in the frozen study")
@@ -395,6 +397,12 @@ def main():
     p.add_argument("--puzzle-arm", type=Path, help="Sealed A-D arm descriptor, retained on resume")
     p.add_argument("--from-step", type=int, help="Restore exactly this committed step; never fall back")
     args = p.parse_args()
+    exposure = None
+    if args.exposure_budget or args.paid_launch or os.environ.get("AXIOM_PAID_LAUNCH", "").strip().lower() in ("1", "true", "yes"):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "10-post-training" / "rl-loop"))
+        import exposure_guard
+        _block = json.loads(args.exposure_budget.read_text(encoding="utf-8")) if args.exposure_budget else None
+        exposure = exposure_guard.from_config(_block, Path(args.out).name, paid_launch=args.paid_launch)   # refuses a paid launch without the budget
     if args.eval_batch_tokens < 1:
         p.error("--eval-batch-tokens must be at least 1; there is no default")
     rollback_requested = args.from_step is not None
@@ -1240,6 +1248,8 @@ def main():
             # Packed rows add doc_ids and pos_ids; unpacked batches have none (segments stays None).
             doc_ids, pos_ids = batch[3:] if len(batch) == 5 else (None, None)
             batch_fetch_ms = (time.perf_counter() - batch_tick) * 1000
+            if exposure is not None:   # V5-PK-004: hold this step's input positions in the campaign ledger before any work (a refusal ends the run here)
+                exposure.reserve(step, int(x.numel()))
             optimizer.zero_grad(set_to_none=True)
             # TSAI recipe (21 Nov), unconfirmed on KE2: bag training (TST) for the first tst_frac of the steps.
             tst_on = tst_mod.active(step, cfg["run"]["steps"], cfg["run"])
@@ -1352,6 +1362,9 @@ def main():
             if growth_stage is not None and device.type == "cuda":
                 torch.cuda.synchronize()
             optimizer_ms = (time.perf_counter() - optimizer_tick) * 1000
+            if exposure is not None:   # the step ran: its positions are spent (padding counted in `processed`, scored targets in `supervised`)
+                _real = int((x != artifacts.pad_id).sum())   # the unit is NON-padding processed tokens (TEN_T_LEDGER.md); padding is counted apart
+                exposure.record(processed=_real, padding=int(x.numel()) - _real, supervised=int(count))
             if not bool(torch.isfinite(torch.stack(torch._foreach_norm([q.detach() for q in model.parameters()]))).all()):
                 raise NonfiniteTrainingError(nonfinite_error_message("Nonfinite parameter after optimizer step", model))
             if device.type == "cuda":
