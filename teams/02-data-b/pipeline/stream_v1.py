@@ -621,14 +621,24 @@ def extract_subpart(f, dest):
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".tmp")
+    # V5-PA-001: the selected row groups are streamed into the output file ONE AT A TIME, so the decoded memory is one row group, not the whole selection
+    rows = 0
     with open_source(f["url"], f["bytes"]) as src:
         pf = pq.ParquetFile(src)
         if pf.metadata.num_row_groups <= last:
             raise ValueError(f"{f['url']}: has {pf.metadata.num_row_groups} row groups, the queue asks for {first}-{last}")
-        table = pf.read_row_groups(list(range(first, last + 1)))
-    if f.get("rows") is not None and table.num_rows != f["rows"]:
-        raise ValueError(f"{f['url']}: row groups {first}-{last} hold {table.num_rows} rows, the queue says {f['rows']}")
-    pq.write_table(table, tmp, compression="zstd")
+        writer = pq.ParquetWriter(tmp, pf.schema_arrow, compression="zstd")
+        try:
+            for i in range(first, last + 1):
+                group = pf.read_row_group(i)
+                rows += group.num_rows
+                writer.write_table(group)
+                del group
+        finally:
+            writer.close()
+    if f.get("rows") is not None and rows != f["rows"]:
+        Path(tmp).unlink(missing_ok=True)
+        raise ValueError(f"{f['url']}: row groups {first}-{last} hold {rows} rows, the queue says {f['rows']}")
     os.replace(tmp, dest)
 
 
