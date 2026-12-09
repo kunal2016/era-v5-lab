@@ -23,6 +23,7 @@ class Plans(unittest.TestCase):
         self.calls = []
         self.old_env = os.environ.get("FOOTER_PLAN_CACHE")
         sv._SHARED_PLANS.clear()
+        sv._DISK.clear()
 
     def tearDown(self):
         if self.old_env is None:
@@ -30,6 +31,7 @@ class Plans(unittest.TestCase):
         else:
             os.environ["FOOTER_PLAN_CACHE"] = self.old_env
         sv._SHARED_PLANS.clear()
+        sv._DISK.clear()
         self.td.cleanup()
 
     def write_rows(self, rows):
@@ -58,6 +60,7 @@ class Plans(unittest.TestCase):
         a = sv.canonical_places(self.root, {"pk"}, split_bytes=300, footers=self.footers)
         self.assertEqual(len(self.calls), first, "no remote calls when a valid plan exists")
         sv._SHARED_PLANS.clear()
+        sv._DISK.clear()
         os.environ.pop("FOOTER_PLAN_CACHE")
         b = sv.canonical_places(self.root, {"pk"}, split_bytes=300, footers=self.footers)
         self.assertEqual(a, b)                                            # the cached plan numbers the parts exactly as a fresh read does
@@ -67,9 +70,11 @@ class Plans(unittest.TestCase):
         sv.canonical_places(self.root, {"pk"}, split_bytes=300, footers=self.footers)
         n = len(self.calls)
         sv._SHARED_PLANS.clear()
+        sv._DISK.clear()
         sv.canonical_places(self.root, {"pk"}, split_bytes=500, footers=self.footers)      # another policy
         self.assertEqual(len(self.calls), n + 4)
         sv._SHARED_PLANS.clear()
+        sv._DISK.clear()
         self.write_rows([("pk", f"d/f{i}.parquet", 1000, f"CHANGED{i}", f"https://example.test/f{i}.parquet", "shared") for i in range(4)])
         sv.canonical_places(self.root, {"pk"}, split_bytes=300, footers=self.footers)      # another source hash
         self.assertEqual(len(self.calls), n + 8)
@@ -83,3 +88,16 @@ class Plans(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneWrite(Plans):
+    def test_the_disk_cache_is_written_once_per_planning_call_not_once_per_file(self):
+        os.environ["FOOTER_PLAN_CACHE"] = str(self.root / "plans.json")
+        writes = []
+        real = os.replace
+        sv.os.replace = lambda a, b: (writes.append(str(b)), real(a, b))[1]
+        try:
+            sv.canonical_places(self.root, {"pk"}, split_bytes=300, footers=self.footers)
+        finally:
+            sv.os.replace = real
+        self.assertEqual(writes.count(str(self.root / "plans.json")), 1, writes)

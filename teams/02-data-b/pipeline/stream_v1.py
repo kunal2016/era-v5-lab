@@ -772,7 +772,11 @@ _SHARED_PLANS = {}   # V5-PF-001: one footer-plan cache per footer reader for th
 
 def _plan_cache(footers):
     key = (id(getattr(footers, "__self__", None)), id(getattr(footers, "__func__", footers)))   # a bound method is a new object on every access
-    return _SHARED_PLANS.setdefault(key, {})
+    plans = _SHARED_PLANS.setdefault(key, {"__reader__": footers})   # the reader is held here so its id cannot be reused by another object
+    return plans
+
+
+_DISK = {}   # path -> [data, dirty]: the disk cache is read once per process and written once per planning call
 
 
 def _disk_plans():
@@ -781,23 +785,34 @@ def _disk_plans():
     path = os.environ.get("FOOTER_PLAN_CACHE")
     if not path:
         return None, {}
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        return path, data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return path, {}
+    if path not in _DISK:
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            _DISK[path] = [data if isinstance(data, dict) else {}, False]
+        except (OSError, ValueError):
+            _DISK[path] = [{}, False]
+    return path, _DISK[path][0]
 
 
-def _save_disk_plans(path, data):
-    if not path:
-        return
-    tmp = Path(path).with_name(Path(path).name + f".tmp{os.getpid()}")
-    try:
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError:
-        tmp.unlink(missing_ok=True)
+def _flush_disk_plans():
+    """Write the disk cache once, if a plan was added (merged with what another build wrote meanwhile, an atomic rename)."""
+    for path, (data, dirty) in list(_DISK.items()):
+        if not dirty:
+            continue
+        try:
+            current = json.loads(Path(path).read_text(encoding="utf-8"))
+            current = current if isinstance(current, dict) else {}
+        except (OSError, ValueError):
+            current = {}
+        current.update(data)
+        tmp = Path(path).with_name(Path(path).name + f".tmp{os.getpid()}")
+        try:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(current, sort_keys=True), encoding="utf-8")
+            os.replace(tmp, path)
+            _DISK[path] = [current, False]
+        except OSError:
+            tmp.unlink(missing_ok=True)
 
 
 def _split_plan(r, split_bytes, footers, plans):
@@ -817,7 +832,7 @@ def _split_plan(r, split_bytes, footers, plans):
             plans[key] = split_row_groups(footers(url, int(r["bytes"])), split_bytes)
             if path and r.get("sha256"):
                 disk[dkey] = [list(x) for x in plans[key]]
-                _save_disk_plans(path, disk)
+                _DISK[path][1] = True
     return plans[key] if len(plans[key]) > 1 else None
 
 
@@ -847,6 +862,7 @@ def _pack_places(csv_path, packs=None, split_bytes=0, footers=None, plans=None, 
                     if part not in order:
                         order[part] = sizes.get(pack, 0)
                         sizes[pack] = sizes.get(pack, 0) + 1
+    _flush_disk_plans()   # V5-PF-001: new footer plans are written once per planning call
     return {name: (pos, sizes[name.split("--", 1)[0]]) for name, pos in order.items()}
 
 
@@ -917,6 +933,7 @@ def queue_from_source_list(csv_path, packs=None, sources=None, split_bytes=0, fo
     if missing:
         raise QueueRefused(f"{len(missing)} part(s) are not in the canonical allocation catalog, so they have no stable shard range (first: {missing[0]}); "
                            "the catalog is the committed source_list_v1_files*.csv (or --allocation-catalog), and the splitter policy must be the one it was numbered with")
+    _flush_disk_plans()
     return assign_first_shards(out, places)
 
 
