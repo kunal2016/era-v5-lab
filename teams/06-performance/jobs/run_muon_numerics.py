@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -31,6 +32,21 @@ def parse_shape(value):
     return shape
 
 
+def provenance(root):
+    """V6-PF-003: (git_revision, working_tree_changes, source) without ever raising: a Git checkout, else the commit a source bundle carries
+    (teams/BUNDLE_COMMIT or the SOURCE_COMMIT variable), else an explicit 'unavailable' (the file hashes in the report still bind it to the source)."""
+    try:
+        rev = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
+        dirty = bool(subprocess.check_output(["git", "-C", str(root), "status", "--porcelain"], text=True, stderr=subprocess.DEVNULL).strip())
+        return rev, dirty, "git"
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    for cand in (os.environ.get("SOURCE_COMMIT"), (Path(root) / "teams" / "BUNDLE_COMMIT").read_text().strip() if (Path(root) / "teams" / "BUNDLE_COMMIT").is_file() else None):
+        if cand and len(cand) == 40 and all(c in "0123456789abcdef" for c in cand):
+            return cand, None, "source-bundle"
+    return None, None, "unavailable"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shape", type=parse_shape, action="append", required=True)
@@ -42,7 +58,11 @@ def main(argv=None):
     parser.add_argument("--repeats", type=int, required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--require-provenance", action="store_true", help="V6-PF-003: refuse to start (before any work) when no Git checkout or source-bundle commit is available")
     args = parser.parse_args(argv)
+    git_revision, tree_changes, provenance_source = provenance(ROOT)
+    if args.require_provenance and git_revision is None:
+        parser.error("no provenance: this is not a Git checkout and no source-bundle commit (SOURCE_COMMIT or teams/BUNDLE_COMMIT) is given; nothing was run")
     if args.steps < 1 or args.warmup < 0 or args.repeats < 1:
         parser.error("steps/repeats must be positive and warmup nonnegative")
     if "polar" in args.kind and args.steps > 5:
@@ -73,13 +93,13 @@ def main(argv=None):
         source_hash_basis="SHA256 of LF-normalized working-tree bytes; source may be uncommitted",
         source_sha256={p: hashlib.sha256((PERF / p).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
                        for p in paths},
-        git_revision=subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip(),
-        working_tree_changes=bool(subprocess.check_output(
-            ["git", "-C", str(ROOT), "status", "--porcelain"], text=True).strip()),
+        git_revision=git_revision, working_tree_changes=tree_changes, provenance=provenance_source,
         cases=rows,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    tmp = args.out.with_name(args.out.name + ".tmp")
+    tmp.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    os.replace(tmp, args.out)   # a completed result is never lost half written
     print(json.dumps(dict(cases=len(rows), device=args.device, git_revision=report["git_revision"])))
     return 0
 
