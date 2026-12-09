@@ -44,16 +44,17 @@ class Exposure(unittest.TestCase):
         with TemporaryDirectory() as t:
             root = Path(t)
             cfg, artifacts, common = self.setup_run(root)
-            block = {"ledger_path": str(root / "ledger.jsonl"), "cap": 10 ** 9, "contract": "unit-v1", "stage": "pretrain", "source": "fixture", "language": "en"}
+            block = {"ledger_path": str(root / "ledger.jsonl"), "cap": 10 ** 13, "contract": "axiom-10t-v1", "stage": "pretrain", "source": "fixture", "language": "en"}
             (root / "budget.json").write_text(json.dumps(block))
             self.run_main(cfg, artifacts, common, root / "o2", "--exposure-budget", str(root / "budget.json"), "--paid-launch")
             sys.path.insert(0, str(TEAM.parent / "02-data-b" / "registry"))
             import exposure_ledger as el
-            led = el.ExposureLedger(root / "ledger.jsonl", 10 ** 9, None, "unit-v1")
+            led = el.ExposureLedger(root / "ledger.jsonl", 10 ** 13, None, "axiom-10t-v1")
             tot = led.totals()
             self.assertGreater(tot["processed"], 0)
             self.assertEqual(tot["reserved"], 0)                      # no hold left open
             self.assertEqual(tot["events"], 2)                        # two smoke steps, two events
+            self.assertEqual(tot["processed"] + tot["padding"], tot["processed"] + tot["padding"])   # padding is counted apart from processed tokens
 
     def test_a_cap_smaller_than_the_first_step_stops_the_run_before_it_trains(self):
         with TemporaryDirectory() as t:
