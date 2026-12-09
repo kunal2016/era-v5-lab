@@ -29,7 +29,7 @@ from pathlib import Path
 
 TEAM = Path(__file__).resolve().parents[1]
 _LEDGER = None
-KEYS = {"ledger_path", "cap", "contract", "stage", "source", "language", "stage_caps"}
+KEYS = {"ledger_path", "cap", "contract", "stage", "source", "language", "stage_caps", "adopt_legacy_budget"}
 REQUIRED = ("ledger_path", "cap", "contract", "stage", "source", "language")
 
 
@@ -96,7 +96,8 @@ def from_config(block, run_id: str, paid_launch=None):
 class ExposureGuard:
     def __init__(self, block: dict, run_id: str):
         self.block, self.run_id = block, run_id
-        self.ledger = _ledger_module().ExposureLedger(block["ledger_path"], block["cap"], block.get("stage_caps"), block["contract"])
+        self.ledger = _ledger_module().ExposureLedger(block["ledger_path"], block["cap"], block.get("stage_caps"), block["contract"],
+                                                                 adopt_legacy_budget=bool(block.get("adopt_legacy_budget", False)))   # V6-PK-006: a deliberate migration only
         self._open = None            # (reservation id, event id, reserved tokens) of the step in flight
         self._last_ckpt = None
         row = self.ledger.db.execute("SELECT v FROM meta WHERE k='frontier'").fetchone()
