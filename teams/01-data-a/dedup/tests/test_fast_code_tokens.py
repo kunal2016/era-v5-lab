@@ -67,6 +67,19 @@ def test_a_rust_lifetime_is_not_a_string_and_a_string_may_run_over_lines():
     assert grams(RUST, "code-rust") != grams(RUST.replace("(x: &'a str", "(x: &'c str"), "code-rust")
 
 
+def test_a_raw_string_ends_at_its_own_delimiter_so_a_comment_after_it_is_still_a_comment():
+    rust = 'fn f() {\n    let p = r"C:\\dir\\";\n    let g = "src/*.rs";\n    /* gone */\n    let y = 2;\n}\n'
+    assert code_shingles_fast(rust, "code-rust")[1] == code_shingles(rust, "code-rust")[1] == 5
+    assert grams(rust, "code-rust") == grams(rust.replace("/* gone */", "/* other */"), "code-rust")
+
+
+def test_strings_are_cut_as_pygments_cuts_them():
+    from fast_code_tokens import _STRING_PARTS
+    assert _STRING_PARTS["c"].findall('"line1\nline2 \\t end"') == ['"', "line1", "line2 ", "\\t", " end", '"']
+    assert _STRING_PARTS["c"].findall('r#"a "q" b"#') == ['r#"', "a ", '"', "q", '"', " b", '"#']
+    assert _STRING_PARTS["python"].findall('f"hi {name} %s"') == ['f"', "hi ", "{", "name", "}", " ", "%", "s", '"']
+
+
 def test_every_configured_code_pack_has_a_family_and_short_text_gives_no_grams():
     assert {family(p) for p in CODE_LEXERS} <= {"python", "c"}
     assert code_shingles_fast("x = 1", "code-python") == (b"", 1)
