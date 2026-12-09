@@ -2654,11 +2654,11 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                             + (f" and {len(left) - 10} more" if len(left) > 10 else ""))
                     store.put_json(f"state/{pid}.json", dict(state, status="uploaded", outputs=outputs, left_out=left,
                                                              updated=now()))
-                    shutil.rmtree(pwork)  # raw data and local outputs go only after every upload is verified
-                    _renew(claims, pid, "uploaded")
+                    _renew(claims, pid, "uploaded")   # V6-PK-002: raw data and local outputs go only after the completion is PUBLISHED (below), not before
                     fp, comp = ident[pid]
                     won = store.put_json_if_absent(f"done/{pid}.json", {"part": pid, "outputs": outputs, "at": now(), "attempt": attempt,
                                                                        "worker": claims.worker, "fingerprint": fp, "identity": comp, **pins})
+                    shutil.rmtree(pwork, ignore_errors=True)   # published (or lost the race): the local copy is no longer needed
                     if not won:  # the one conditional publication: another attempt's completion is committed, ours stays unreferenced
                         raise PartCommitted(f"{pid}: another attempt committed its completion first; this attempt's objects "
                                             f"(out/{pid}/{attempt}/) stay unreferenced")

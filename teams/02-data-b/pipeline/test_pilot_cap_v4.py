@@ -232,6 +232,41 @@ class Cap(qt.Fixture):
         key = next(o["key"] for o in marker["outputs"] if o["key"].endswith("fixture.json"))
         self.assertNotIn("tampered", (store_dir / key).read_text())
 
+    def test_v6_pk002_a_failed_completion_publication_keeps_the_verified_output_for_the_retry(self):
+        self.set_caps(**{"ind-gu-fw2": "6"})
+        pack, staged_dir = "ind-gu-fw2", self.tmp / "staged"
+        staged_dir.mkdir()
+        staged = _Counter(staged_dir)
+        q = self.tmp / "run" / "queue.jsonl"
+        self.assertEqual(self.make(q, packs=(pack,))[0], 0)
+        adm = sv.load_admission(str(q) + ".admission.json")
+        ds = adm["packs"][pack]["dataset_id"]
+        script = ("from pathlib import Path; import sys,json; p=Path(sys.argv[1]); p.mkdir(parents=True,exist_ok=True); "
+                  "(p/'fixture.json').write_text('{}'); f=open(sys.argv[3]+'/'+sys.argv[2]+'.ran','a'); f.write('x\\n'); f.close()")
+        stages = [{"name": "fixture", "cmd": [sys.executable, "-B", "-c", script, "{out}", "{part}", str(staged_dir)]}]
+        store_dir = self.tmp / "s" / "corpus" / "shared"
+        fail = {"on": True}
+
+        class Flaky(sv.LocalStore):
+            def put_json_if_absent(self, key, *a, **k):          # the final metadata write fails: files are uploaded and verified, the done marker is not
+                if fail["on"] and key.startswith("done/"):
+                    raise OSError("injected metadata failure")
+                return super().put_json_if_absent(key, *a, **k)
+
+        def go(store):
+            return sv.run(q, store, stages, self.tmp / "work", worker_class="shared", upload=["*.json"],
+                          record=lambda out: {"pins": {}, "counts": {"tokens": 6}}, admission=adm, pilot_ledger=self.ledger,
+                          idle_shutdown=0, poll=0, log=lambda m: None)
+        go(Flaky(store_dir))
+        part = staged.parts()[0]
+        before = staged.count()
+        self.assertTrue(any((self.tmp / "work" / part).rglob("fixture.json")), "the verified output was deleted before the completion was published")
+        fail["on"] = False
+        go(sv.LocalStore(store_dir))
+        self.assertTrue((store_dir / "done" / f"{part}.json").exists())
+        self.assertEqual(staged.count(), before, "the part was encoded again")
+        self.assertEqual(pl.charged_total(self.ledger, ds), 6)
+
 
 if __name__ == "__main__":
     unittest.main()
