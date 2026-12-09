@@ -183,10 +183,11 @@ class ExposureGuard:
 
     def restore(self, state: dict | None) -> None:
         """A state was loaded: move the ledger's accepted lineage to the checkpoint that state belongs to. Spent never goes down."""
-        ck = (state or {}).get("checkpoint")
-        if ck:
-            self.ledger.rollback(ck)
-            self._last_ckpt = ck
+        ck = (state or {}).get("checkpoint") or None
+        # V6-PK-007: the accepted lineage always follows the model that is actually loaded. With no checkpoint in the state (or no state: a fresh start
+        # after a hard stop) that model is the ORIGIN, so work that was completed but never saved leaves the lineage. Spent never goes down.
+        self.ledger.rollback(ck)
+        self._last_ckpt = ck
 
     def identity(self) -> dict:
         return identity_of(self.block)

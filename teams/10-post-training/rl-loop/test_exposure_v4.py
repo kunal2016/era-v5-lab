@@ -117,3 +117,29 @@ def test_v5_pk009_a_crash_before_the_first_checkpoint_does_not_enter_the_retry_l
     g2.record(processed=10, supervised=4)
     g2.checkpoint("c1")
     assert g2.totals()["processed"] == 40 and g2.totals()["accepted_lineage"] == 10
+
+
+def test_v6_pk007_completed_but_unsaved_work_does_not_enter_the_lineage_after_a_hard_stop(tmp_path):
+    g = eg.from_config(block(tmp_path), "run")
+    g.reserve(1, 30)
+    g.record(processed=30, supervised=10)                 # the step completed ...
+    g.ledger.db.close()                                   # ... and the process died before any model save
+    g2 = eg.from_config(block(tmp_path), "run")
+    g2.restore(None)                                      # the restart finds no saved state: the model is the origin
+    g2.reserve(1, 20)
+    g2.record(processed=20, supervised=8)
+    g2.checkpoint("c1")
+    t = g2.totals()
+    assert t["processed"] == 50 and t["accepted_lineage"] == 20     # 30 spent, only the 20 that the saved model holds are accepted
+
+
+def test_v6_pk007_a_resume_from_an_older_checkpoint_abandons_the_later_unsaved_work(tmp_path):
+    g = eg.from_config(block(tmp_path), "run")
+    g.reserve(1, 10); g.record(processed=10, supervised=4); g.checkpoint("c1")
+    state = g.state()
+    g.reserve(2, 15); g.record(processed=15, supervised=6)       # completed after c1, never saved
+    g.ledger.db.close()
+    g2 = eg.from_config(block(tmp_path), "run")
+    g2.restore(state)
+    t = g2.totals()
+    assert t["processed"] == 25 and t["accepted_lineage"] == 10

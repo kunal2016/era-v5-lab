@@ -1660,8 +1660,8 @@ def _train(cfg: dict, exposure=None) -> dict:
         if exposure is not None:       # the budget declaration is part of what a resume must share; off adds no key
             identity["exposure"] = exposure.identity()
         resumed = load_state(state_dir, identity)
-        if exposure is not None and resumed is not None:
-            exposure.restore(resumed.get("exposure"))
+        if exposure is not None:       # V6-PK-007: a resume restores its checkpoint; a fresh start (no saved state) is the origin: unsaved work leaves the lineage
+            exposure.restore(resumed.get("exposure") if resumed is not None else None)
     quant_stop = resumed.get("quant_stop") if resumed is not None else None  # a stop stays after a restart
     if check is not None:
         check.start(state_dir, int(resumed["step"]) if resumed is not None else 0)
