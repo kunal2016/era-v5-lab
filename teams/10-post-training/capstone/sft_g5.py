@@ -110,8 +110,15 @@ class _ValidHead:
     def __init__(self, head, valid_vocab: int):
         self._head, self._valid = head, int(valid_vocab)
 
-    def __call__(self, h):
-        return self._head(h)[..., :self._valid]
+    def __call__(self, h, correction=None):
+        out = self._head(h) if correction is None else self._head(h, correction)     # a head with a dropped correction is given the one shared by every chunk
+        return out[..., :self._valid]
+
+    @property
+    def physical_vocab(self):
+        """The padded output width the head computes per position (the logits are cut to the valid vocabulary only afterwards)."""
+        v = getattr(self._head, "out_features", None)
+        return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
 
     def __getattr__(self, name):
         return getattr(self._head, name)
