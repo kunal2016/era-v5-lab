@@ -63,6 +63,25 @@ class Launch(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual((d / "l.log").read_text().strip(), "15")
 
+    def test_v6_ld002_a_guardian_that_cannot_be_created_ends_the_stage_before_the_error_leaves(self):
+        from unittest import mock
+        beat_script = ("import time,sys\nwhile True:\n    open(sys.argv[1],'a').write('x')\n    time.sleep(0.05)\n")
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            out = d / "out"
+            out.mkdir()
+            beat = d / "beat.txt"
+            before = set(sv._LIVE_GROUPS)
+            with mock.patch.object(sv, "_start_guardian", side_effect=OSError("injected guardian failure")):
+                with self.assertRaises(OSError):
+                    sv.run_stage_process([sys.executable, "-c", beat_script, str(beat)], d / "l.log", out, {}, 60, 60, grace=1)
+            time.sleep(0.4)
+            size = beat.stat().st_size if beat.exists() else 0
+            time.sleep(0.6)
+            self.assertEqual(beat.stat().st_size if beat.exists() else 0, size, "the stage kept running after the failed guardian")
+            self.assertEqual(set(sv._LIVE_GROUPS), before)                      # no group nobody supervises is registered
+            (d / "l.log").unlink()                                              # the log is closed: nothing holds it
+
 
 if __name__ == "__main__":
     unittest.main()

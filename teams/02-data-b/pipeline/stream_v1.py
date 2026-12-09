@@ -1626,7 +1626,17 @@ def run_stage_process(cmd, log_path, out, env, deadline_s, stall_s, name="stage"
     with open(log_path, "w", encoding="utf-8") as log:
         proc = subprocess.Popen(_launch_cmd(cmd), stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         pgid = proc.pid
-        guardian = _start_guardian(pgid, grace)   # V3-LD-003: ends the whole group if this worker dies without cleaning up
+        # V6-LD-002: the new stage is owned from this line on. If the guardian cannot be created, the stage and its descendants are ended and reaped
+        # BEFORE the error leaves this function; the log closes (the with block) and the live registry never holds a group nobody supervises.
+        guardian = None
+        try:
+            guardian = _start_guardian(pgid, grace)   # V3-LD-003: ends the whole group if this worker dies without cleaning up
+        except BaseException:
+            with contextlib.suppress(Exception):
+                kill_group(pgid, grace=min(grace, 2))
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=grace + 5)
+            raise
         with _LIVE_GROUPS_LOCK:
             _LIVE_GROUPS.add(pgid)
         try:
