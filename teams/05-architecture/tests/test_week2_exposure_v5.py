@@ -54,7 +54,8 @@ class Exposure(unittest.TestCase):
             self.assertGreater(tot["processed"], 0)
             self.assertEqual(tot["reserved"], 0)                      # no hold left open
             self.assertEqual(tot["events"], 2)                        # two smoke steps, two events
-            self.assertEqual(tot["processed"] + tot["padding"], tot["processed"] + tot["padding"])   # padding is counted apart from processed tokens
+            self.assertEqual(tot["loaded"], tot["processed"] + tot["padding"])   # every loaded token is processed or padding
+            self.assertGreater(tot["padding"], 0)                                 # the smoke batches hold padding; it is not in processed
 
     def test_a_cap_smaller_than_the_first_step_stops_the_run_before_it_trains(self):
         with TemporaryDirectory() as t:

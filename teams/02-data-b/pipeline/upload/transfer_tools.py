@@ -34,7 +34,8 @@ def catalog(root, out):
         committed = {f["path"] for f in json.load(open(os.path.join(root, "RESULT.json"), encoding="utf-8"))["files"]}
     except (OSError, ValueError, KeyError, TypeError):
         sys.exit("catalog: RESULT.json has no committed file list")
-    meta_prefixes = ("RESULT.json", "queue_build.log", "logs_keep/", "corpus/shared/done/", "corpus/shared/allocation/", "corpus/shared/state/")
+    meta_prefixes = ("RESULT.json", "queue_build.log", "logs_keep/", "corpus/shared/done/", "corpus/shared/allocation/", "corpus/shared/state/",
+                     "queue.jsonl", "queue.jsonl.admission.json", "queue.jsonl.request.json", "verify_sample.json", "STATE")
     rows = []
     for d, _, names in os.walk(root):
         for n in names:
