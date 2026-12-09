@@ -29,12 +29,22 @@ C = '''// header
 int main(void) { const char *s = "a // b"; return x >= 10 ? 1 : 0; } // end
 '''
 
+RUST = """fn longest<'a, 'b>(x: &'a str, y: &'b str) -> &'a str {
+    let s = "line one
+    // not a comment
+    line three";
+    let c = '\\n'; let q = '"';
+    x
+}
+"""
+
 
 def grams(text, pack, fn=code_shingles_fast):
     return gram_set(fn(text, pack)[0])
 
 
-@pytest.mark.parametrize("pack,text", [("code-python", PY), ("code-cpp", C), ("code-js-ts", C), ("code-go", C)])
+@pytest.mark.parametrize("pack,text", [("code-python", PY), ("code-cpp", C), ("code-js-ts", C), ("code-go", C),
+                                       ("code-rust", RUST)])
 def test_the_line_count_is_that_of_pygments(pack, text):
     assert code_shingles_fast(text, pack)[1] == code_shingles(text, pack)[1]
 
@@ -50,6 +60,11 @@ def test_strings_preprocessor_lines_and_code_are_kept():
     assert grams(PY, "code-python") != grams(PY.replace('"""not a licence"""', '"""other"""'), "code-python")
     assert grams(C, "code-cpp") != grams(C.replace("#include <stdio.h>", "#include <math.h>"), "code-cpp")
     assert grams(C, "code-cpp") != grams(C.replace(">= 10", "> 10"), "code-cpp")
+
+
+def test_a_rust_lifetime_is_not_a_string_and_a_string_may_run_over_lines():
+    assert grams(RUST, "code-rust") != grams(RUST.replace("// not a comment", "// other"), "code-rust")   # inside a string
+    assert grams(RUST, "code-rust") != grams(RUST.replace("(x: &'a str", "(x: &'c str"), "code-rust")
 
 
 def test_every_configured_code_pack_has_a_family_and_short_text_gives_no_grams():
