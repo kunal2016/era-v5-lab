@@ -37,7 +37,7 @@ def test_three_epochs_of_an_ordinary_algorithm_emit_three_steps_and_triple_expos
     rows = run(tmp_path, algo, 3)
     for r in rows:
         assert r["optimizer_stepped"] is True and r["optimizer_steps"] == 3 and len(r["epochs"]) == 3 and r["tokens"] > 0
-    c = npf.counts_from_steps(rows)
+    c = npf.counts_from_steps(rows, process_peak_gib=1.0)
     assert c["optimizer_steps"] == 6 and c["rollout_rounds"] == 2
     assert c["unique_target_tokens"] == sum(r["tokens"] for r in rows)
     assert c["learner_target_exposures"] == 3 * c["unique_target_tokens"]
@@ -46,7 +46,7 @@ def test_three_epochs_of_an_ordinary_algorithm_emit_three_steps_and_triple_expos
 def test_one_epoch_is_one_step_with_exposure_equal_to_the_targets(tmp_path, differing_rewards):
     rows = run(tmp_path, "cispo", 1, steps=1)
     assert rows[0]["optimizer_steps"] == 1 and "epochs" not in rows[0]
-    c = npf.counts_from_steps(rows)
+    c = npf.counts_from_steps(rows, process_peak_gib=1.0)
     assert c["optimizer_steps"] == 1 and c["learner_target_exposures"] == c["unique_target_tokens"] == rows[0]["tokens"]
 
 
@@ -55,7 +55,7 @@ def test_a_round_with_every_group_dropped_emits_zero_steps_and_no_inferred_epoch
     rows = run(tmp_path, "cispo", 3, steps=1)
     assert rows[0]["optimizer_steps"] == 0 and not rows[0].get("optimizer_stepped") and "epochs" not in rows[0]
     with pytest.raises(npf.ProfileError, match="no optimizer update"):
-        npf.counts_from_steps(rows)
+        npf.counts_from_steps(rows, process_peak_gib=1.0)
 
 
 def test_the_step_count_is_what_the_optimizer_took_not_the_configuration(tmp_path, differing_rewards, monkeypatch):
@@ -85,4 +85,4 @@ def test_the_collector_refuses_a_record_whose_step_count_contradicts_its_epochs(
 def test_the_default_objective_still_emits_the_same_fields(tmp_path, differing_rewards):
     rows = run(tmp_path, "objective_v1", 2, steps=1)
     assert rows[0]["optimizer_steps"] == 2 and len(rows[0]["epochs"]) == 2
-    assert npf.counts_from_steps(rows)["learner_target_exposures"] == 2 * rows[0]["tokens"]
+    assert npf.counts_from_steps(rows, process_peak_gib=1.0)["learner_target_exposures"] == 2 * rows[0]["tokens"]

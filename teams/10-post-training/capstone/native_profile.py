@@ -181,7 +181,10 @@ def counts_from_steps(rows: list[dict], process_peak_gib: float | None = None) -
         e = r.get("epochs")
         if e is not None and (not isinstance(e, list) or not e):
             raise ProfileError(f"epochs of step {r.get('step')} must be a non-empty list, not {e!r}")
-        epochs.append(1 if e is None else len(e))
+        n = 1 if e is None else len(e)
+        if "optimizer_steps" in r and r["optimizer_steps"] != n:
+            raise ProfileError(f"optimizer_steps {r['optimizer_steps']!r} of step {r.get('step')} contradicts its {n} recorded optimizer epoch(s)")
+        epochs.append(n)
     tokens = [need_measure(f"tokens of step {r.get('step')}", r.get("tokens") or 0) for r in updated]
     targets = int(sum(tokens))
     if targets <= 0:
