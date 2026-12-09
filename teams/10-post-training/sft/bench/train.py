@@ -251,7 +251,7 @@ def head_chunk_positions(vocab: int, budget_bytes: int | None = None) -> int:
 
 
 def head_width(head) -> int | None:
-    """The physical output width of the head (what one position's logits cost, padded columns included) from its own metadata, or None."""
+    """The physical output width of the head (the memory one position's logits take, padded columns included) from its own metadata, or None."""
     for name in ("physical_vocab", "out_features"):
         v = getattr(head, name, None)
         if isinstance(v, int) and not isinstance(v, bool) and v > 0:

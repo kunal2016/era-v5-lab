@@ -97,7 +97,7 @@ def test_a_profile_without_a_contract_is_refused_for_promotion_and_labelled_when
     assert loose["same_work"] is False and "no workload contract" in loose["note"]
 
 
-def test_the_comparison_carries_the_thresholds_and_the_cold_and_restart_costs():
+def test_the_comparison_carries_the_thresholds_and_the_cold_and_restart_seconds():
     c = np_.compare_profiles(build(), build(decoder="g5_batch"))
     assert c["thresholds"] == workload()["thresholds"]
     assert c["cold_restart_s"] == {"a": 2.0, "b": 2.0}                       # warmup + restart of each side
