@@ -82,6 +82,21 @@ def paid_launch_requested(flag=None) -> bool:
     return os.environ.get("AXIOM_PAID_LAUNCH", "").strip().lower() in ("1", "true", "yes")
 
 
+def _check_campaign_contract(block: dict) -> None:
+    """V6-PK-004: a paid launch spends from the ONE versioned campaign contract (registry/campaign_contract_v1.json): its contract id and its total cap. The
+    debug profile (no paid flag) keeps its own small caps."""
+    import json
+    c = json.loads((TEAM.parent / "02-data-b" / "registry" / "campaign_contract_v1.json").read_text(encoding="utf-8"))
+    ref = _ledger_module().ExposureRefused
+    if block["contract"] != c["contract"]:
+        raise ref(f"a paid launch must use the campaign contract {c['contract']!r}, not {block['contract']!r}")
+    if block["cap"] != c["total_cap"]:
+        raise ref(f"a paid launch must use the campaign total cap {c['total_cap']:,}, not {block['cap']:,}: one budget for every stage")
+    over = {k: v for k, v in (block.get("stage_caps") or {}).items() if v > c["total_cap"]}
+    if over:
+        raise ref(f"stage cap(s) above the campaign total: {over}")
+
+
 def from_config(block, run_id: str, paid_launch=None):
     """None when the block is absent or empty (the budget is off), EXCEPT for a paid launch: then a missing budget is refused (V5-PK-004), so
     no paid trainer can spend outside the one campaign contract."""
@@ -90,7 +105,10 @@ def from_config(block, run_id: str, paid_launch=None):
             raise _ledger_module().ExposureRefused("a paid launch needs the campaign exposure budget (--exposure-budget / train.exposure_budget with ledger_path, cap, contract, "
                                   "stage, source, language): without it this run would spend outside the 10T campaign contract")
         return None
-    return ExposureGuard(_check(dict(block)), run_id)
+    blk = _check(dict(block))
+    if paid_launch_requested(paid_launch):
+        _check_campaign_contract(blk)
+    return ExposureGuard(blk, run_id)
 
 
 class ExposureGuard:

@@ -143,3 +143,32 @@ def test_v6_pk007_a_resume_from_an_older_checkpoint_abandons_the_later_unsaved_w
     g2.restore(state)
     t = g2.totals()
     assert t["processed"] == 25 and t["accepted_lineage"] == 10
+
+
+def test_v6_pk004_a_paid_launch_must_use_the_one_campaign_contract_and_total_cap(tmp_path):
+    ok = block(tmp_path, contract="axiom-10t-v1", cap=10_000_000_000_000)
+    assert eg.from_config(ok, "run", paid_launch=True) is not None
+    with pytest.raises(eg.ExposureRefused):
+        eg.from_config(block(tmp_path / "a", contract="my-own-contract", cap=10_000_000_000_000), "run", paid_launch=True)
+    with pytest.raises(eg.ExposureRefused):                                      # another cap: a second budget
+        eg.from_config(block(tmp_path / "b", contract="axiom-10t-v1", cap=5_000_000_000_000), "run", paid_launch=True)
+    with pytest.raises(eg.ExposureRefused):
+        eg.from_config(block(tmp_path / "c", contract="axiom-10t-v1", cap=10_000_000_000_000, stage_caps={"rl": 11_000_000_000_000}), "run", paid_launch=True)
+    assert eg.from_config(block(tmp_path / "d"), "run") is not None              # the debug profile keeps its small caps
+
+
+def test_v6_pk004_all_stages_spend_from_one_ledger_across_a_retry_and_an_older_checkpoint(tmp_path):
+    b = block(tmp_path, contract="axiom-10t-v1", cap=10_000_000_000_000)
+    pre = eg.from_config(dict(b, stage="pretrain"), "pre", paid_launch=True)
+    pre.reserve(1, 100); pre.record(processed=90, padding=10, supervised=40); pre.checkpoint("p1")
+    sft = eg.from_config(dict(b, stage="sft"), "sft", paid_launch=True)          # another stage, the same ledger
+    sft.reserve(1, 50); sft.fail()                                              # a failed attempt: spent, not accepted
+    sft.reserve(1, 30); sft.record(processed=30, supervised=12)
+    rl = eg.from_config(dict(b, stage="rl"), "rl", paid_launch=True)
+    spent = []
+    for guard, n in ((rl, 20), (rl, 20)):
+        guard.reserve(len(spent) + 1, n); guard.record(processed=n, supervised=5); spent.append(guard.totals()["processed"])
+    assert spent == sorted(spent)                                                # spending never decreases
+    rl.restore({"checkpoint": None})                                             # restore an older model: the origin
+    t = rl.totals()
+    assert t["processed"] >= 90 + 50 + 30 + 40 and t["reserved"] == 0            # nothing refunded by the rollback

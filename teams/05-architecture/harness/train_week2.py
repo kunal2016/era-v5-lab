@@ -1364,7 +1364,8 @@ def main():
                 torch.cuda.synchronize()
             optimizer_ms = (time.perf_counter() - optimizer_tick) * 1000
             if exposure is not None:   # the step ran: its positions are spent (padding counted in `processed`, scored targets in `supervised`)
-                exposure.record(processed=int(x.numel()), supervised=int(count))
+                _real = int((x != artifacts.pad_id).sum())   # the unit is NON-padding processed tokens (TEN_T_LEDGER.md); padding is counted apart
+                exposure.record(processed=_real, padding=int(x.numel()) - _real, supervised=int(count))
             if not bool(torch.isfinite(torch.stack(torch._foreach_norm([q.detach() for q in model.parameters()]))).all()):
                 raise NonfiniteTrainingError(nonfinite_error_message("Nonfinite parameter after optimizer step", model))
             if device.type == "cuda":
