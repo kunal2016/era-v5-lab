@@ -398,6 +398,7 @@ def main():
     p.add_argument("--from-step", type=int, help="Restore exactly this committed step; never fall back")
     args = p.parse_args()
     exposure = None
+    exposure_restored = False
     if args.exposure_budget or args.paid_launch or os.environ.get("AXIOM_PAID_LAUNCH", "").strip().lower() in ("1", "true", "yes"):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "10-post-training" / "rl-loop"))
         import exposure_guard
@@ -606,6 +607,11 @@ def main():
             )
         except (RuntimeError, ValueError) as error:
             p.error(f"--mixture-config: {error}")
+        # The exposure meter counts non-padding tokens with the trainer's pad id; the loader pads with its own config's pad id. They must be equal, or the
+        # count is wrong without any error (Team 5's review of #1747).
+        if mixture.pad_id() is not None and mixture.pad_id() != artifacts.pad_id:
+            p.error(f"--mixture-config: the loader pads rows with id {mixture.pad_id()} but the trainer's artifacts use pad id {artifacts.pad_id}; "
+                    "the non-padding token count would be wrong. Make the stage config's pad_id equal to the tokenizer's")
         # Held-out guard (TSAI's review of #1006): the exact-document overlap check below reads a JSONL file and
         # cannot see shards, so a leak check that covers the loader's shards is required instead.
         if args.leak_check is None:
@@ -1027,6 +1033,9 @@ def main():
         tokens = info["tokens"]
         committed_path = info["from_path"]
         history = progress.history
+        if exposure is not None:   # V7-PK-004: the accepted lineage follows the checkpoint that was loaded; spent never goes down
+            exposure.restore(history.get("exposure"))
+            exposure_restored = True
         if growth_stage is not None and tuple(history.get("route_window", (0, 0))) != route_window:
             p.error("Committed protection window differs")
         if completed == 0:
@@ -1126,6 +1135,9 @@ def main():
             progress.history["initial_optimizer"] = initial_optimizer
         if inactive_mtp:
             model.mtp_head.requires_grad_(False)
+        if exposure is not None:   # V7-PK-004: the ledger checkpoint is named in the saved state; a save that never commits leaves that name unused
+            exposure.checkpoint(f"step{completed}")
+            progress.history["exposure"] = exposure.state()
         try:
             saved = checkpointer.save(
                 completed, model, optimizers, progress, probe, tokens=tokens, reason=reason
@@ -1225,6 +1237,8 @@ def main():
         z_weight = cfg["run"].get("z_loss_weight")
         if z_weight is not None and model.mtp_head is not None:
             raise ValueError("run.z_loss_weight is wired for the next-token head only; the MTP path is not covered")
+        if exposure is not None and not exposure_restored:   # V7-PK-004: no saved state was loaded: the model is the origin
+            exposure.restore(None)
         for step in range(completed + 1, steps + 1):
             if stop_signal is not None:
                 break
@@ -1570,9 +1584,15 @@ def main():
             encoding="utf8",
         )
     except checkpoint_errors as error:
+        if exposure is not None:
+            exposure.fail_quietly(error)   # V7-PK-004: an open hold is charged, the lineage returns to the last checkpoint
         if checkpointer is None:
             raise
         checkpoint_exit(EXIT_FATAL, type(error).__name__, str(error))
+    except BaseException as error:
+        if exposure is not None:
+            exposure.fail_quietly(error)
+        raise
     finally:
         if watchdog is not None:
             watchdog.close()

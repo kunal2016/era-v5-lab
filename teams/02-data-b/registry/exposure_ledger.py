@@ -27,6 +27,7 @@ An event: {event_id, stage, source, language, attempt, loaded, processed, paddin
   once); with other numbers it is refused; a rerun after a rollback has a new attempt id and counts again.
 """
 import json
+import uuid
 import os
 import sqlite3
 import fcntl
@@ -69,6 +70,7 @@ class ExposureLedger:
         fresh = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='meta'").fetchone() is not None and self.db.execute("SELECT 1 FROM meta WHERE k='contract'").fetchone() is None
         with self._txn():
             existed = self.db.execute("SELECT 1 FROM meta WHERE k='contract'").fetchone() is not None
+            self.db.execute("INSERT OR IGNORE INTO meta VALUES ('ledger_id', ?)", (uuid.uuid4().hex,))   # V7-PK-004: the id the campaign authority grants to
             if not existed:
                 self.db.execute("INSERT INTO meta VALUES ('contract', ?)", (contract or "",))
                 for k in FIELDS + ("reserved", "events"):
@@ -119,6 +121,11 @@ class ExposureLedger:
                     os.close(self.fd)                  # also when COMMIT raised or the append failed
         return T()
 
+    @property
+    def ledger_id(self) -> str:
+        """The id written into this ledger when it was made. The campaign authority grants an allowance to this id, not to a path."""
+        return self._meta("ledger_id")
+
     def _meta(self, k):
         row = self.db.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
         return row[0] if row else None
@@ -154,7 +161,7 @@ class ExposureLedger:
         if not rows:
             return
         # the caller's transaction (_txn) already holds the cross-process lock on <log>.lock, so this append is one critical section across processes
-        self._repair_tail()                                   # a torn last line (a failed write in this process, or another's crash) is cut back first
+        self._repair_tail(locked=True)                                   # a torn last line (a failed write in this process, or another's crash) is cut back first
         size = self.path.stat().st_size if self.path.exists() else 0
         if self._last_logged is not None and self._last_logged[0] == size:
             tail = self._last_logged[1]                       # the file is exactly as this instance left it: no re-read
@@ -170,21 +177,42 @@ class ExposureLedger:
             self._last_logged = (self.path.stat().st_size if self.path.exists() else 0, tail)
         except BaseException:
             self._last_logged = None
-            self._repair_tail()                               # a write that failed half way leaves no torn line behind
+            self._repair_tail(locked=True)                               # a write that failed half way leaves no torn line behind
             raise
 
-    def _repair_tail(self):
-        """V5-PK-005, V6-PK-005: a crash or a failed write can leave a torn last line (no newline). It is cut back to the last complete line; its record is
-        still in the outbox (rows are deleted only after every line is written), so it is written again whole. Cheap on the hot path: one byte is read."""
+    def _repair_tail(self, locked=False):
+        """V5-PK-005, V6-PK-005, V7-PK-005: a crash or a failed write can leave a torn last line (no newline). It is cut back to the last complete line; its
+        record is still in the outbox (rows are deleted only after every line is written), so it is written again whole. Cheap on the hot path: one byte is
+        read. The cut is made under the same cross-process lock the appends use (`locked=True` when the caller already holds it), so a second opener waits for
+        a live, fragmented write instead of truncating it. The last newline is found by reading backwards in chunks, never the whole file."""
         if not self.path.exists() or not self.path.stat().st_size:
             return
-        with open(self.path, "rb+") as f:
-            f.seek(-1, 2)
-            if f.read(1) == b"\n":
-                return
-            f.seek(0)
-            data = f.read()
-            f.truncate(data.rfind(b"\n") + 1)
+        fd = None
+        if not locked:
+            fd = os.open(str(self.path) + ".lock", os.O_CREAT | os.O_RDWR)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            with open(self.path, "rb+") as f:
+                size = f.seek(0, 2)
+                if size == 0:
+                    return
+                f.seek(-1, 2)
+                if f.read(1) == b"\n":
+                    return
+                pos, cut = size, 0
+                while pos > 0:                                  # backwards, 1 MiB at a time, to the last newline
+                    start = max(0, pos - (1 << 20))
+                    f.seek(start)
+                    chunk = f.read(pos - start)
+                    i = chunk.rfind(b"\n")
+                    if i >= 0:
+                        cut = start + i + 1
+                        break
+                    pos = start
+                f.truncate(cut)
+        finally:
+            if fd is not None:
+                os.close(fd)
 
     def _write_log(self, obj):
         with open(self.path, "a", encoding="utf-8") as f:

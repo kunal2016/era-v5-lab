@@ -815,6 +815,22 @@ def _flush_disk_plans():
             tmp.unlink(missing_ok=True)
 
 
+PLAN_POLICY = "plan-v2"   # bump when split_row_groups changes: older cached plans are then a different key and are read again
+
+
+def _valid_plan(plan):
+    """A cached plan [(first, last, compressed_bytes, rows)] as tuples, or None when it is malformed (the footers are then read again)."""
+    try:
+        out = [tuple(int(v) for v in x) for x in plan]
+    except (TypeError, ValueError):
+        return None
+    if not out or any(len(x) != 4 or x[0] < 0 or x[1] < x[0] or x[2] < 0 or x[3] < 0 for x in out):
+        return None
+    if any(out[i][0] != out[i - 1][1] + 1 for i in range(1, len(out))):
+        return None
+    return out
+
+
 def _split_plan(r, split_bytes, footers, plans):
     """The sub-part plan [(first, last, compressed_bytes, rows)] of the source row r when it is a parquet file above split_bytes and has more
     than one run of row groups, else None. The footers are read once per file: `plans` caches them by url and split policy for the process, and
@@ -822,15 +838,17 @@ def _split_plan(r, split_bytes, footers, plans):
     if not (split_bytes and r["path"].endswith(".parquet") and int(r["bytes"]) > split_bytes):
         return None
     url = _hub_url(r)
-    key = (url, int(r["bytes"]), int(split_bytes))
+    sha = r.get("sha256") or ""
+    key = (url, int(r["bytes"]), sha, int(split_bytes), PLAN_POLICY)   # V7-PF-001: the same identity in memory and on disk, the source hash included
     if key not in plans:
-        dkey = f"{url}|{int(r['bytes'])}|{r.get('sha256', '')}|{int(split_bytes)}"
+        dkey = f"{PLAN_POLICY}|{url}|{int(r['bytes'])}|{sha}|{int(split_bytes)}"
         path, disk = _disk_plans()
-        if dkey in disk and r.get("sha256"):
-            plans[key] = [tuple(x) for x in disk[dkey]]
+        cached = _valid_plan(disk.get(dkey)) if sha else None
+        if cached is not None:
+            plans[key] = cached
         else:
             plans[key] = split_row_groups(footers(url, int(r["bytes"])), split_bytes)
-            if path and r.get("sha256"):
+            if path and sha:
                 disk[dkey] = [list(x) for x in plans[key]]
                 _DISK[path][1] = True
     return plans[key] if len(plans[key]) > 1 else None
@@ -1569,6 +1587,55 @@ for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
 """
 
 
+def _owned_pids(pgid):
+    """Pids whose process group or session is pgid (the stage's own), found through /proc; empty where /proc is missing. A child that moved to
+    another process group keeps the stage's session and is found here (V7-LD-001). One that starts a new session needs a host cgroup."""
+    out = set()
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return out
+    for d in names:
+        if d.isdigit():
+            try:
+                st = open(f"/proc/{d}/stat").read()
+                f = st[st.rindex(")") + 2:].split()
+                if int(f[2]) == pgid or int(f[3]) == pgid:
+                    out.add(int(d))
+            except (OSError, ValueError, IndexError):
+                pass
+    out.discard(os.getpid())
+    return out
+
+
+def end_owned(pgid, grace=STAGE_GRACE_S):
+    """End every process of the stage's group AND session: SIGTERM, wait up to `grace` s, then SIGKILL. Returns when none is left (or after the
+    KILL wait). This is the guardian's rule, used when the guardian itself cannot be created (V7-LD-001)."""
+    import signal
+
+    def alive():
+        try:
+            os.killpg(pgid, 0)
+            return True
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            return True
+        return bool(_owned_pids(pgid))
+
+    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
+        if not alive():
+            return
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, sig)
+        for m in _owned_pids(pgid):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(m, sig)
+        end = time.monotonic() + wait
+        while time.monotonic() < end and alive():
+            time.sleep(0.05)
+
+
 def _start_guardian(pgid, grace):
     """The guardian of a stage's process group (see _GUARDIAN_SRC); the returned Popen's stdin is the worker's end of the pipe."""
     g = subprocess.Popen([sys.executable, "-I", "-c", _GUARDIAN_SRC, str(pgid), str(grace), GUARDIAN_MARK], stdin=subprocess.PIPE,
@@ -1653,7 +1720,7 @@ def run_stage_process(cmd, log_path, out, env, deadline_s, stall_s, name="stage"
             guardian = _start_guardian(pgid, grace)   # V3-LD-003: ends the whole group if this worker dies without cleaning up
         except BaseException:
             with contextlib.suppress(Exception):
-                kill_group(pgid, grace=min(grace, 2))
+                end_owned(pgid, grace=min(grace, 2))   # V7-LD-001: the group AND the session, as the guardian does
             with contextlib.suppress(Exception):
                 proc.wait(timeout=grace + 5)
             raise
@@ -1746,6 +1813,40 @@ def input_sha256s(part, raw):
     """The sha256 of each downloaded file of the part (from the queue, or computed when the source publishes none).
     Taken right after the download, before any stage runs."""
     return {f["sha256"] or sha256_file(Path(raw) / f["name"]) for f in part["files"]}
+
+
+def _reuse_published(store, state, fingerprint, components, out, allow, skip):
+    """V7-PK-002: (outputs, left_out, attempt) of an earlier attempt of THIS computation whose objects are already uploaded and verified, or None. The state
+    record must be a publish-pending one (status "uploaded" or the "processed" record that kept its outputs), carry the same fingerprint and components, and
+    every listed object must exist in the store with the listed size and sha256 AND equal the local output file of the same name (the charged output that is
+    bound to this fingerprint). Any difference means a new upload under a new attempt prefix; an attempt of another identity is never taken over."""
+    try:
+        listed, attempt = state.get("outputs"), state.get("attempt_prefix")
+        if not listed or not attempt or state.get("fingerprint") != fingerprint or state.get("identity") != components:
+            return None
+        local = {}
+        for p in Path(out).rglob("*"):
+            if p.is_file():
+                local[p.relative_to(out).as_posix()] = p
+        chosen = {r for r, p in local.items() if any(fnmatch.fnmatchcase(p.name, pat) for pat in allow)}
+        seen = set()
+        prefix = f"out/"
+        for o in listed:
+            key = o["key"]
+            rel = key.split("/", 3)[3] if key.count("/") >= 3 else None
+            if rel is None or rel not in local or not key.startswith(f"out/") or f"/{attempt}/" not in key:
+                return None
+            if store.stat(key) != (int(o["bytes"]), o["sha256"]):
+                return None
+            if local[rel].stat().st_size != int(o["bytes"]) or sha256_file(local[rel]) != o["sha256"]:
+                return None
+            seen.add(rel)
+        if seen != chosen:
+            return None
+        left = sorted(r for r in local if r not in chosen)
+        return listed, left, attempt
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return None
 
 
 def upload_verified(part, out, store, keep_going=None, *, allow, inputs, skip=(), prefix=None):
@@ -2647,15 +2748,20 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                     _renew(claims, pid, "processed, before upload")
                     store.put_json(f"state/{pid}.json", dict(state, status="processed", updated=now()))
                     attempt = f"{claims.run[:12]}-{int(state.get('attempt', 0)):03d}"
-                    outputs, left = upload_verified(part, out, store, lambda: pid in claims.held, allow=upload,
-                                                    inputs=inputs, skip=skip, prefix=f"out/{pid}/{attempt}")
+                    fp, comp = ident[pid]
+                    pending = _reuse_published(store, state, fp, comp, out, upload, skip)   # V7-PK-002: verified objects of this very computation are referenced, not sent again
+                    if pending is not None:
+                        outputs, left, attempt = pending
+                        log(f"{pid}: the verified objects of an earlier attempt ({attempt}) are reused; nothing is uploaded again")
+                    else:
+                        outputs, left = upload_verified(part, out, store, lambda: pid in claims.held, allow=upload,
+                                                        inputs=inputs, skip=skip, prefix=f"out/{pid}/{attempt}")
                     if left:
                         log(f"{pid}: not uploaded (on the skip list): {', '.join(left[:10])}"
                             + (f" and {len(left) - 10} more" if len(left) > 10 else ""))
-                    store.put_json(f"state/{pid}.json", dict(state, status="uploaded", outputs=outputs, left_out=left,
-                                                             updated=now()))
+                    store.put_json(f"state/{pid}.json", dict(state, status="uploaded", outputs=outputs, left_out=left, attempt_prefix=attempt,
+                                                             fingerprint=fp, identity=comp, updated=now()))   # V7-PK-002: the publish-pending record
                     _renew(claims, pid, "uploaded")   # V6-PK-002: raw data and local outputs go only after the completion is PUBLISHED (below), not before
-                    fp, comp = ident[pid]
                     won = store.put_json_if_absent(f"done/{pid}.json", {"part": pid, "outputs": outputs, "at": now(), "attempt": attempt,
                                                                        "worker": claims.worker, "fingerprint": fp, "identity": comp, **pins})
                     shutil.rmtree(pwork, ignore_errors=True)   # published (or lost the race): the local copy is no longer needed
@@ -2675,7 +2781,12 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                         counts["timed_out"] = counts.get("timed_out", 0) + 1
                         with open(work / "stage_timeouts.jsonl", "a", encoding="utf-8") as led:
                             led.write(json.dumps({"part": pid, "at": now(), "worker": claims.worker, "try": tries.get(pid, 0) + 1, "error": str(e)[:300]}, sort_keys=True) + "\n")
-                    store.put_json(f"state/{pid}.json", dict(state, status="failed", error=str(e)[:500], updated=now()))
+                    try:   # V7-PK-002: a failure after the upload keeps the publish-pending record (verified outputs, attempt, identity) for the retry
+                        latest = _state(store, pid)
+                    except Exception:  # noqa: BLE001
+                        latest = {}
+                    keep_pending = {k: latest[k] for k in ("outputs", "left_out", "attempt_prefix", "fingerprint", "identity") if k in latest}
+                    store.put_json(f"state/{pid}.json", dict(state, status="failed", error=str(e)[:500], updated=now(), **keep_pending))
                     tries[pid] = tries.get(pid, 0) + 1
                     if not isinstance(raw, Exception) or tries[pid] > part_retries:
                         # a failing stage or upload is not tried again in this run; a failing download is, part_retries times
