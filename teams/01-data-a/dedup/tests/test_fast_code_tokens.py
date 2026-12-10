@@ -73,13 +73,34 @@ def test_a_raw_string_ends_at_its_own_delimiter_so_a_comment_after_it_is_still_a
     assert grams(rust, "code-rust") == grams(rust.replace("/* gone */", "/* other */"), "code-rust")
 
 
-def test_strings_are_cut_as_pygments_cuts_them():
-    from fast_code_tokens import _STRING_PARTS
-    assert _STRING_PARTS["c"].findall('"line1\nline2 \\t end"') == ['"', "line1", "line2 ", "\\t", " end", '"']
-    assert _STRING_PARTS["c"].findall('r#"a "q" b"#') == ['r#"', "a ", '"', "q", '"', " b", '"#']
-    assert _STRING_PARTS["python"].findall('f"hi {name} %s"') == ['f"', "hi ", "{", "name", "}", " ", "%", "s", '"']
+LITERALS = {
+    "code-python": ['"hi {name} %s and %(k)d\\x0b end"', "'it\\'s'", "'c'", "b'\\x00\\x01ab'"],
+    "code-cpp": ['"line \\t tab \\x41 hex"', "'c'", "'\\n'", '"plain"'],
+    "code-java": ['"plain text"', '"a \\t b \\x41 c"', "'c'"],
+    "code-go": ['"plain text"', '"a \\t b"', "`raw ${x}`", "'c'"],
+    "code-rust": ['"plain text"', '"a \\t b \\x41 c"', '"multi\nline"', "'c'", 'r"raw\\d"', 'r#"a "q" b"#'],
+    "code-js-ts": ['"plain text"', "'single'", "`tpl ${x} end`", "`two ${a} and ${b}`"],
+}
+
+
+@pytest.mark.parametrize("pack,literal", [(p, lit) for p, lits in LITERALS.items() for lit in lits])
+def test_strings_are_cut_as_pygments_cuts_them(pack, literal):
+    from pygments import lex
+    from fast_code_tokens import language, string_tokens
+    from overlap_rules import lexer
+    pyg = [v for _, v in lex(f"x = {literal};\n", lexer(pack)) if v.strip()][2:-1]
+    assert string_tokens(language(pack), literal) == pyg
+
+
+def test_a_python_docstring_is_one_token_and_rust_doc_comments_are_code():
+    doc = 'def f():\n    """Return the thing.\n\n    More text.\n    """\n    return 1\n'
+    assert code_shingles_fast(doc, "code-python")[0] != code_shingles_fast(doc.replace("More", "Other"), "code-python")[0]
+    rust = "//! Crate docs\n/// Item docs\n//// not doc\n/** block\n doc */\n/* plain */\nfn main() {}\n"
+    assert code_shingles_fast(rust, "code-rust")[1] == code_shingles(rust, "code-rust")[1] == 5
+    assert grams(rust, "code-rust") != grams(rust.replace("Item docs", "Other docs"), "code-rust")
+    assert grams(rust, "code-rust") == grams(rust.replace("not doc", "other"), "code-rust")
 
 
 def test_every_configured_code_pack_has_a_family_and_short_text_gives_no_grams():
-    assert {family(p) for p in CODE_LEXERS} <= {"python", "c"}
+    assert {family(p) for p in CODE_LEXERS} <= {"python", "cpp", "java", "go", "rust", "typescript"}
     assert code_shingles_fast("x = 1", "code-python") == (b"", 1)
