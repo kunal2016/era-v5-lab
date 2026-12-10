@@ -6,9 +6,10 @@ module gives the same kind of result with one compiled regular expression per la
 
   - comments are left out (line and block comments; Python's #), and so is a licence docstring at the start of a
     Python document (copyright, licence, SPDX), as code_shingles does; preprocessor lines are code, as there;
-  - strings are kept, each string literal as one token (Pygments splits a string into quote, text and escape tokens);
-    in the C-like family a string may run over lines and a single quote opens only a character literal ('x', '\n'),
-    so a Rust lifetime ('a) is an operator and a name;
+  - strings are kept and cut into tokens as Pygments cuts them: the opening and closing quotes, each escape, and the
+    text between cut at line breaks (Python also at %, { and }); in the C-like family a string may run over lines, raw
+    strings (Rust r"..", r#".."#, br".."; C++ R"d(..)d") end at their own delimiter, and a single quote opens only a
+    character literal ('x', '\n'), so a Rust lifetime ('a) is an operator and a name;
   - identifiers and keywords, numbers, and operators (the common two- and three-character ones as one token, any other
     character alone) are tokens; whitespace is not;
   - the token 5-grams are hashed with jaccard_matrix.gram_hashes, as code_shingles does, and the line count is the
@@ -40,11 +41,20 @@ _FAMILIES = {
     },
     "c": {                                   # cpp, java, go, rust, typescript
         "comment": r"//[^\n]*|/\*[\s\S]*?\*/",
-        "string": r"`(?:\\[\s\S]|[^`\\])*`|" + _DQ_MULTI + "|" + _CHAR,
+        # raw strings first: Rust r"..", r#".."#, br".." and C++ R"d(..)d" end at their own delimiter, not at \"
+        "string": (r'b?r(?P<hashes>#*)"[\s\S]*?"(?P=hashes)|R"(?P<delim>[^()\\\s]{0,16})\([\s\S]*?\)(?P=delim)"|'
+                   r"`(?:\\[\s\S]|[^`\\])*`|" + _DQ_MULTI + "|" + _CHAR),
     },
 }
 _FAMILY_OF = {"python": "python", "cpp": "c", "java": "c", "go": "c", "rust": "c", "typescript": "c"}
 _LICENCE = re.compile(r"copyright|licen[cs]e|SPDX", re.I)
+# A string literal's parts, cut as Pygments' string states cut them: the opening and closing quotes (with any prefix),
+# each escape, and the text between, cut at line breaks (Python also at % and {).
+_PY_QUOTE = r"(?:'''|\"\"\"|'|\")"
+_STRING_PARTS = {
+    "python": re.compile(r"^[rRbBuUfF]*" + _PY_QUOTE + "|" + _PY_QUOTE + r"$|\\[\s\S]|[%{}]|[^\\%{}\n'\"]+|['\"]"),
+    "c": re.compile(r"^(?:b?r#*\"|R\"[^(]*\(|[`\"'])|(?:\)[^)\"]*\"|\"#*|[`\"'])$|\\[\s\S]|[^\\\n\"'`]+|[\"'`]"),
+}
 
 
 @lru_cache(maxsize=None)
@@ -72,7 +82,10 @@ def code_shingles_fast(text, pack):
             pieces.append("\n" * value.count("\n"))
             continue
         pieces.append(value)
-        tokens.append(value)
+        if kind == "string":
+            tokens.extend(t for t in _STRING_PARTS[fam].findall(value) if t.strip())
+        else:
+            tokens.append(value)
     pieces.append(text[last:])
     lines = sum(bool(line.strip()) for line in "".join(pieces).splitlines())
     return gram_hashes(tokens, 5), lines
