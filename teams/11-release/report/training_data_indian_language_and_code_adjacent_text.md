@@ -36,7 +36,13 @@ Evidence on `main`:
 
 ### Cleaning rules and reader checks
 
-[text: waiting for Data B]
+Data B wrote cleaning rules for defects such as hidden characters and words cut before a vowel sign. Data A's
+pipeline applies each rule to the packs where readers found the defect. Data B tested rules on each pack's gold
+set, a set of valid documents used to check whether a rule changes or drops good text.
+
+At Gate 3, native readers checked samples from the cleaned Indic shards. Data B compared the reported defects with
+the raw text and found that most were already present in the source. The audit also found a rule that deleted a
+valid list from a Bengali tutorial. Data A switched off that rule in the cleaner update in [#1590](https://github.com/theschoolofai/era-v5-lab/pull/1590).
 
 Evidence on `main`:
 
