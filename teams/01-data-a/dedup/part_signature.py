@@ -53,6 +53,10 @@ from overlap_rules import NUMBERS, code_shingles, domain  # noqa: E402
 
 FORMAT = "part_signature/3"
 DEFAULT_SETTINGS = {"hashes": 128, "seed": 20261122, "k": 5}
+# Optional: "code_tokens": "fast" signs code with dedup/fast_code_tokens.py (PROTOTYPE, a method change: its code 5-grams
+# differ from Pygments'). Only a non-default value is kept in the settings, so the default settings, fingerprint and
+# files are exactly as before; global_dedup.py refuses parts whose settings differ, so the two are never mixed.
+CODE_TOKENS = ("pygments", "fast")
 SUFFIXES = (".sig.npy", ".csig.npy", ".docs.npz", ".code.npy", ".wsh.npy", ".numd.npy", ".url.npy")
 
 
@@ -60,9 +64,13 @@ def check_settings(settings):
     """The settings with defaults filled in; k must be 5 (the H2 rules are defined on word 5-grams)."""
     if settings is True:
         settings = {}
-    if not isinstance(settings, dict) or set(settings) - set(DEFAULT_SETTINGS):
-        raise ValueError(f"minhash settings must be a dict with keys from {sorted(DEFAULT_SETTINGS)}")
+    if not isinstance(settings, dict) or set(settings) - set(DEFAULT_SETTINGS) - {"code_tokens"}:
+        raise ValueError(f"minhash settings must be a dict with keys from {sorted(DEFAULT_SETTINGS) + ['code_tokens']}")
     s = {**DEFAULT_SETTINGS, **settings}
+    if s.get("code_tokens", "pygments") not in CODE_TOKENS:
+        raise ValueError(f"minhash code_tokens must be one of {CODE_TOKENS}")
+    if s.get("code_tokens") == "pygments":
+        del s["code_tokens"]
     for name in ("hashes", "seed", "k"):
         if type(s[name]) is not int or s[name] <= 0:
             raise ValueError(f"minhash {name} must be a positive integer")
@@ -75,7 +83,8 @@ def spec(settings):
     """What the files hold, for the clean job's fingerprint and summary."""
     s = check_settings(settings)
     return {"format": FORMAT, **s, "normalize_id": NORMALIZE_ID,
-            "key": "h1_key of dedup/h1_sha256.py; word 5-grams by jaccard_matrix.shingles; code by overlap_rules"}
+            "key": "h1_key of dedup/h1_sha256.py; word 5-grams by jaccard_matrix.shingles; code by "
+                   + ("fast_code_tokens" if s.get("code_tokens") == "fast" else "overlap_rules")}
 
 
 def numbers_digest(key):
@@ -107,6 +116,11 @@ class PartSigner:
         self.np = np
         self.settings = check_settings(settings or {})
         self.a, self.b = hash_params(self.settings["hashes"], self.settings["seed"])
+        if self.settings.get("code_tokens") == "fast":
+            from fast_code_tokens import code_shingles_fast
+            self.code_shingles = code_shingles_fast
+        else:
+            self.code_shingles = code_shingles
         self.rows, self.doc_ids, self.packs, self.words, self.nsh, self.shas, self.sigs = [], [], [], [], [], [], []
         self.code_rows, self.code_lines, self.code_sigs, self.code_sizes, self.numd = [], [], [], [], []
         self.urls = []
@@ -159,7 +173,7 @@ class PartSigner:
         self.numd.append(numbers_digest(key))
         self.urls.append(1 if url else 0)
         if domain(pack) == "code":
-            cblob, lines = code_shingles(text or "", pack)
+            cblob, lines = self.code_shingles(text or "", pack)
             self.code_rows.append(len(self.rows) - 1); self.code_lines.append(lines); self.code_sizes.append(len(cblob) // 8)
             self.code_sigs.append(signature(np.frombuffer(cblob, dtype=np.uint64), self.a, self.b))
             self._spool("code", cblob)
