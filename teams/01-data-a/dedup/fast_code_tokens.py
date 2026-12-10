@@ -7,6 +7,8 @@ module gives the same kind of result with one compiled regular expression per la
   - comments are left out (line and block comments; Python's #), and so is a licence docstring at the start of a
     Python document (copyright, licence, SPDX), as code_shingles does; preprocessor lines are code, as there;
   - strings are kept, each string literal as one token (Pygments splits a string into quote, text and escape tokens);
+    in the C-like family a string may run over lines and a single quote opens only a character literal ('x', '\n'),
+    so a Rust lifetime ('a) is an operator and a name;
   - identifiers and keywords, numbers, and operators (the common two- and three-character ones as one token, any other
     character alone) are tokens; whitespace is not;
   - the token 5-grams are hashed with jaccard_matrix.gram_hashes, as code_shingles does, and the line count is the
@@ -26,8 +28,10 @@ _IDENT = r"[^\W\d]\w*"
 _NUMBER = r"0[xXbBoO][0-9a-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?[a-zA-Z]*|\.\d[\d_]*(?:[eE][+-]?\d+)?"
 _OPS = (r"\.\.\.|>>>=|<<=|>>=|\*\*=|//=|===|!==|\?\?=|"
         r"==|!=|<=|>=|&&|\|\||<<|>>|->|=>|::|\+\+|--|\+=|-=|\*=|/=|%=|&=|\|=|\^=|\*\*|//|:=|\?\?|\?\.|\.\.")
-_DQ = r'"(?:\\.|[^"\\\n])*"'
-_SQ = r"'(?:\\.|[^'\\\n])*'"
+_DQ = r'"(?:\\[\s\S]|[^"\\\n])*"'                    # one line; a backslash may escape the line break
+_SQ = r"'(?:\\[\s\S]|[^'\\\n])*'"
+_DQ_MULTI = r'"(?:\\[\s\S]|[^"\\])*"'                  # Rust, Go, C++ and Java strings may run over lines
+_CHAR = r"'(?:\\[^'\n]{1,10}|[^'\\\n])'"              # a character literal, so a Rust lifetime 'a is not a string
 
 _FAMILIES = {
     "python": {
@@ -36,7 +40,7 @@ _FAMILIES = {
     },
     "c": {                                   # cpp, java, go, rust, typescript
         "comment": r"//[^\n]*|/\*[\s\S]*?\*/",
-        "string": r"`(?:\\.|[^`\\])*`|" + _DQ + "|" + _SQ,
+        "string": r"`(?:\\[\s\S]|[^`\\])*`|" + _DQ_MULTI + "|" + _CHAR,
     },
 }
 _FAMILY_OF = {"python": "python", "cpp": "c", "java": "c", "go": "c", "rust": "c", "typescript": "c"}
