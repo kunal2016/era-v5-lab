@@ -53,7 +53,68 @@ Evidence on `main`:
 
 ### Script safety
 
-[text: waiting for Data B]
+Indian scripts carry meaning in small marks that a cleaning step can break without anyone noticing.
+The zero width joiner (ZWJ) and the zero width non-joiner (ZWNJ) are invisible characters that decide how a consonant cluster looks.
+A joiner after a virama gives a half form or a visible virama, so removing it changes the written word.
+The visarga and the nukta are also part of the spelling.
+Data B tested the Indian-language cleaning rules of the first spec against these marks, and counted the marks in the first token shards.
+
+#### Rules on the marks
+
+Each Indian-language rule must leave the text in Unicode normalisation form C (NFC), and must not apply the stronger NFKC form.
+Rules that add a ZWJ by design stayed out of the first cleaning spec, because TSAI kept the joiner check of Gate 2 for it.
+TSAI also ruled on 5 Nov 2026 that a visarga used as a colon is clean text.
+So no rule converts between a visarga and a colon, in either direction.
+Data B took out the rules whose only job was this change ([rules README](../../02-data-b/indic_rules/README.md)).
+Neither kind of rule is in cleaner v1.5, the cleaner that the run of record pins.
+In other rules, Data B took the visarga out of the signs that the rule deletes or joins to the word before.
+
+#### Tests on every rule
+
+Data B's tests run each Indian-language rule of the first spec on made-up text in the rule's own language.
+A rule fails if a word that it keeps loses or gains a joiner, or if a text that it fixes is no longer NFC.
+It also fails if the number of nukta signs changes, or if a second run changes the text again.
+All [number: waiting for TSAI] rules of the first spec passed on 6 Nov 2026 ([rule tests](../../02-data-b/indic_rules/test_indic_rules.py)).
+Data B also broke some rules on purpose, and the tests caught each of them.
+Most rules found nothing to fix in the made-up text, so for those rules the tests show little.
+
+#### Counts in the first token shards
+
+For Gate 3, Data B compared the first Indian-language token shards with the raw text that they came from.
+The shard text was decoded with the frozen tokenizer p1536 for this comparison.
+Cleaning removed no ZWJ or ZWNJ from the text that it kept ([Gate 3 summary](../../02-data-b/audit/gate3_indic.md), [#523](https://github.com/theschoolofai/era-v5-lab/pull/523)).
+The ZWJ that were missing went out with a link line at the end of a page, which a rule removes on purpose.
+A second count, made with separate code, gave the same result ([#653](https://github.com/theschoolofai/era-v5-lab/pull/653)).
+Cleaning also kept every visarga in the kept text ([#576](https://github.com/theschoolofai/era-v5-lab/pull/576)).
+An earlier cleaning run of a sample had turned the visarga into an ASCII colon ([#566](https://github.com/theschoolofai/era-v5-lab/pull/566)).
+The shards came from a later run without that step.
+
+#### The cleaner of the main run
+
+Data A traced each change to a joiner by the cleaner, one rule at a time ([trace](../../01-data-a/jobs/logs/2026-12-05-raw-byte-chars/README.md)).
+The trace covered every sample document with a joiner in the Indian-language and code-adjacent packs.
+No rule removed a joiner on its own, and no rule added one.
+The Indian-language rules of cleaner v1.5 are the same code as in the traced cleaner, v1.3.
+Cleaner v1.5 also switches off one Data B rule, as Cleaning rules and reader checks describes.
+
+#### Reader checks
+
+Rotation members checked single shards for script damage, by code point or by reading ([Gate 3 summary](../../02-data-b/audit/gate3_indic.md), section 3).
+They found no damage to joiners.
+In the reader audit, the only rows about missing joiners were words that the raw text already wrote without a joiner.
+
+#### Name lists for KE2
+
+The service that supplied the Hindi, Sanskrit and Marathi names for KE2 dropped every joiner from them.
+Data B read each name again from the Wikidata API, which keeps the joiners, and put them back ([#1409](https://github.com/theschoolofai/era-v5-lab/pull/1409)).
+No other character changed.
+
+#### Limits
+
+The shard counts cover the sample shards of Gate 3, not the shards of the main run.
+Most Indian-language packs held few or no joiners in the sample, so the counts test joiners mainly in Hindi text.
+A joiner that leaves with removed text is counted, not judged. Readers judged removed text only in the documents that they read.
+Cleaner v1.5 has no Data B rule that removes the zero width space from Hindi text.
 
 Evidence on `main`:
 
