@@ -57,7 +57,7 @@ sys.path.insert(0, str(HERE))
 from h1_sha256 import NORMALIZE_ID, h1_key  # noqa: E402
 from jaccard_matrix import shingles  # noqa: E402
 from minhash_overlap import hash_params, read_file, sha256_file, signature  # noqa: E402
-from overlap_rules import NUMBERS, code_shingles, domain  # noqa: E402
+from overlap_rules import NUMBERS, code_shingles, code_tokens, domain  # noqa: E402
 
 FORMAT = "part_signature/3"
 DEFAULT_SETTINGS = {"hashes": 128, "seed": 20261122, "k": 5}
@@ -67,6 +67,11 @@ DEFAULT_SETTINGS = {"hashes": 128, "seed": 20261122, "k": 5}
 CODE_TOKENS = ("pygments", "fast")
 SUFFIXES = (".sig.npy", ".csig.npy", ".docs.npz", ".code.npy", ".wsh.npy", ".numd.npy", ".url.npy")
 SIG_BLOCK = 8192                                         # documents per spooled signature block (8 MiB at 128 hashes)
+# The compiled signer (dedup/sigkernel, PROTOTYPE): when DEDUP_SIGKERNEL names a built sigkernel binary, the 5-gram hashing
+# and MinHash run there, in batches of KERNEL_BATCH documents; the H1 key, the number digest and code tokenising stay
+# here. Every file is byte for byte what the Python path writes, so nothing in the settings or the record changes.
+KERNEL_ENV = "DEDUP_SIGKERNEL"
+KERNEL_BATCH = 512
 
 
 class _SignatureSpool:
@@ -170,17 +175,23 @@ def stem_of(root, relative):
 
 
 class PartSigner:
-    def __init__(self, settings=None, spool_dir=None, sig_block=SIG_BLOCK):
+    def __init__(self, settings=None, spool_dir=None, sig_block=SIG_BLOCK, kernel=None):
         import tempfile
         import numpy as np
         self.np = np
         self.settings = check_settings(settings or {})
         self.a, self.b = hash_params(self.settings["hashes"], self.settings["seed"])
         if self.settings.get("code_tokens") == "fast":
-            from fast_code_tokens import code_shingles_fast
-            self.code_shingles = code_shingles_fast
+            from fast_code_tokens import code_shingles_fast, code_tokens_fast
+            self.code_shingles, self.code_tokens = code_shingles_fast, code_tokens_fast
         else:
-            self.code_shingles = code_shingles
+            self.code_shingles, self.code_tokens = code_shingles, code_tokens
+        # kernel: a sigkernel binary (path), or None to take DEDUP_SIGKERNEL from the environment ("" or unset: Python)
+        binary = kernel if kernel is not None else os.environ.get(KERNEL_ENV, "")
+        self.kernel, self.pending = None, []
+        if binary:
+            from sig_kernel import SigKernel
+            self.kernel = SigKernel(binary, self.a, self.b, self.settings["k"])
         # Per document: typed arrays (8 bytes a number), packed sha256 and number digests; doc_id and pack as given.
         self.rows, self.words, self.nsh = array("q"), array("q"), array("q")
         self.code_rows, self.code_lines, self.code_sizes = array("q"), array("q"), array("q")
@@ -211,6 +222,8 @@ class PartSigner:
                 pass
         for s in self.sig_spools.values():
             s.close()
+        if self.kernel is not None:
+            self.kernel.close()
 
     def _spool_to_npy(self, name, path):
         """The spooled raw hashes as a .npy file: the .npy header, then the spool's bytes copied in 32 MiB reads (no
@@ -232,6 +245,8 @@ class PartSigner:
         if self.rows and row <= self.rows[-1]:
             raise ValueError("rows must be added in increasing order")
         key = h1_key(text or "")
+        if self.kernel is not None:
+            return self._add_for_kernel(row, pack, doc_id, text, url, key)
         blob, n_words = shingles(key, self.settings["k"])
         s = np.frombuffer(blob, dtype=np.uint64)
         self.rows.append(row); self.doc_ids.append(doc_id); self.packs.append(pack); self.words.append(n_words)
@@ -245,10 +260,48 @@ class PartSigner:
             self.sig_spools["csig"].add(signature(np.frombuffer(cblob, dtype=np.uint64), self.a, self.b))
             self._spool("code", cblob)
 
+    def _add_for_kernel(self, row, pack, doc_id, text, url, key):
+        """add() with the hashing left to the kernel: everything but the 5-gram hashes and signatures now, in add()'s
+        order; those when the batch is full (or at write), in the same document order, so every file is the same."""
+        self.rows.append(row); self.doc_ids.append(doc_id); self.packs.append(pack)
+        self.shas += hashlib.sha256(key.encode("utf-8")).digest()
+        self.numd += numbers_digest(key)
+        self.urls.append(1 if url else 0)
+        code = None
+        if domain(pack) == "code":
+            tokens, lines = self.code_tokens(text or "", pack)
+            code = (len(self.rows) - 1, lines, tokens)
+        self.pending.append((key, code))
+        if len(self.pending) >= KERNEL_BATCH:
+            self._flush_kernel()
+
+    def _flush_kernel(self):
+        if not self.pending:
+            return
+        docs = []
+        for key, code in self.pending:
+            docs.append(("w", key))
+            if code is not None:
+                docs.append(("c", code[2]))
+        out = iter(self.kernel.run(docs))
+        for key, code in self.pending:
+            n_words, grams, sig = next(out)
+            self.words.append(n_words); self.nsh.append(len(grams) // 8)
+            self.sig_spools["sig"].add(sig); self._spool("wsh", grams)
+            if code is not None:
+                _, cgrams, csig = next(out)
+                index, lines, _ = code
+                self.code_rows.append(index); self.code_lines.append(lines); self.code_sizes.append(len(cgrams) // 8)
+                self.sig_spools["csig"].add(csig)
+                self._spool("code", cgrams)
+        self.pending = []
+
     def write(self, root, relative, split, pack_id, cleaned_sha256, url_column=False):
         """Write the part's files under root; the .json last. Returns its record (for the part's report).
         url_column: whether the cleaned part has a url column (rule 2 counts parts without one, as dedup.py does)."""
         np = self.np
+        if self.kernel is not None:
+            self._flush_kernel()
         stem = stem_of(root, relative)
         stem.parent.mkdir(parents=True, exist_ok=True)
         n = len(self.rows)

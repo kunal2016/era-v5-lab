@@ -43,6 +43,12 @@ def code_shingles(text, pack):
     Case and token values are preserved. Minimum length counts nonblank lines after comment removal.
     Whitespace tokens are ignored; lexer token boundaries define the token sequence.
     """
+    tokens, lines = code_tokens(text, pack)
+    return gram_hashes(tokens, 5), lines
+
+
+def code_tokens(text, pack):
+    """code_shingles' tokens and line count, before hashing (part_signature's compiled signer hashes them itself)."""
     from pygments import lex
     from pygments.token import Comment, String
     tokens, lines = [], []
@@ -58,7 +64,7 @@ def code_shingles(text, pack):
         if value.strip():
             tokens.append(value)
     # Hashing is bulk; the Pygments iterator above still needs Python filtering to preserve v1 token semantics.
-    return gram_hashes(tokens, 5), sum(bool(line.strip()) for line in "".join(lines).splitlines())
+    return tokens, sum(bool(line.strip()) for line in "".join(lines).splitlines())
 
 
 def gram_set(blob):

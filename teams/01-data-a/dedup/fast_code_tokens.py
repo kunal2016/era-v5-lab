@@ -128,6 +128,12 @@ def string_tokens(lang, value):
 
 def code_shingles_fast(text, pack):
     """(token 5-gram hashes as joined 8-byte values, nonblank lines after comment removal), like code_shingles."""
+    tokens, lines = code_tokens_fast(text, pack)
+    return gram_hashes(tokens, 5), lines
+
+
+def code_tokens_fast(text, pack):
+    """code_shingles_fast's tokens and line count, before hashing."""
     lang = language(pack)
     rx = _pattern(lang)
     tokens, pieces, last = [], [], 0
@@ -154,4 +160,4 @@ def code_shingles_fast(text, pack):
             tokens.append(value)
     pieces.append(text[last:])
     lines = sum(bool(line.strip()) for line in "".join(pieces).splitlines())
-    return gram_hashes(tokens, 5), lines
+    return tokens, lines

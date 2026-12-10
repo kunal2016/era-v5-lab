@@ -298,6 +298,8 @@ def test_the_signer_spools_hashes_to_disk_and_cleans_up(tmp_path):
     for i in range(200):
         signer.add(i, "en-a", f"d{i}", " ".join(f"w{i}x{j}" for j in range(300)))
     assert not hasattr(signer, "word_blobs")                         # nothing kept per document but its signature
+    if signer.kernel is not None:                                     # DEDUP_SIGKERNEL set: hashing waits for a batch
+        signer._flush_kernel()
     for f in signer.spools.values():                                 # size through the open handle: Windows updates a
         f.flush()                                                     # directory listing's size only when a file is closed
     assert sum(os.fstat(f.fileno()).st_size for f in signer.spools.values()) >= 200 * 290 * 8
