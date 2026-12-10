@@ -104,3 +104,21 @@ def test_a_python_docstring_is_one_token_and_rust_doc_comments_are_code():
 def test_every_configured_code_pack_has_a_family_and_short_text_gives_no_grams():
     assert {family(p) for p in CODE_LEXERS} <= {"python", "cpp", "java", "go", "rust", "typescript"}
     assert code_shingles_fast("x = 1", "code-python") == (b"", 1)
+
+
+def test_the_signer_uses_the_fast_tokeniser_only_when_asked_and_records_it(tmp_path):
+    import part_signature as ps
+    assert ps.check_settings({}) == ps.check_settings({"code_tokens": "pygments"}) == ps.DEFAULT_SETTINGS
+    assert ps.check_settings({"code_tokens": "fast"})["code_tokens"] == "fast"
+    with pytest.raises(ValueError):
+        ps.check_settings({"code_tokens": "other"})
+    code = "\n".join(f"def f{i}(a):\n    return a + {i}  # c" for i in range(15))
+    recs = {}
+    for name, settings in (("pyg", {}), ("fast", {"code_tokens": "fast"})):
+        s = ps.PartSigner(settings, spool_dir=tmp_path / name / "spool")
+        s.add(0, "code-python", "d0", code)
+        recs[name] = s.write(tmp_path / name, "train/code-python/part-00000.parquet", "train", "code-python", "0" * 64)
+    assert "code_tokens" not in recs["pyg"]["settings"] and recs["fast"]["settings"]["code_tokens"] == "fast"
+    assert recs["pyg"]["files"][".sig.npy"] == recs["fast"]["files"][".sig.npy"]      # word signatures are the same
+    assert ps.PartSigner({"code_tokens": "fast"}, spool_dir=tmp_path / "x").code_shingles is code_shingles_fast
+    assert ps.PartSigner({}, spool_dir=tmp_path / "y").code_shingles is code_shingles
