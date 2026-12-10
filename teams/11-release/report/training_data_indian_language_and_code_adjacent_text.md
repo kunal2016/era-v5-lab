@@ -22,8 +22,8 @@ from: `teams/02-data-b/model_card/training_data.md`, `data_cleaning.md` and `lic
 ### Sources and language checks
 
 Data B (the team for Indian-language and code-adjacent data) listed the public sources of its lanes. The
-Indian-language lane draws on FineWeb-2, Sangraha, IndicCorp v2 and HPLT. The code-adjacent lane draws on
-CommitPackFT, a public set of Kaggle notebooks, and Stack Exchange posts.
+Indian-language lane draws on FineWeb-2, Sangraha, IndicCorp v2 and HPLT. The Hindi HPLT pack is not in corpus v1.
+The code-adjacent lane draws on CommitPackFT, a public set of Kaggle notebooks, and Stack Exchange posts.
 
 **The source list.** The source list has one row per pack. Each row gives the dataset, a pinned revision, the files,
 the size, the licence and whether the dataset is gated. Its file lists name every file with its size. They also give
@@ -40,12 +40,13 @@ Post-training (the team that keeps the lab's licence table) has the final say on
 tokenizer covers. At TSAI's request of 2 Dec 2026, Data B listed sources for these languages. Punjabi and Assamese
 came first, then Nepali, Maithili, Konkani, Dogri, Bodo and Manipuri. Data B estimated their tokens from the hosts'
 records and a small sample, without a download. It then asked TSAI to approve the packs in groups, by name and size.
-TSAI approved the first group, the Punjabi and Assamese packs, on 6 Dec 2026 (#1223). Data B held back some packs
-until a reader checks them: packs with many Latin letters, and the unverified part of Sangraha.
+TSAI approved the first group, the Punjabi and Assamese packs, on 6 Dec 2026 (#1223). Data B held back the
+small-language packs with many Latin letters until a reader checks them. It also held back the unverified part of
+Sangraha, which its makers did not check.
 
-**Supply and caps.** Data B counted the unique tokens of each Indian language, before any repeats. The Indian-language
-supply staged for corpus v1 is [number: waiting for TSAI] tokens. This is short of what the Indian-language share
-needs over the whole run, at the read limit that TSAI set. Data B then set a cap for each source for the first
+**Supply and caps.** Data B gave the unique tokens of each Indian language, before any repeats, from Data A's
+estimates (#959). The Indian-language supply staged for corpus v1 is [number: waiting for TSAI] tokens. At the read limit
+that TSAI set, this is short of the Indian-language share of a Stage 1 of [number: waiting for TSAI] tokens. Data B then set a cap for each source for the first
 [number: waiting for TSAI] tokens of training. Each lane gets the share that TSAI set. Inside a lane, every source is
 read the same number of times, up to the read limit. A cap does not move a shortfall to another source: the file
 reports it. A source that TSAI has not approved for download gets no tokens.
@@ -53,21 +54,22 @@ reports it. A source that TSAI has not approved for download gets no tokens.
 **Language labels.** Some Indian languages share a script. Hindi, Marathi and Sanskrit share Devanagari, and Bengali
 and Assamese share the Bengali script. A pack can then hold text in another language of its script, and a script
 check cannot see it. Data B built a check with two signals that do not depend on each other. The first signal is a
-language-identification model for Indian scripts. The second is a list of marker words for each language. A second
-model joined the check later. The check covers every Indian-language pack of the tokenizer sample and the validation
-sets.
+language-identification model for Indian scripts. The second is a list of marker words for the languages that share a
+script. A second model joined the check later. The check covers every Indian-language pack of the tokenizer sample
+and the held-out documents.
 
 Native readers then read random and flagged documents of each language. Their sheets did not show the tools' output.
-Readers put all, or all but one, of the random documents of each language in the pack's language. The packs were as
+Some readers used a machine to help and then checked its answers, and Data B marks their sheets so. Readers put all, or all but one, of the random documents of each language in the pack's language. The packs were as
 pure as the tools said, or purer. Data B then set a rule. The check relabels a document only when both models name
 the same other language. It keeps a document that is mostly Latin letters, with a tag. It never drops a document on
-language alone. The training and validation parts show the same picture. Readers also chose the marker words for
+language alone. The training and held-out parts show the same picture. Readers also chose the marker words for
 Kannada, Tamil and Malayalam. Bengali, Marathi and Gujarati had no reader in time, so the tools alone report them.
 
 **Translated text.** The synthetic part of Sangraha is text that a model translated from English. Native readers rated
-samples of it for Kannada, Tamil and Telugu on TSAI's rubric. A second reader rated the same documents, to check
-that the readers agree. No language reached both the quality bar and the agreement bar that Data B proposed (#216). Hindi had no
-ratings.
+samples of it for Kannada, Tamil and Telugu on TSAI's rubric. A second reader rated some of the same documents,
+to check that the readers agree. No language reached both the quality bar that Data B proposed (#216) and TSAI's
+agreement bar, as of 15 Nov 2026. Hindi had no ratings. On 28 Nov 2026, TSAI ruled that the translated Sangraha packs
+count inside the Indian-language share (`mix/indic_share_v2.md`, `supply/supply_v1.md`).
 
 Evidence on `main`:
 
