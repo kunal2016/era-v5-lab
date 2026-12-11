@@ -26,8 +26,13 @@ P1536 = TEAM / "results/tables/p1536-s0/raw_table_P32.npz"  # #1329's byte table
 # the three values #1329 used; a test value here, never a default of the code
 REST = {"lattn_heads": 1, "kegram_n": 3, "hash_slots": 0}
 # Made-up shape values. The R1 stage values stay in results/timing, which the public repository leaves out (TSAI on #1760),
-# so a test that needs them reads them from the committed records.
+# so a test that needs them reads them from the committed records, and skips where they are absent.
 FULL = {"width": 96, "seq_len": 40, "rows": 1, "layers": 6, **REST}
+
+
+needs_timing = pytest.mark.skipif(
+    not STAGES.exists(), reason="results/timing stays out of the public repository (TSAI on #1760)"
+)
 
 
 def committed_stages() -> list[dict]:
@@ -69,6 +74,7 @@ def test_set_overrides_every_stage_of_the_list(tmp_path):
     assert (a["width"], b["width"]) == (96, 64)
 
 
+@needs_timing
 def test_the_committed_stage_list_reads_and_gives_every_value():
     raw = committed_stages()
     assert all(set(s) == {"name", *r1_rerun.REQUIRED} for s in raw), "each stage names all seven values"
@@ -108,6 +114,7 @@ def test_repeated_stage_names_and_empty_lists_are_refused(tmp_path):
         r1_rerun.stages_from(None, {})
 
 
+@needs_timing
 def test_the_fp32_config_is_1329s_with_the_stage_shape_and_the_tables_size():
     first = r1_rerun.stages_from(STAGES, {})[0]  # the committed list's first stage is #1329's shape (the list's note)
     record = TEAM / "results/timing/provisional" / f"w{first['width']}_s{first['seq_len']}_b{first['rows']}.json"
@@ -242,6 +249,7 @@ def test_an_out_of_memory_timer_is_recorded_and_the_others_still_run(tmp_path, m
     assert "content sha256 none; 10 rows of 16 bytes" in md
 
 
+@needs_timing
 def test_main_prints_the_values_used_and_writes_the_report(tmp_path, monkeypatch, capsys):
     pytest.importorskip("torch")
     monkeypatch.setattr(subprocess, "run", fake_timers())
