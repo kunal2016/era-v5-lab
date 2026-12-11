@@ -974,9 +974,8 @@ def _train(args) -> dict:
     start_step, prior_s, prior_peak = 0, 0.0, 0
     t0 = 0.0  # set below, once a resume has told us how long the earlier sessions trained
 
-    def trainer_state(done: int, exposure: bool = True) -> dict:
-        """What a resume needs beyond the model, the optimizer and the global random generators. exposure=False leaves the ledger alone (no
-        checkpoint is prepared): Team 7's next-batch check hashes this state, and a ledger checkpoint id is new on every call."""
+    def trainer_state(done: int) -> dict:
+        """What a resume needs beyond the model, the optimizer and the global random generators."""
         st = {"step": done, "optim_seconds": opt.optim_seconds, "optim_steps": opt.steps, "rng": rng.getstate(),
               "order": list(order), "log": list(log), "elapsed_s": time.perf_counter() - t0,
               "peak_bytes": max(prior_peak, torch.cuda.max_memory_allocated(device)) if on_cuda else 0}
@@ -984,10 +983,14 @@ def _train(args) -> dict:
             st["dt_steps"] = [layer.current_step for _, layer in dtmask.masked_layers(lm)]
         if "writeback_step1" in report:
             st["writeback_step1"] = report["writeback_step1"]
-        if _EXPOSURE is not None and exposure:   # the ledger checkpoint and this state are made together; the state names it
-            _EXPOSURE.checkpoint(f"state{done}")
+        if _EXPOSURE is not None:   # V9-PT-001: capture is PURE. The ledger checkpoint is prepared once per save request (prepare_exposure), and this state names it
             st["exposure"] = _EXPOSURE.state()
         return st
+
+    def prepare_exposure(done: int) -> None:
+        """One ledger checkpoint per explicit model save, made BEFORE the state is captured so that the state names it (V9-PT-001)."""
+        if _EXPOSURE is not None:
+            _EXPOSURE.checkpoint(f"state{done}")
 
     def apply_trainer_state(st: dict) -> None:
         if args.method == "dt":  # each mask's schedule position sets alpha and is not a tensor of the model's state
@@ -1090,6 +1093,7 @@ def _train(args) -> dict:
                 and time.perf_counter() - cap_t0 > args.max_train_seconds
             if save_every and step + 1 < args.steps and (capped or (step + 1) % save_every == 0):
                 bench.sync(device)
+                prepare_exposure(step + 1)
                 if team7 is not None:
                     team7.save(step + 1, "time_cap" if capped else "interval", sum(r["targets"] for r in log))
                 else:
@@ -1099,7 +1103,7 @@ def _train(args) -> dict:
                                 "py_random": random.getstate(), "torch_rng": torch.get_rng_state(),
                                 **trainer_state(step + 1), **extra}, tmp)
                     os.replace(tmp, ckpt)
-                    if _EXPOSURE is not None:   # the state is on disk: its prepared ledger checkpoint is now the durable parent (V8-PK-003)
+                    if _EXPOSURE is not None:   # V9-PT-001: the local file is durable now: its ledger checkpoint becomes the accepted parent
                         _EXPOSURE.confirm()
             if capped:
                 report["stopped_early"] = {"after_step": step + 1, "cap_seconds": args.max_train_seconds}
@@ -1357,8 +1361,8 @@ class _Team7Resume:
             config_path=str(args.adapter_config), verify_mode="full", frozen_keys=tuple(frozen_keys),
             code_paths=tuple(sorted({str(c.resolve()) for c in code})))
         self.saved_steps: list[int] = []
+        self._ledger_ck: dict[int, str] = {}
         self._step, self._loaded = 0, None  # the update the loader state belongs to; the state a restore applied
-        self._unconfirmed = False           # a save was accepted whose commit has not been confirmed yet
 
     # ---- Team 7's loader contract
     def state_dict(self) -> dict:
@@ -1377,10 +1381,10 @@ class _Team7Resume:
 
     def next_batch_id(self) -> dict:
         """The next update's rows, found on copies of the order and its generator, and a hash of the live trainer
-        state (all of it but elapsed time, peak memory and the exposure ledger state). Team 7 compares both after a restore, so a state
-        that was loaded but not applied is refused."""
-        st = self.capture(self._step, exposure=False)   # the exposure lineage is checked by the guard's own restore, not by this hash
-        live = {k: v for k, v in st.items() if k not in ("elapsed_s", "peak_bytes")}
+        state (all of it but elapsed time, peak memory and the exposure ledger block). Team 7 compares both after a restore, so a state that was
+        loaded but not applied is refused."""
+        st = self.capture(self._step)
+        live = {k: v for k, v in st.items() if k not in ("elapsed_s", "peak_bytes", "exposure")}   # exposure: after a restore its parent is the restored checkpoint, so hashing it refused every budgeted Team 7 resume (exit 78); ExposureGuard.restore checks ledger id and identity
         trainer = hashlib.sha256(json.dumps(live, sort_keys=True).encode()).hexdigest()  # before the order grows
         rng = random.Random()
         rng.setstate(st["rng"])
@@ -1413,12 +1417,13 @@ class _Team7Resume:
         return None if info is None else self._loaded
 
     def _check_commit(self) -> None:
-        if not self.ck.wait():   # the stop reaches run(), whose fail() rolls the ledger back to the last confirmed parent
+        if not self.ck.wait():
             self._stop(self.ckpt.EXIT_FATAL if self.ck.fenced else self.ckpt.EXIT_RETRY,
                        f"Team 7 commit failed for run id {self.run_id} at step {self.saved_steps[-1]}")
-        if self._unconfirmed and _EXPOSURE is not None:   # V8-PK-003: the upload committed, so its prepared ledger checkpoint becomes
-            _EXPOSURE.confirm()                            # the durable parent (reconciled here, at the next save and at finish)
-        self._unconfirmed = False
+        if _EXPOSURE is not None and self.saved_steps and _EXPOSURE.prepared():   # V9-PT-001: the commit is acknowledged: confirm the newest save's ledger checkpoint
+            ck = self._ledger_ck.get(self.saved_steps[-1])
+            if ck is not None and ck in _EXPOSURE.prepared():
+                _EXPOSURE.confirm(ck)
 
     def save(self, step: int, reason: str, tokens: int) -> None:
         self._check_commit()  # the previous upload runs in the background: stop if it did not commit
@@ -1436,7 +1441,8 @@ class _Team7Resume:
             self._stop(self.ckpt.EXIT_FATAL, f"Team 7 save refused at step {step} ({type(e).__name__}): {e}")
         if saved:
             self.saved_steps.append(step)
-            self._unconfirmed = True   # committed in the background: confirmed by the next _check_commit, never on request alone
+            if _EXPOSURE is not None and _EXPOSURE.prepared():
+                self._ledger_ck[step] = _EXPOSURE.prepared()[-1]   # the ledger checkpoint this save carries; confirmed once the commit is acknowledged
         elif reason == "time_cap":  # stopping here would lose the work since the last commit
             self._stop(self.ckpt.EXIT_FATAL, f"Team 7 skipped the save at the time cap (step {step}, local disk short): "
                                              "the work since the last commit is not saved")
