@@ -196,7 +196,9 @@ class ExposureGuard:
         return rid
 
     def _spent_reserved(self):
-        t = self.ledger.totals()
+        """The two maintained counters, through the cheap summary (V10-PF-001). This runs on every paid update, so it must not scan the event history:
+        totals() sums every committed event and builds the dimension reports, which belong to reports and recovery, not to this path."""
+        t = self.ledger.summary()
         return int(t["processed"]), int(t["reserved"])
 
     def _authority_check(self) -> None:
