@@ -1,21 +1,13 @@
 # Run report: Training Data: Indian-language and Code-adjacent Text (first draft)
 
-**Date:** 9 Dec 2026
+**Date:** 11 Dec 2026
+**Owner of this section:** Data B, with Evaluation for "Indian-language share and the romanised cap"
+**Outline:** `report/report_outline.md`
 
-**Owner of this section:** Data B, with Evaluation
+The text between the horizontal lines below is the section. Each part ends with the files on `main` that its text
+cites. The review record after the section is for the pull request only.
 
-**Status:** empty. Data B members write each part below. Each part lists the files on `main` that its text can cite.
-
-How to write this section (`report/report_outline.md` and `style/style_guide.md`):
-
-- Write only about work that is done.
-- Write `[number: waiting for TSAI]` in place of a number that TSAI has not approved.
-- Name teams only. Do not name any person.
-- Add a row to the claim table of `report/report_outline.md` for each claim, with its evidence file.
-- Run `python teams/11-release/style/check_style.py <this file>` until it gives 0 errors.
-
-The three Data B model card texts are reviewed and merged. Each one has a table that says where each statement comes
-from: `teams/02-data-b/model_card/training_data.md`, `data_cleaning.md` and `licence_attribution.md`.
+---
 
 ## Training Data: Indian-language and Code-adjacent Text
 
@@ -77,7 +69,7 @@ Evidence on `main`:
   revisions, files, sizes and licences.
 - `teams/02-data-b/supply/new_langs_v1.md`: sources for the scheduled languages that corpus v1 lacked (#1223).
 - `teams/02-data-b/supply/supply_v1.md`: unique tokens per Indian language.
-- `teams/02-data-b/supply/caps_1t_v1.md`: the per-source caps for the first trillion tokens (#1406).
+- `teams/02-data-b/supply/caps_1t_v1.md`: the per-source caps for the first [number: waiting for TSAI] tokens (#1406).
 - `teams/02-data-b/indic_sources_v1.md`: new Indic sources and the licence decision for each.
 - `teams/02-data-b/audit/lang_label_check.md`: the language labels of packs that share a script, with reader checks.
 - `teams/02-data-b/translation/quality_v1.md` and `agreement_v1.md`: native readers rate the translated text.
@@ -85,12 +77,19 @@ Evidence on `main`:
 ### Cleaning rules and reader checks
 
 Data B wrote cleaning rules for defects such as hidden characters and words cut before a vowel sign. Data A's
-pipeline applies each rule to the packs where readers found the defect. Data B tested rules on each pack's gold
-set, a set of valid documents used to check whether a rule changes or drops good text.
+pipeline runs the Data B rules of its cleaning spec, each only on the packs where readers found its defect. Some
+rules stay out of the spec, and the later rules for invisible spaces wait for readers (see Limitations).
 
-At Gate 3, native readers checked samples from the cleaned Indic shards. Data B compared the reported defects with
-the raw text and found that most were already present in the source. The audit also found a rule that deleted a
-valid list from a Bengali tutorial. Data A switched off that rule in the cleaner update in [#1590](https://github.com/theschoolofai/era-v5-lab/pull/1590).
+Data B and Data A tested each rule on the gold set of the packs that it acts on. A gold set holds documents that two
+readers marked clean, so a rule that changes or drops one of them harms good text. No Data B rule acts on the
+Malayalam, Odia or part of the Tamil text, because those packs had no gold set. In the harm check of cleaner v1.5, one
+rule, `DB-C6-001`, changes some gold documents of one Telugu pack.
+
+At Gate 3, native readers checked samples of most of the cleaned Indic shards. Data B compared the reported defects
+with the raw text and found that most were already present in the source. The audit found rules that harmed
+valid text. One removed Sanskrit verse numbers, and [#767](https://github.com/theschoolofai/era-v5-lab/pull/767)
+fixed it. Another deleted a valid list from a Bengali tutorial. TSAI switched that rule off in cleaner v1.5, the
+cleaner that the data run pins ([#1590](https://github.com/theschoolofai/era-v5-lab/pull/1590), 7 Dec 2026).
 
 Evidence on `main`:
 
@@ -104,6 +103,10 @@ Evidence on `main`:
   (#568).
 - `teams/02-data-b/audit/rotation_*.md`: the rotation members' checks.
 - #1590: cleaner v1.5 switched off the Data B rule `DB-C5-007`, which deleted a valid Bengali bullet list.
+- `teams/01-data-a/spec_v1_5/clean.py`: the cleaner that the data run pins, with the packs of each rule (`SCOPE`) and
+  the rules switched off (`DISABLED_RULES`).
+- `teams/01-data-a/jobs/logs/2026-12-07-v15-preflight/harm_summary_v1_5.csv`: the harm check of cleaner v1.5 on each
+  pack's gold set.
 
 ### Script safety
 
@@ -119,9 +122,9 @@ Each Indian-language rule must leave the text in Unicode normalisation form C (N
 Rules that add a ZWJ by design stayed out of the first cleaning spec, because TSAI kept the joiner check of Gate 2 for it.
 TSAI also ruled on 5 Nov 2026 that a visarga used as a colon is clean text.
 So no rule converts between a visarga and a colon, in either direction.
-Data B took out the rules whose only job was this change ([rules README](../../02-data-b/indic_rules/README.md)).
+TSAI's review on [#240](https://github.com/theschoolofai/era-v5-lab/pull/240) took out every rule that made this change ([rules README](../../02-data-b/indic_rules/README.md)).
 Neither kind of rule is in cleaner v1.5, the cleaner that the run of record pins.
-In other rules, Data B took the visarga out of the signs that the rule deletes or joins to the word before.
+In some other rules, Data B took the visarga out of the signs that the rule deletes or joins to the word before.
 
 #### Tests on every rule
 
@@ -129,7 +132,7 @@ Data B's tests run each Indian-language rule of the first spec on made-up text i
 A rule fails if a word that it keeps loses or gains a joiner, or if a text that it fixes is no longer NFC.
 It also fails if the number of nukta signs changes, or if a second run changes the text again.
 All [number: waiting for TSAI] rules of the first spec passed on 6 Nov 2026 ([rule tests](../../02-data-b/indic_rules/test_indic_rules.py)).
-Data B also broke some rules on purpose, and the tests caught each of them.
+Data B also tried the tests on made-up rules, some broken on purpose, and the tests caught each broken one.
 Most rules found nothing to fix in the made-up text, so for those rules the tests show little.
 
 #### Counts in the first token shards
@@ -146,10 +149,10 @@ The shards came from a later run without that step.
 #### The cleaner of the main run
 
 Data A traced each change to a joiner by the cleaner, one rule at a time ([trace](../../01-data-a/jobs/logs/2026-12-05-raw-byte-chars/README.md)).
-The trace covered every sample document with a joiner in the Indian-language and code-adjacent packs.
+The trace ran cleaner v1.3 on every document with a joiner in the Indian-language and code-adjacent packs of tokenizer sample v0 ([#1463](https://github.com/theschoolofai/era-v5-lab/pull/1463)).
 No rule removed a joiner on its own, and no rule added one.
-The Indian-language rules of cleaner v1.5 are the same code as in the traced cleaner, v1.3.
-Cleaner v1.5 also switches off one Data B rule, as Cleaning rules and reader checks describes.
+The Indian-language rules of cleaner v1.5 are the same code as in the traced cleaner, v1.3 ([trace](../../01-data-a/jobs/logs/2026-12-05-raw-byte-chars/README.md), the table of cleaners).
+Cleaner v1.5 also switches off Data B's rule `DB-C5-007` ([#1590](https://github.com/theschoolofai/era-v5-lab/pull/1590)).
 
 #### Reader checks
 
@@ -162,12 +165,14 @@ In the reader audit, the only rows about missing joiners were words that the raw
 The service that supplied the Hindi, Sanskrit and Marathi names for KE2 dropped every joiner from them.
 Data B read each name again from the Wikidata API, which keeps the joiners, and put them back ([#1409](https://github.com/theschoolofai/era-v5-lab/pull/1409)).
 No other character changed.
+The Marathi names still wait for a Marathi reader, and the lab does not use them until one has checked them ([name lists](../../02-data-b/mix/ke2_names_misspell_hi_sa_mr_v1.md)).
 
 #### Limits
 
 The shard counts cover the sample shards of Gate 3, not the shards of the main run.
 Most Indian-language packs held few or no joiners in the sample, so the counts test joiners mainly in Hindi text.
 A joiner that leaves with removed text is counted, not judged. Readers judged removed text only in the documents that they read.
+The packs added after sample v0 were measured only in part by the trace.
 Cleaner v1.5 has no Data B rule that removes the zero width space from Hindi text.
 
 Evidence on `main`:
@@ -176,18 +181,20 @@ Evidence on `main`:
   code uses NFC only, never NFKC.
 - `teams/02-data-b/indic_rules/README.md`: the kinds of harm each rule is checked for, among them a text that is no
   longer NFC.
-- `teams/02-data-b/audit/rotation_ANkumar-ai.md`: a code-point check of script damage, with a reader check.
+- `teams/02-data-b/audit/rotation_*.md`: the rotation members' code-point checks of script damage, with a reader check.
+- `teams/02-data-b/mix/ke2_names_misspell_hi_sa_mr_v1.md`: the KE2 name lists, and the Marathi rows that wait for a reader.
 - #1409: restores the ZWJ and ZWNJ that a query service dropped from the KE2 name lists.
 
 ### Indian-language share and the romanised cap
 
 **The 8% share.** TSAI decided on 16 Nov 2026 that Indian-language text in its own script is a fixed 8% of every
-training batch. The lab has no data selector, so the share holds in each batch, not only on average.
+training batch. Gate 3 confirmed it on 21 Nov 2026. The lab has no data selector, so the share holds in each batch, not only on average.
 
 **The split across languages.** Data B split the 8% across the Indian languages of corpus v1. Each language gets a
 floor of [number: waiting for TSAI] points of the 8%. The rest is shared in proportion to each language's tokens in
-the cleaned training shards. A split by tokens alone mostly counts packs, not languages. The floor keeps every
-language with clean text in every batch, even a language with only one pack.
+the cleaned training shards. Data B proposed the floor on 16 Nov 2026, on the sample shards, where a split by tokens
+alone mostly counted packs, not languages. The floor keeps every language with clean text in every batch, even a
+language with only one pack.
 
 TSAI ruled on the split on 28 Nov 2026. The translated Sangraha packs count inside the 8%. The floor
 stays, as Data B wrote it. Only the packs staged for corpus v1 count. Data B then ran the split again on the corpus v1 training shards,
@@ -203,26 +210,31 @@ also set the rules for the cap:
 - A document counts as romanised when most of its words are romanised. A native-script article with one romanised
   heading stays a native document.
 - When a language is over the cap, the cap drops whole romanised documents, chosen at random with a fixed seed.
-  Nothing is transliterated, and no passage is cut out of a document.
+  The cap itself transliterates nothing and cuts no passage out of a document.
 
 **The detector.** To find romanised passages, Data B compared a list of romanised words with IndicLID. IndicLID is a
 published language-identification model for Indian languages. Data B tested both against
 reader labels and against the gold sets. Both readers of every gold document marked it clean, so any flag on one is a
-false alarm. The word list flagged no gold document, and IndicLID flagged some. So Data B chose the word list, as TSAI's
-rule asks. Every setting of IndicLID that Data B tried flagged at least one gold document.
+false alarm. Data B scored the tools on whether a document contains romanised text, which is what the readers marked.
+At that level, the word list flagged no gold document, and IndicLID flagged some. So Data B chose the word list, as
+TSAI's rule asks. Every setting of IndicLID that Data B tried flagged at least one gold document. At the cap's own
+level, a document that is mostly romanised, neither tool flagged a gold document.
 
 **The cap on corpus v1.** Data B ran the detector over every Indian-language training shard of corpus v1. It found
 [number: waiting for TSAI] romanised documents. No language came near the cap, so the cap dropped no document. Few
-romanised documents are expected: each pack is a one-language part of its source, chosen by language labels upstream.
+romanised documents are expected. Each pack is a one-language part of its source, chosen by language labels upstream.
+Before the cap, the cleaner also removes romanised lines from the Hindi packs and the Sanskrit FineWeb-2 pack.
 The cap guards against sources that the lab adds later.
 
 The same run labels every document. The labels are native, code-mixed with English, mostly English, other text in
-Latin letters, and romanised. The labels drop nothing: they record each document's class, with ids and counts only. Text mixed with
-English is [number: waiting for TSAI] of the Indian-language tokens.
+Latin letters, and romanised. The labels drop nothing: they record each document's class, with ids and counts only.
+Documents labelled code-mixed hold [number: waiting for TSAI] of the Indian-language tokens. Data B set the threshold
+for this label; TSAI has no rule for code-mixed text.
 
 **What the checks do not show.** The word list misses romanised words that are not on it, so the romanised counts are
-a lower bound. No test document was mostly romanised, so the detector's recall at the cap's level is not measured. The
-code-mixing count sees only English in Latin letters. It does not count English words written in an Indian script.
+a lower bound. Its recall on the readers' labels is [number: waiting for TSAI]. The readers marked any romanised text,
+not mostly romanised documents, and neither tool found a mostly romanised test document. So the detector's recall at
+the cap's level is not measured. The code-mixing count sees only English in Latin letters. It does not count English words written in an Indian script.
 
 Evidence on `main`:
 
@@ -232,12 +244,38 @@ Evidence on `main`:
   corpus v1.
 - `teams/02-data-b/romanised/romanised_policy_v1.md`: how romanised Indian-language text is measured, and TSAI's cap.
 - `teams/02-data-b/romanised/eval_v2.md`: the romanised detector tested against reader labels.
+- `teams/02-data-b/romanised/eval_v2_indiclid_variants.md`: every IndicLID setting that Data B tried, on the same test.
+- `teams/01-data-a/spec_v1_5/clean.py`: the cleaner rules that remove romanised lines (`DB-D2-002`, `DB-D2-003`).
 - `teams/02-data-b/romanised/romanised_cap_v3.md` and `romanised_cap_corpus_v1.md`: the cap and code-mixing on the
   corpus v1 Indic shards.
 
 ### Code-adjacent text
 
-[text: waiting for Data B]
+**The sources.** Each code-adjacent source is one pack: commit messages from CommitPackFT, Kaggle notebooks, and Stack
+Exchange posts from the StarCoder2 extra data. The source list pins each one to a revision, with its files, size and
+licence. The commit files are JSON Lines, not Parquet.
+
+**What readers found.** In week 1, readers labelled samples of each pack with a shared list of data problems. Commit
+messages are mostly clean. Their main problem is the e-mail addresses of commit authors, in author and sign-off lines.
+Long licence headers also repeat in many commits. Many notebooks hold text that is not part of the work, such as
+headers, links and leftover template text. Every post has format markers left in its text. Some posts also hold HTML
+tags, carry a thread from another question, or repeat in other posts.
+
+**The gold set.** Only the commits pack has a gold set: documents that two readers marked clean (#233). Data A's harm
+tests of the cleaner use it. The notebooks and the posts have no gold set, so no harm test covers them.
+
+**Cleaning.** The data pipeline pins Data A's cleaner v1.5 (#1590). It gives the code-adjacent packs no rules of
+their own. Shared rules run on every pack. One replaces e-mail addresses with a placeholder, but keeps reserved example
+domains. Another replaces secret keys, such as GitHub tokens and private keys. On the commits, a further shared rule
+masks e-mail addresses and never drops a document. TSAI ruled on 29 Nov 2026 that, for corpus v1, packs with no rule
+of their own pass with the universal rules only (#1037).
+
+**Limits.** No cleaning rule removes the licence headers, the notebook template text or the format markers of the
+posts. Before corpus v2, TSAI's ruling asks for a pack rule for each such pack, or a written reason why none is needed.
+Data B's caps of 4 Dec 2026 show the lane short of its share of the first [number: waiting for TSAI] tokens (#1406).
+At the read limit, its packs give [number: waiting for TSAI] of the [number: waiting for TSAI] tokens it needs. The
+source registry that TSAI added on 7 Dec 2026 holds the notebooks and the posts: a held source does not train (#1594).
+It admits the commits as a pilot, which trains only up to a size ceiling.
 
 Evidence on `main`:
 
@@ -246,52 +284,80 @@ Evidence on `main`:
 - `teams/02-data-b/supply/source_list_v1.md`: the code-adjacent sources.
 - `teams/02-data-b/supply/non_parquet_v1.md`: the source rows that are not Parquet, with their largest file.
 - `teams/02-data-b/gold/cadj-commits_gold.csv`: the gold set of the commits pack.
+- `teams/01-data-a/spec_v1_5/clean.py` and `teams/02-data-b/pipeline/pins_v1.json`: the cleaner that the data pipeline
+  pins (#1590). It has no rules of its own for the code-adjacent packs, and its shared rules mask e-mail addresses and
+  secret keys.
+- `teams/01-data-a/spec_v1_3/sheets/specv1_3.md`, section "Combined validation": Data A's harm test uses the gold set of
+  the commits pack.
+- `teams/02-data-b/supply/new_sources_v1.md`: TSAI's ruling of 29 Nov 2026 on the packs with no rule of their own
+  (#1037).
+- `teams/02-data-b/supply/caps_1t_v1.md`: the caps of the code-adjacent lane, and its shortfall (#1406).
+- `teams/02-data-b/registry/source_registry_v1.csv`: TSAI's source registry, with the notebooks and the posts on hold
+  and the commits a pilot (#1594).
 
 ### Limitations
 
 The checks in this section have limits. Data B records each one below, with the file that shows it.
 
 **Readers for the new languages.** No Data B member reads Punjabi, Assamese, Nepali, Maithili, Konkani, Dogri, Bodo
-or Manipuri. Data B's plan asks the class for one native reader per language, who reads a random sample of each pack.
-Until a reader has done so, the pack is marked "not reader-checked" (`supply/new_langs_v1.md`, section 4). The
-language tools have no label for Maithili, Dogri, Bodo or Manipuri. For these languages, a reader is the only
-language check.
+or Manipuri. Data B's plan asks the class for one native reader per new language, who reads a random sample of each
+pack (`supply/new_langs_v1.md`, section 4). TSAI's go for the Punjabi and Assamese packs keeps this check open
+([#1223](https://github.com/theschoolofai/era-v5-lab/pull/1223#issuecomment-7454073523)). Until it is done, a pack is
+marked "not reader-checked". Data B's language-ID check does not map Maithili, Dogri, Bodo or Manipuri. For these
+languages, a reader is the only language check.
 
 **Packs with no gold set.** Data B tests a cleaning rule for harm on a gold set, and a gold set needs two readers. The
 Malayalam, Odia and translated Tamil packs have one reader each, so they have no gold set (`gold/gold_coverage.csv`).
 TSAI ruled that these packs pass into corpus v1 with the universal rules only, marked "not testable"
-(`audit/no_shard_check_v1.md`). Before corpus v2, each pack needs a pack rule or a written reason why it needs none.
-Data B's stop-word lists for these languages still wait for a native reader's check.
+(`audit/no_shard_check_v1.md`, [#1037](https://github.com/theschoolofai/era-v5-lab/pull/1037)). In cleaner v1.5, which
+the data run uses, only the shared cards run on them. Before corpus v2, each pack needs a pack rule or a written
+reason why it needs none.
+The stop-word lists that the no-shard check uses for these languages still wait for a native reader's check.
 
-**Rules that wait for readers.** Data B wrote two rules for invisible spaces in Indian-language text (#1529). The first
+**Rules that wait for readers.** Data B wrote rules for invisible spaces in Indian-language text (#1529). The first
 removes stray zero width spaces. The second removes the narrow no-break space before the Nepali danda, the full stop
 of Devanagari. TSAI decided that the first rule goes into the cleaner only for packs whose second-reader check has
-passed. The Nepali rule waits for a Nepali reader. Packs in Punjabi, Bodo, Dogri, Nepali, Konkani and Maithili still
-have no reader for these rules. Until the rules move in, the data run uses cleaner v1.5, which has neither rule.
+passed. The Nepali rule waits for a Nepali reader. Both rules move in together, in one later pin move. As of
+10 Dec 2026, packs in Punjabi, Bodo, Dogri, Nepali, Konkani and Maithili still have no reader for these rules. Until
+the rules move in, the data run uses cleaner v1.5, which has neither rule.
+
+**Copies across sources.** The sources of the new languages draw on the same web and news sites. So a document can be
+in more than one pack (`supply/new_langs_v1.md`). Data B's stream does not run the cross-part dedup stages
+(`pipeline/stream_v1.md`), and MinHash is off for the run of record
+([#1582](https://github.com/theschoolofai/era-v5-lab/pull/1582)). So copies across packs may stay in the data run.
 
 **A quality score that is only a proposal.** Data B proposed a quality score for Indian-language text. It combines
 language identification, script purity, perplexity under a small model and the share of boilerplate lines. Data B
 scored it on the sample only. It is not a pipeline stage, and nothing in the pipeline calls it
 (`quality/indic_quality_v1.md`). The score also cannot catch fluent machine-translated text.
 
-**Checks on the sample.** Data B ran the checks above on sample shards, not on the shards of the main run.
+**Checks on the sample.** Data B ran these checks on samples, not on the parts of the data run. The samples are
+sample v0, the diagnosis packs and Hub samples of the new sources.
 
 Evidence on `main`:
 
 - `teams/02-data-b/supply/new_langs_v1.md`, section 4: the native-reader plan for the new languages.
 - `teams/02-data-b/audit/no_shard_check_v1.md`: the function-word lists still need a native reader's check.
 - `teams/02-data-b/quality/indic_quality_v1.md`: a proposed quality score, not a pipeline stage.
+- `teams/02-data-b/pipeline/stream_v1.md`: the stages that Data B's stream runs per part, and the cross-part stages it
+  leaves to Team 1 and TSAI.
+- #1529: TSAI's decision on the rules for invisible spaces.
 
-## Review record (remove before publishing)
+---
 
-| Part | Owner team | Source | Lead OK |
+## Review record (remove this section before publishing)
+
+This record is public, like the rest of the pull request. It holds only yes or no and links to public pull requests.
+Each part was written as a pull request to the branch of this pull request, and reviewed there against `main`.
+
+| Part | Owner team | Written and reviewed in | Lead OK |
 |---|---|---|---|
-| Sources and language checks | Data B | `teams/02-data-b/supply/` | Data B: pending |
-| Cleaning rules and reader checks | Data B | `teams/02-data-b/indic_rules/`, `filters/`, `audit/` | Data B: pending |
-| Script safety | Data B | `teams/02-data-b/filters/README.md` | Data B: pending |
-| Indian-language share and the romanised cap | Data B, Evaluation | `teams/02-data-b/mix/`, `romanised/` | Data B and Evaluation: pending |
-| Code-adjacent text | Data B | `teams/02-data-b/model_card/` | Data B: pending |
-| Limitations | Data B | `teams/02-data-b/supply/new_langs_v1.md` | Data B: pending |
+| Sources and language checks | Data B | [shankarpandala/era-v5-lab#3](https://github.com/shankarpandala/era-v5-lab/pull/3) | Data B: yes |
+| Cleaning rules and reader checks | Data B | [shankarpandala/era-v5-lab#6](https://github.com/shankarpandala/era-v5-lab/pull/6) | Data B: yes |
+| Script safety | Data B | [shankarpandala/era-v5-lab#4](https://github.com/shankarpandala/era-v5-lab/pull/4) | Data B: yes |
+| Indian-language share and the romanised cap | Data B, Evaluation | [shankarpandala/era-v5-lab#7](https://github.com/shankarpandala/era-v5-lab/pull/7) | Data B: yes. Evaluation: yes, with fixes, all made |
+| Code-adjacent text | Data B | this pull request | Data B: yes |
+| Limitations | Data B | [shankarpandala/era-v5-lab#5](https://github.com/shankarpandala/era-v5-lab/pull/5) | Data B: yes |
 
 - [ ] Team leads reviewed the draft text.
 - [ ] Release checked the text and evidence.
