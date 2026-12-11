@@ -9,6 +9,7 @@ from pathlib import Path
 UP = Path(__file__).resolve().parents[1]
 SCRIPT = UP / "second_pack_cleanup.sh"
 START = UP.parent / "start_workers.sh"
+LAUNCH = UP.parent / "worker_launch.sh"
 
 
 def sh(cwd, body, env=None, timeout=90):
@@ -92,6 +93,67 @@ _lease_exit_trap 143
         r = sh(self.root, body)
         self.assertIn("LEASE_KEPT", r.stdout, r.stdout + r.stderr)
         self.assertIn("NO_TERMINAL_STATE", r.stdout, r.stdout + r.stderr)
+
+
+GATED = '''
+source "{launch}"
+HB={hb}
+'''
+
+
+class LaunchBarrier(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.root = Path(self._td.name)
+        self.logd = self.root / "logs"
+        self.logd.mkdir()
+        self.hb = self.root / "hb.txt"
+
+    def tearDown(self):
+        subprocess.run(["pkill", "-f", str(self.hb)], capture_output=True)
+        self._td.cleanup()
+
+    def run_launch(self, pre=""):
+        body = (GATED.format(launch=LAUNCH, hb=self.hb) + pre +
+                f'launch_gated {self.logd} w1 {self.logd}/w1.log bash -c "while :; do echo x >> $HB; sleep 0.1; done" && echo LAUNCHED || echo REFUSED_$?\n'
+                'sleep 0.8\n')
+        return subprocess.run(["bash", "-c", "set -uo pipefail\n" + body], capture_output=True, text=True, timeout=60)
+
+    def beats(self):
+        return len(self.hb.read_text().splitlines()) if self.hb.exists() else 0
+
+    def test_a_normal_launch_records_the_pid_and_the_start_identity_and_the_worker_runs(self):
+        r = self.run_launch()
+        self.assertIn("LAUNCHED", r.stdout, r.stdout + r.stderr)
+        self.assertTrue((self.logd / "w1.pid").is_file() and (self.logd / "w1.pid.start").read_text().strip())
+        self.assertGreater(self.beats(), 0)
+
+    def test_a_failed_start_identity_write_stops_the_gated_worker_before_it_does_any_work(self):
+        r = self.run_launch("ps() { return 1; }\n")                     # the start identity cannot be read
+        self.assertIn("REFUSED_3", r.stdout, r.stdout + r.stderr)
+        self.assertEqual(self.beats(), 0, "the worker ran although its identity was never recorded")
+        self.assertFalse((self.logd / "w1.pid").exists() or (self.logd / "w1.pid.start").exists())
+
+    def test_a_failed_pid_write_stops_the_gated_worker_before_it_does_any_work(self):
+        (self.logd / "w1.pid.tmp").mkdir()                               # the pid file cannot be written
+        r = self.run_launch()
+        self.assertIn("REFUSED_3", r.stdout, r.stdout + r.stderr)
+        self.assertEqual(self.beats(), 0)
+
+    def test_a_missing_or_empty_start_identity_is_never_signalled_and_keeps_the_lease(self):
+        other = subprocess.Popen(["sleep", "60"])
+        try:
+            (self.logd / "w1.pid").write_text(f"{other.pid}\n")             # a legacy pid file: no start identity
+            work = self.root / "out" / "w" / "logs"
+            work.mkdir(parents=True)
+            body = (f'log() {{ :; }}\nsource "{SCRIPT}"\nstop_owned_workers "{self.logd}" && echo STOPPED || echo KEPT\n')
+            r = subprocess.run(["bash", "-c", "set -uo pipefail\n" + body], cwd=self.root, capture_output=True, text=True,
+                               env=dict(os.environ, START_WORKERS=str(START), WORK_ROOT="out/w", LOG_DIR=str(self.logd), STOP_GRACE="1"))
+            self.assertIn("KEPT", r.stdout, r.stdout + r.stderr)
+            self.assertIsNone(other.poll(), "a process with no recorded identity was signalled")
+        finally:
+            other.kill()
+            other.wait()
 
 
 if __name__ == "__main__":

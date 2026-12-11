@@ -621,14 +621,24 @@ def extract_subpart(f, dest):
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".tmp")
+    # V5-PA-001: the selected row groups are streamed into the output file ONE AT A TIME, so the decoded memory is one row group, not the whole selection
+    rows = 0
     with open_source(f["url"], f["bytes"]) as src:
         pf = pq.ParquetFile(src)
         if pf.metadata.num_row_groups <= last:
             raise ValueError(f"{f['url']}: has {pf.metadata.num_row_groups} row groups, the queue asks for {first}-{last}")
-        table = pf.read_row_groups(list(range(first, last + 1)))
-    if f.get("rows") is not None and table.num_rows != f["rows"]:
-        raise ValueError(f"{f['url']}: row groups {first}-{last} hold {table.num_rows} rows, the queue says {f['rows']}")
-    pq.write_table(table, tmp, compression="zstd")
+        writer = pq.ParquetWriter(tmp, pf.schema_arrow, compression="zstd")
+        try:
+            for i in range(first, last + 1):
+                group = pf.read_row_group(i)
+                rows += group.num_rows
+                writer.write_table(group)
+                del group
+        finally:
+            writer.close()
+    if f.get("rows") is not None and rows != f["rows"]:
+        Path(tmp).unlink(missing_ok=True)
+        raise ValueError(f"{f['url']}: row groups {first}-{last} hold {rows} rows, the queue says {f['rows']}")
     os.replace(tmp, dest)
 
 
@@ -757,15 +767,116 @@ def _hub_url(r):
     return r.get("url") or f"https://huggingface.co/datasets/{r['hub_id']}/resolve/{r['revision']}/{r['path']}"
 
 
+_SHARED_PLANS = {}   # V5-PF-001: one footer-plan cache per footer reader for the whole process, shared by canonical and selected planning
+
+
+def _plan_cache(footers):
+    key = (id(getattr(footers, "__self__", None)), id(getattr(footers, "__func__", footers)))   # a bound method is a new object on every access
+    plans = _SHARED_PLANS.setdefault(key, {"__reader__": footers})   # the reader is held here so its id cannot be reused by another object
+    return plans
+
+
+_DISK = {}   # path -> [data, dirty]: the disk cache is read once per process and written once per planning call
+
+
+def _disk_plans():
+    """V5-PF-001: the footer plans of earlier processes. FOOTER_PLAN_CACHE names a JSON file; a plan is keyed by the source url, bytes, sha256 and the
+    split policy, so a changed source or policy is a different key and is read again. An unreadable or foreign file is ignored (the footers are read)."""
+    path = os.environ.get("FOOTER_PLAN_CACHE")
+    if not path:
+        return None, {}
+    if path not in _DISK:
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            _DISK[path] = [data if isinstance(data, dict) else {}, False]
+        except (OSError, ValueError):
+            _DISK[path] = [{}, False]
+    return path, _DISK[path][0]
+
+
+def _flush_disk_plans():
+    """Write the disk cache once, if a plan was added (merged with what another build wrote meanwhile, an atomic rename)."""
+    for path, (data, dirty) in list(_DISK.items()):
+        if not dirty:
+            continue
+        try:
+            current = json.loads(Path(path).read_text(encoding="utf-8"))
+            current = current if isinstance(current, dict) else {}
+        except (OSError, ValueError):
+            current = {}
+        current.update(data)
+        tmp = Path(path).with_name(Path(path).name + f".tmp{os.getpid()}")
+        try:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(current, sort_keys=True), encoding="utf-8")
+            os.replace(tmp, path)
+            _DISK[path] = [current, False]
+        except OSError:
+            tmp.unlink(missing_ok=True)
+
+
+PLAN_POLICY = "plan-v3"   # bump when split_row_groups or the envelope changes: older cached plans are then a different key and are read again
+
+
+def _plan_envelope(plan):
+    """The disk form of a plan: the ranges plus what a truncated or shifted plan cannot match (row group count, total rows, total compressed bytes) and a digest of
+    all of it (V8-PF-001)."""
+    body = {"v": PLAN_POLICY, "ranges": [list(map(int, x)) for x in plan], "groups": int(plan[-1][1]) + 1, "rows": sum(int(x[3]) for x in plan),
+            "bytes": sum(int(x[2]) for x in plan)}
+    body["digest"] = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+    return body
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _valid_plan(entry):
+    """The plan [(first, last, compressed_bytes, rows)] of a cached envelope, or None when it cannot be proven whole (the footer is then read again): exact integer
+    fields, a first range that starts at row group 0, contiguous ranges with no gap or overlap, the last range ending at the recorded group count, rows and bytes
+    adding up to the recorded totals, and a matching digest. A legacy list entry has no envelope and is read again once."""
+    try:
+        if not isinstance(entry, dict) or entry.get("v") != PLAN_POLICY:
+            return None
+        body = {k: entry[k] for k in ("v", "ranges", "groups", "rows", "bytes")}
+        if hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest() != entry.get("digest"):
+            return None
+        ranges = entry["ranges"]
+        if not ranges or not all(isinstance(x, list) and len(x) == 4 and all(_is_int(v) for v in x) for x in ranges):
+            return None
+        out = [tuple(x) for x in ranges]
+        if out[0][0] != 0 or any(x[1] < x[0] or x[2] < 0 or x[3] < 0 for x in out):
+            return None
+        if any(out[i][0] != out[i - 1][1] + 1 for i in range(1, len(out))):
+            return None
+        if not (_is_int(entry["groups"]) and out[-1][1] + 1 == entry["groups"] and sum(x[3] for x in out) == entry["rows"] and sum(x[2] for x in out) == entry["bytes"]):
+            return None
+        return out
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _split_plan(r, split_bytes, footers, plans):
     """The sub-part plan [(first, last, compressed_bytes, rows)] of the source row r when it is a parquet file above split_bytes and has more
-    than one run of row groups, else None. The footers are read once per file (plans caches them by url)."""
+    than one run of row groups, else None. The footers are read once per file: `plans` caches them by url and split policy for the process, and
+    FOOTER_PLAN_CACHE keeps them across processes (keyed by url, bytes, sha256 and split_bytes; V5-PF-001)."""
     if not (split_bytes and r["path"].endswith(".parquet") and int(r["bytes"]) > split_bytes):
         return None
     url = _hub_url(r)
-    if url not in plans:
-        plans[url] = split_row_groups(footers(url, int(r["bytes"])), split_bytes)
-    return plans[url] if len(plans[url]) > 1 else None
+    sha = r.get("sha256") or ""
+    key = (url, int(r["bytes"]), sha, int(split_bytes), PLAN_POLICY)   # V7-PF-001: the same identity in memory and on disk, the source hash included
+    if key not in plans:
+        dkey = f"{PLAN_POLICY}|{url}|{int(r['bytes'])}|{sha}|{int(split_bytes)}"
+        path, disk = _disk_plans()
+        cached = _valid_plan(disk.get(dkey)) if sha else None
+        if cached is not None:
+            plans[key] = cached
+        else:
+            plans[key] = split_row_groups(footers(url, int(r["bytes"])), split_bytes)
+            if path and sha:
+                disk[dkey] = _plan_envelope(plans[key])
+                _DISK[path][1] = True
+    return plans[key] if len(plans[key]) > 1 else None
 
 
 def canonical_lists(catalog):
@@ -780,7 +891,7 @@ def _pack_places(csv_path, packs=None, split_bytes=0, footers=None, plans=None, 
     split_bytes a big parquet file counts as its sub-parts (each its own place, so its own block of shard numbers): the footers of every
     such file of the pack, in every sibling list, are read for that (once; `plans` caches them)."""
     footers = footers or parquet_row_groups
-    plans = {} if plans is None else plans
+    plans = _plan_cache(footers) if plans is None else plans
     order, sizes = {}, {}
     for f in (sorted(lists) if lists is not None else sorted({*Path(csv_path).parent.glob("source_list_v1_files*.csv"), Path(csv_path)})):
         with open(f, encoding="utf-8") as fh:
@@ -794,6 +905,7 @@ def _pack_places(csv_path, packs=None, split_bytes=0, footers=None, plans=None, 
                     if part not in order:
                         order[part] = sizes.get(pack, 0)
                         sizes[pack] = sizes.get(pack, 0) + 1
+    _flush_disk_plans()   # V5-PF-001: new footer plans are written once per planning call
     return {name: (pos, sizes[name.split("--", 1)[0]]) for name, pos in order.items()}
 
 
@@ -817,7 +929,7 @@ def queue_from_source_list(csv_path, packs=None, sources=None, split_bytes=0, fo
     number is refused. Default (None): number from the sibling lists of csv_path (samples and tests only)."""
     workers = source_workers(sources or Path(csv_path).with_name("source_list_v1.csv"))
     footers = footers or parquet_row_groups
-    plans = {}
+    plans = _plan_cache(footers)
     out = []
     with open(csv_path, encoding="utf-8") as f:
         for r in csv.DictReader(f):
@@ -864,6 +976,7 @@ def queue_from_source_list(csv_path, packs=None, sources=None, split_bytes=0, fo
     if missing:
         raise QueueRefused(f"{len(missing)} part(s) are not in the canonical allocation catalog, so they have no stable shard range (first: {missing[0]}); "
                            "the catalog is the committed source_list_v1_files*.csv (or --allocation-catalog), and the splitter policy must be the one it was numbered with")
+    _flush_disk_plans()
     return assign_first_shards(out, places)
 
 
@@ -1001,23 +1114,52 @@ def _charge_pilot(admission, pilot_ledger, part, pins):
 CHARGED_MARK = ".charged.json"
 
 
-def _mark_charged(pwork, out, inputs, pins):
-    """V5-PK-001: after the pilot charge, record which verified output folder carries it (and the input hashes and pins it was made with)."""
+def _tree_digest(out):
+    """sha256 over (relative path, file sha256) of every file under `out`, in path order: the content of a stage output folder."""
+    h = hashlib.sha256()
+    out = Path(out)
+    for p in sorted(x for x in out.rglob("*") if x.is_file()):
+        fh = hashlib.sha256()
+        with open(p, "rb") as f:
+            for c in iter(lambda: f.read(1 << 22), b""):
+                fh.update(c)
+        h.update(f"{p.relative_to(out).as_posix()}\0{fh.hexdigest()}\n".encode())
+    return h.hexdigest()
+
+
+def _mark_charged(pwork, out, inputs, pins, fingerprint=None, components=None):
+    """V5-PK-001, V6-PK-001: after the pilot charge, record which verified output folder carries it AND the complete computation identity it was made
+    under: the part fingerprint (stages, configurations, code, native assets, allocation and split identity), its components and the digest of the output
+    bytes. A later run reuses the output only when all of them are equal to the current ones."""
     tmp = pwork / (CHARGED_MARK + ".tmp")
-    tmp.write_text(json.dumps({"out": str(out), "inputs": inputs, "pins": pins}, sort_keys=True, default=str), encoding="utf-8")
+    tmp.write_text(json.dumps({"out": str(out), "inputs": inputs, "pins": pins, "fingerprint": fingerprint, "components": components,
+                               "out_digest": _tree_digest(out)}, sort_keys=True, default=str), encoding="utf-8")
     os.replace(tmp, pwork / CHARGED_MARK)
 
 
-def _reuse_charged_output(pwork, record, inputs):
-    """(out, pins) of a charged output that survived a publication-only failure, when its folder is still there, the part's inputs are the same and
-    the pins read from the files equal the recorded ones; else (None, None) and the stages run as usual."""
+RETAIN_MAX_BYTES = int(os.environ.get("STREAM_RETAIN_MAX_BYTES", str(64 << 30)))   # V8-PK-005: a completed output kept for a publication retry may not exceed this
+
+
+def _retain_ok(pwork, limit=None):
+    """V8-PK-005: bounded disk retention. A completed, not yet published output stays for the restart only while its folder is within the bound."""
+    total = sum(f.stat().st_size for f in Path(pwork).rglob("*") if f.is_file())
+    return total <= (RETAIN_MAX_BYTES if limit is None else limit)
+
+
+def _reuse_charged_output(pwork, record, inputs, fingerprint=None, components=None):
+    """(out, pins) of a charged output that survived a publication-only failure, when its folder is still there, the part's inputs are the same, the
+    COMPLETE processing identity (fingerprint and components) is the current one, the output bytes still have the recorded digest and the pins read
+    from the files equal the recorded ones; else (None, None) and the stages run again from a clean folder. Old bytes are never stamped with a new identity."""
     mark = pwork / CHARGED_MARK
     if not mark.is_file():
         return None, None
     try:
         m = json.loads(mark.read_text(encoding="utf-8"))
         out = Path(m["out"])
-        if out.is_dir() and m["inputs"] == json.loads(json.dumps(inputs, default=str)):
+        if (out.is_dir() and m["inputs"] == json.loads(json.dumps(inputs, default=str))
+                and fingerprint is not None and m.get("fingerprint") == fingerprint
+                and m.get("components") == json.loads(json.dumps(components, default=str))
+                and m.get("out_digest") == _tree_digest(out)):
             pins = record(out)
             if json.loads(json.dumps(pins, sort_keys=True, default=str)) == m["pins"]:
                 return out, pins
@@ -1466,6 +1608,8 @@ def watch():
         if not alive():
             os._exit(0)
 threading.Thread(target=watch, daemon=True).start()
+sys.stdout.write("ready\\n")      # V8-LD-001: the worker waits for this line before it trusts the guardian
+sys.stdout.flush()
 data = sys.stdin.buffer.read()
 # V4-LD-001: a normal end ("done"), a timeout and the loss of the worker all end the same way: every member of the stage's group AND session still
 # alive is ended (TERM, then KILL), and only when none is left does the guardian leave. "done" is not proof that no descendant remains.
@@ -1479,11 +1623,77 @@ for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
 """
 
 
+def _owned_pids(pgid):
+    """Pids whose process group or session is pgid (the stage's own), found through /proc; empty where /proc is missing. A child that moved to
+    another process group keeps the stage's session and is found here (V7-LD-001). One that starts a new session needs a host cgroup."""
+    out = set()
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return out
+    for d in names:
+        if d.isdigit():
+            try:
+                st = open(f"/proc/{d}/stat").read()
+                f = st[st.rindex(")") + 2:].split()
+                if int(f[2]) == pgid or int(f[3]) == pgid:
+                    out.add(int(d))
+            except (OSError, ValueError, IndexError):
+                pass
+    out.discard(os.getpid())
+    return out
+
+
+def end_owned(pgid, grace=STAGE_GRACE_S):
+    """End every process of the stage's group AND session: SIGTERM, wait up to `grace` s, then SIGKILL. Returns when none is left (or after the
+    KILL wait). This is the guardian's rule, used when the guardian itself cannot be created (V7-LD-001)."""
+    import signal
+
+    def alive():
+        try:
+            os.killpg(pgid, 0)
+            return True
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            return True
+        return bool(_owned_pids(pgid))
+
+    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
+        if not alive():
+            return
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pgid, sig)
+        for m in _owned_pids(pgid):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(m, sig)
+        end = time.monotonic() + wait
+        while time.monotonic() < end and alive():
+            time.sleep(0.05)
+
+
+GUARDIAN_READY_S = 15.0   # how long a new guardian may take to say it is ready
+
+
+class GuardianLost(RuntimeError):
+    """The guardian of a live stage ended before the stage did: nothing supervises the stage any more."""
+
+
 def _start_guardian(pgid, grace):
-    """The guardian of a stage's process group (see _GUARDIAN_SRC); the returned Popen's stdin is the worker's end of the pipe."""
+    """The guardian of a stage's process group (see _GUARDIAN_SRC); the returned Popen's stdin is the worker's end of the pipe. V8-LD-001: it is returned only
+    after it has said "ready" (bounded wait); one that exits or stays silent is ended and an OSError is raised, and the caller ends the stage."""
     g = subprocess.Popen([sys.executable, "-I", "-c", _GUARDIAN_SRC, str(pgid), str(grace), GUARDIAN_MARK], stdin=subprocess.PIPE,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
     g.grace = float(grace)
+    line = []
+    reader = threading.Thread(target=lambda: line.append(g.stdout.readline()), daemon=True)
+    reader.start()
+    reader.join(GUARDIAN_READY_S)
+    if not line or line[0].strip() != b"ready":
+        with contextlib.suppress(Exception):
+            g.kill()
+            g.wait(timeout=5)
+        raise OSError(f"the guardian of group {pgid} did not become ready (exit {g.poll()})")
     return g
 
 
@@ -1556,7 +1766,17 @@ def run_stage_process(cmd, log_path, out, env, deadline_s, stall_s, name="stage"
     with open(log_path, "w", encoding="utf-8") as log:
         proc = subprocess.Popen(_launch_cmd(cmd), stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         pgid = proc.pid
-        guardian = _start_guardian(pgid, grace)   # V3-LD-003: ends the whole group if this worker dies without cleaning up
+        # V6-LD-002: the new stage is owned from this line on. If the guardian cannot be created, the stage and its descendants are ended and reaped
+        # BEFORE the error leaves this function; the log closes (the with block) and the live registry never holds a group nobody supervises.
+        guardian = None
+        try:
+            guardian = _start_guardian(pgid, grace)   # V3-LD-003: ends the whole group if this worker dies without cleaning up
+        except BaseException:
+            with contextlib.suppress(Exception):
+                end_owned(pgid, grace=min(grace, 2))   # V7-LD-001: the group AND the session, as the guardian does
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=grace + 5)
+            raise
         with _LIVE_GROUPS_LOCK:
             _LIVE_GROUPS.add(pgid)
         try:
@@ -1567,6 +1787,10 @@ def run_stage_process(cmd, log_path, out, env, deadline_s, stall_s, name="stage"
                     return proc.wait(timeout=poll)
                 except subprocess.TimeoutExpired:
                     pass
+                if guardian.poll() is not None:   # V8-LD-001: the guardian died while the stage is live: nothing supervises it. End it and fail.
+                    end_owned(pgid, grace=min(grace, 2))
+                    proc.wait()
+                    raise GuardianLost(f"stage {name}: its guardian ended (exit {guardian.returncode}) before the stage; the stage and its descendants were ended")
                 now_ = time.monotonic()
                 if now_ >= next_probe:
                     next_probe = now_ + max(min(stall_s / 4, 5.0), poll)
@@ -1646,6 +1870,40 @@ def input_sha256s(part, raw):
     """The sha256 of each downloaded file of the part (from the queue, or computed when the source publishes none).
     Taken right after the download, before any stage runs."""
     return {f["sha256"] or sha256_file(Path(raw) / f["name"]) for f in part["files"]}
+
+
+def _reuse_published(store, state, fingerprint, components, out, allow, skip):
+    """V7-PK-002: (outputs, left_out, attempt) of an earlier attempt of THIS computation whose objects are already uploaded and verified, or None. The state
+    record must be a publish-pending one (status "uploaded" or the "processed" record that kept its outputs), carry the same fingerprint and components, and
+    every listed object must exist in the store with the listed size and sha256 AND equal the local output file of the same name (the charged output that is
+    bound to this fingerprint). Any difference means a new upload under a new attempt prefix; an attempt of another identity is never taken over."""
+    try:
+        listed, attempt = state.get("outputs"), state.get("attempt_prefix")
+        if not listed or not attempt or state.get("fingerprint") != fingerprint or state.get("identity") != components:
+            return None
+        local = {}
+        for p in Path(out).rglob("*"):
+            if p.is_file():
+                local[p.relative_to(out).as_posix()] = p
+        chosen = {r for r, p in local.items() if any(fnmatch.fnmatchcase(p.name, pat) for pat in allow)}
+        seen = set()
+        prefix = f"out/"
+        for o in listed:
+            key = o["key"]
+            rel = key.split("/", 3)[3] if key.count("/") >= 3 else None
+            if rel is None or rel not in local or not key.startswith(f"out/") or f"/{attempt}/" not in key:
+                return None
+            if store.stat(key) != (int(o["bytes"]), o["sha256"]):
+                return None
+            if local[rel].stat().st_size != int(o["bytes"]) or sha256_file(local[rel]) != o["sha256"]:
+                return None
+            seen.add(rel)
+        if seen != chosen:
+            return None
+        left = sorted(r for r in local if r not in chosen)
+        return listed, left, attempt
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return None
 
 
 def upload_verified(part, out, store, keep_going=None, *, allow, inputs, skip=(), prefix=None):
@@ -2537,28 +2795,35 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                     _renew(claims, pid, "start")  # the part may have waited in the prefetch slot behind another
                     _pilot_attempt(admission, pilot_ledger, part)  # V2-PK-006: a retry is cost, never new supply
                     inputs = input_sha256s(part, raw)  # before the stages, which could change their {in}
-                    out, pins = _reuse_charged_output(pwork, record, inputs)   # V5-PK-001: a charged part's verified output survives a publication failure
+                    out, pins = _reuse_charged_output(pwork, record, inputs, *ident[pid])   # V5-PK-001, V6-PK-001: a charged part's verified output survives a publication failure
                     if out is None:
                         out = run_stages(part, raw, pwork, stages, limits=stage_limits_cfg)
+                        counts["stage_executions"] = counts.get("stage_executions", 0) + 1   # V8-PK-005: how many times the expensive stages ran
                         pins = record(out)  # condition 2: a part whose outputs lack a pin fails here, before any upload
+                    else:
+                        counts["completed_outputs_reused"] = counts.get("completed_outputs_reused", 0) + 1
                     _charge_pilot(admission, pilot_ledger, part, pins)  # V2-PK-006: kept native tokens against the pilot's token ceiling (idempotent for the same identity)
-                    if _pilot_info(admission, pilot_ledger, pid):
-                        _mark_charged(pwork, out, inputs, pins)
+                    _mark_charged(pwork, out, inputs, pins, *ident[pid])   # V8-PK-005: the completed-output record does not depend on a pilot ceiling: CORE and PILOT alike
                     _renew(claims, pid, "processed, before upload")
                     store.put_json(f"state/{pid}.json", dict(state, status="processed", updated=now()))
                     attempt = f"{claims.run[:12]}-{int(state.get('attempt', 0)):03d}"
-                    outputs, left = upload_verified(part, out, store, lambda: pid in claims.held, allow=upload,
-                                                    inputs=inputs, skip=skip, prefix=f"out/{pid}/{attempt}")
+                    fp, comp = ident[pid]
+                    pending = _reuse_published(store, state, fp, comp, out, upload, skip)   # V7-PK-002: verified objects of this very computation are referenced, not sent again
+                    if pending is not None:
+                        outputs, left, attempt = pending
+                        log(f"{pid}: the verified objects of an earlier attempt ({attempt}) are reused; nothing is uploaded again")
+                    else:
+                        outputs, left = upload_verified(part, out, store, lambda: pid in claims.held, allow=upload,
+                                                        inputs=inputs, skip=skip, prefix=f"out/{pid}/{attempt}")
                     if left:
                         log(f"{pid}: not uploaded (on the skip list): {', '.join(left[:10])}"
                             + (f" and {len(left) - 10} more" if len(left) > 10 else ""))
-                    store.put_json(f"state/{pid}.json", dict(state, status="uploaded", outputs=outputs, left_out=left,
-                                                             updated=now()))
-                    shutil.rmtree(pwork)  # raw data and local outputs go only after every upload is verified
-                    _renew(claims, pid, "uploaded")
-                    fp, comp = ident[pid]
+                    store.put_json(f"state/{pid}.json", dict(state, status="uploaded", outputs=outputs, left_out=left, attempt_prefix=attempt,
+                                                             fingerprint=fp, identity=comp, updated=now()))   # V7-PK-002: the publish-pending record
+                    _renew(claims, pid, "uploaded")   # V6-PK-002: raw data and local outputs go only after the completion is PUBLISHED (below), not before
                     won = store.put_json_if_absent(f"done/{pid}.json", {"part": pid, "outputs": outputs, "at": now(), "attempt": attempt,
                                                                        "worker": claims.worker, "fingerprint": fp, "identity": comp, **pins})
+                    shutil.rmtree(pwork, ignore_errors=True)   # published (or lost the race): the local copy is no longer needed
                     if not won:  # the one conditional publication: another attempt's completion is committed, ours stays unreferenced
                         raise PartCommitted(f"{pid}: another attempt committed its completion first; this attempt's objects "
                                             f"(out/{pid}/{attempt}/) stay unreferenced")
@@ -2575,13 +2840,18 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                         counts["timed_out"] = counts.get("timed_out", 0) + 1
                         with open(work / "stage_timeouts.jsonl", "a", encoding="utf-8") as led:
                             led.write(json.dumps({"part": pid, "at": now(), "worker": claims.worker, "try": tries.get(pid, 0) + 1, "error": str(e)[:300]}, sort_keys=True) + "\n")
-                    store.put_json(f"state/{pid}.json", dict(state, status="failed", error=str(e)[:500], updated=now()))
+                    try:   # V7-PK-002: a failure after the upload keeps the publish-pending record (verified outputs, attempt, identity) for the retry
+                        latest = _state(store, pid)
+                    except Exception:  # noqa: BLE001
+                        latest = {}
+                    keep_pending = {k: latest[k] for k in ("outputs", "left_out", "attempt_prefix", "fingerprint", "identity") if k in latest}
+                    store.put_json(f"state/{pid}.json", dict(state, status="failed", error=str(e)[:500], updated=now(), **keep_pending))
                     tries[pid] = tries.get(pid, 0) + 1
                     if not isinstance(raw, Exception) or tries[pid] > part_retries:
                         # a failing stage or upload is not tried again in this run; a failing download is, part_retries times
                         failed.add(pid)
                         counts["failed"] += 1
-                        keep = (pwork / CHARGED_MARK).is_file()   # V5-PK-001: charged, not yet published: keep the verified output for the restart
+                        keep = (pwork / CHARGED_MARK).is_file() and _retain_ok(pwork)   # V5-PK-001, V8-PK-005: completed, not yet published: keep the verified output for the restart, within the disk bound
                         if not keep:
                             _give_up(pwork)  # given up: its raw files and outputs go (kept only while the part may
                             # be retried: a download retry resumes from them); the stage logs stay

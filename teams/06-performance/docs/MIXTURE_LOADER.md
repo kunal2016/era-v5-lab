@@ -158,12 +158,18 @@ data.mixture_config=<mixture config> run.batch_size=<stage rows> model.block_siz
 model.vocab_size=<dictionary size>`. `train_step` then reads `MixtureLoader.next()` (its own `runtime.prefetch`
 thread, FIM, drop list, committed store), and the run records `scored_tokens_per_s` and `bytes_per_s` from the
 real targets (padding is -100 and is not scored) next to `positions_per_s`, plus the loader's `config_sha256` and
-manifest. One stage per run (a stage change stops it); the model gets no `doc_ids`; `model.embedding=ke1` is refused.
+manifest. One stage per run (a stage change stops it); the model gets no `doc_ids`; `model.embedding=ke1` is refused,
+and `model.embedding=ke2` (base.yaml's default) refuses a dictionary other than p1536 (its raw table is p1536-only,
+131,072 rows), so at the indic3 dictionary add `model.embedding=table`.
 
 ## 4. Config
 
 `configs/mixture/stage1_placeholder.yaml` is the full example; every key is required (no defaults in code) and an
-unknown key is refused.
+unknown key is refused. It is on the final indic3 dictionary (`dictionary_sha256` `12940dda...`, byte table pin
+`5e8ba010...`). Its byte table names deployment paths through two environment variables, set before the loader starts:
+`G6_BYTE_TABLE_DIR` (the archive's `byte_table/` folder) and `G6_DICTIONARY_DIR` (the dictionary package that holds
+`MANIFEST.json`). An unset variable is refused with its name. Synthetic proofs whose ids are p1536-range may set
+`byte_table` to Team 4's p1536 `.npz` instead (the config's comment names it).
 
 | Section | Keys | Changes the batches |
 |---|---|---|

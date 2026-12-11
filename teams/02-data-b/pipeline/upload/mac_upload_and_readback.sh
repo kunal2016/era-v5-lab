@@ -160,8 +160,17 @@ readback() {
   LOCAL_STORE="$recovery/$run"; DOWN="$recovery/$run.readback"; VERIFIED="$recovery/$run.verified.tsv"
   KEYBASE="$S3_PREFIX/${RUN_KIND:-first_pack}/$run"
   mkdir -p "$LOCAL_STORE" "$DOWN"; touch "$VERIFIED"; : > "$TMP/metrics.tsv"
-  rsync -a --partial -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" "$BOX_HOST:${REMOTE_REPO:-$BOX_REPO}/out/${RUN_KIND:-first_pack}/$run/" "$LOCAL_STORE/" --exclude work --exclude logs
+  # V7-LD-003: the first hop carries only what RESULT.json commits plus the metadata list (transfer_tools.META_PREFIXES): an orphan attempt is never pulled.
+  # RESULT.json first (alone), then the filter rules made from it, then the rest.
+  local remote="$BOX_HOST:${REMOTE_REPO:-$BOX_REPO}/out/${RUN_KIND:-first_pack}/$run/"
+  rsync -a --partial -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" "${remote}RESULT.json" "$LOCAL_STORE/" || die "RESULT.json could not be pulled"
+  local result_sha; result_sha=$(shasum -a 256 "$LOCAL_STORE/RESULT.json" | cut -d' ' -f1)
+  python3 -I "$HERE/transfer_tools.py" rules --result "$LOCAL_STORE/RESULT.json" --out "$TMP/pull_rules.txt" || die "the pull rules cannot be made from RESULT.json"
+  rsync -a --partial -e "ssh -o ConnectTimeout=15 -o BatchMode=yes" -f "merge $TMP/pull_rules.txt" "$remote" "$LOCAL_STORE/"
   [ -f "$LOCAL_STORE/RESULT.json" ] || die "no RESULT.json in the pulled store"
+  # V8-LD-002: both pulls are of ONE verification: the same RESULT.json, a successful state, this run, and an authority (done markers, committed objects) that still matches
+  [ "$(shasum -a 256 "$LOCAL_STORE/RESULT.json" | cut -d' ' -f1)" = "$result_sha" ] || die "RESULT.json changed between the two pulls: the run was verified again; start the readback again"
+  python3 -I "$HERE/transfer_tools.py" bind --root "$LOCAL_STORE" --run "$run" --lab-repo "${LAB_REPO:?set LAB_REPO}" || die "the pulled store is not the one the verifier accepted"
   python3 -I - "$LOCAL_STORE" <<'PYEOF' || die "RESULT.json lists problems or a file differs from its sha256"
 import hashlib, json, os, sys
 root = sys.argv[1]

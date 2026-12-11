@@ -133,3 +133,92 @@ def test_v5_pk003_an_import_guarded_by_import_error_is_optional(tmp_path):
     p = tmp_path / "m.py"
     p.write_text("try:\n    import zstandard\nexcept ImportError:\n    zstandard = None\ndef f():\n    import ftfy\n    return ftfy\n")
     assert pf._module_level_imports(p) == ["ftfy"]
+
+
+def test_v6_pk003_optional_packages_follow_the_selected_capability_in_both_gates(monkeypatch):
+    assert pf.role_environment_problems("cpu-worker") == []                                  # dedup off: lean recipe passes
+    assert any("pandas" in p for p in pf.role_environment_problems("cpu-worker", ("dedup",)))   # dedup on: its packages are required
+    assert pf.role_environment_problems("rl") == []                                           # native samplers need no vllm
+    pkgs, _ = pf.role_closure("rl")
+    if "vllm" in pkgs:
+        assert any("vllm" in p for p in pf.role_environment_problems("rl", ("vllm",)))
+    seen = []
+    import importlib.util
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n, *a, **k: (seen.append(n), None)[1] if n in ("pandas", "scipy", "pygments", "vllm") else real(n, *a, **k))
+    pf.role_import_problems("cpu-worker")
+    assert not {"pandas", "scipy", "pygments"} & set(seen)                                    # the import gate skips them too
+    pf.role_import_problems("cpu-worker", ("dedup",))
+    assert {"pandas", "scipy", "pygments"} <= set(seen)
+
+
+def test_v6_pk003_the_environment_receipt_records_versions_platform_and_entry_hashes():
+    r = pf.environment_receipt("cpu-worker")
+    assert r["schema"] == "environment-receipt/1" and r["python"] and r["platform"] and r["entry_sha256"]
+    assert not set(r["packages"]) & {"pandas", "scipy", "pygments"}
+
+
+def test_v7_pk003_a_typo_or_a_role_mismatch_in_a_capability_is_refused():
+    import preflight as pf
+    assert pf.capability_problems("cpu-worker", ["dedup"]) == []
+    assert any("unknown capability" in p for p in pf.capability_problems("cpu-worker", ["dedupp"]))
+    assert any("not available for role" in p for p in pf.capability_problems("cpu-worker", ["vllm"]))
+    assert pf.capability_problems("rl", ["vllm"]) == []
+
+
+def test_v7_pk003_qualification_executes_a_tiny_route_and_the_receipt_says_so():
+    import json
+    import tempfile
+    from pathlib import Path
+    import preflight as pf
+    ran = pf.qualify("cpu-worker", [])
+    assert [n for n, _, _ in ran] == ["parquet write and read", "text fix"]
+    assert all(ok for _, ok, _ in ran) or any("ModuleNotFoundError" in d for _, ok, d in ran if not ok)   # a missing package is reported, not hidden
+    assert any(n.startswith("dedup") for n, _, _ in pf.qualify("cpu-worker", ["dedup"]))
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "r.json"
+        pf.main(["--role", "cpu-worker", "--qualify", "--receipt", str(out)])
+        rec = json.loads(out.read_text())
+        assert rec["discovery"] and "executed" in rec["qualification"]
+
+
+# ---- V8-PK-004: the selected entrypoints and artifacts are executed and the final receipt binds the whole run --------------------------------------------
+def _role_with(monkeypatch, tmp_path, body):
+    import preflight as pf
+    entry = tmp_path / "entry.py"
+    entry.write_text(body)
+    monkeypatch.setitem(pf.ROLES, "cpu-worker", {"entries": [str(entry)], "artifacts": ()})   # an absolute path: TEAMS / absolute is the absolute path
+    return pf
+
+
+def test_v8_pk004_a_deliberately_broken_selected_entrypoint_fails_the_qualification(monkeypatch, tmp_path):
+    pf = _role_with(monkeypatch, tmp_path, "import a_module_that_does_not_exist_v8\n")
+    ran = pf.entrypoint_checks("cpu-worker")
+    assert ran and not ran[0][1] and "a_module_that_does_not_exist_v8" in ran[0][2]
+
+
+def test_v8_pk004_a_good_entrypoint_loads_as_deployed(monkeypatch, tmp_path):
+    pf = _role_with(monkeypatch, tmp_path, "X = 1\nif __name__ == '__main__':\n    raise SystemExit('must not start')\n")
+    ran = pf.entrypoint_checks("cpu-worker")
+    assert ran[0][1], ran
+
+
+def test_v8_pk004_a_missing_native_asset_fails_the_role_check():
+    import preflight as pf
+    checks = pf.artifact_checks("cpu-worker", {"dictionary": ("missing", ["no MANIFEST.json"]), "encoder": ("ok", []), "byte_table": ("not_checked", [])})
+    assert [(n, ok) for n, ok, _ in checks] == [("artifact dictionary", False), ("artifact encoder", True), ("artifact byte_table", False)]
+
+
+def test_v8_pk004_the_final_receipt_of_a_failed_role_says_failed_and_binds_args_and_exit_code(monkeypatch, tmp_path):
+    import json
+    pf = _role_with(monkeypatch, tmp_path, "raise RuntimeError('broken entrypoint')\n")
+    monkeypatch.setattr(pf, "role_import_problems", lambda *a, **k: [])
+    monkeypatch.setattr(pf, "role_environment_problems", lambda *a, **k: [])
+    monkeypatch.setattr(pf, "environment_receipt", lambda role, caps=(): {"schema": "environment-receipt/1", "role": role})
+    out = tmp_path / "receipt.json"
+    code = pf.main(["--role", "cpu-worker", "--qualify", "--receipt", str(out)])
+    rec = json.loads(out.read_text())
+    assert code == 1 and rec["status"] == "failed" and rec["exit_code"] == 1
+    assert rec["args"]["role"] == "cpu-worker" and rec["args"]["qualify"] is True
+    assert any("broken entrypoint" in c["detail"] for c in rec["qualification"]["executed"] if not c["ok"])
+    assert len(rec["receipt_sha256"]) == 64

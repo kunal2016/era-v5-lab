@@ -184,3 +184,74 @@ def test_v5_pk005_a_failed_append_in_the_same_process_never_repeats_a_seq(tmp_pa
     seqs = _log_seqs(p)
     assert len(seqs) == len(set(seqs)), seqs                 # no seq twice
     assert seqs == sorted(seqs)
+
+
+def test_v6_pk005_a_torn_write_in_the_same_instance_is_cut_back_before_the_next_append(tmp_path, monkeypatch):
+    p = tmp_path / "w.jsonl"
+    l = el.ExposureLedger(p, 100, contract="u")
+    l.record(**ev("a", 5))
+    real = l._write_log
+
+    def torn(obj):
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(json.dumps(obj, sort_keys=True)[:25])     # half a line reaches the file ...
+        raise OSError("injected torn write")                   # ... and the append fails
+    monkeypatch.setattr(l, "_write_log", torn)
+    with pytest.raises(OSError):
+        l.record(**ev("b", 7))
+    monkeypatch.setattr(l, "_write_log", real)
+    l.record(**ev("c", 3))
+    assert el.audit_sequence(p) == []                          # every line whole JSON, no gap, no repeat
+    assert [json.loads(x)["seq"] for x in p.read_text().splitlines()] == sorted(set(json.loads(x)["seq"] for x in p.read_text().splitlines()))
+
+
+def test_v6_pk005_two_openers_appending_at_once_never_repeat_or_skip_a_seq(tmp_path):
+    import subprocess, sys
+    p = tmp_path / "c.jsonl"
+    el.ExposureLedger(p, 10 ** 9, contract="u").db.close()
+    code = ("import sys; sys.path.insert(0, %r)\nimport exposure_ledger as el\nl = el.ExposureLedger(%r, 10**9, contract='u')\n"
+            "for i in range(40):\n    l.record(event_id=sys.argv[1] + str(i), stage='rl', source='s', language='en', attempt=0, loaded=1, processed=1, padding=0, supervised_targets=0)\n"
+            % (str(Path(el.__file__).parent), str(p)))
+    procs = [subprocess.Popen([sys.executable, "-c", code, tag]) for tag in ("x", "y")]
+    assert [q.wait() for q in procs] == [0, 0]
+    assert el.audit_sequence(p) == []
+    lines = p.read_text().splitlines()
+    assert len(lines) == 80 and len({json.loads(x)["seq"] for x in lines}) == 80
+
+
+def test_v7_pk005_a_second_opener_waits_for_a_live_fragmented_write_and_does_not_truncate_it(tmp_path):
+    import fcntl
+    import os
+    import threading
+    import time
+    p = tmp_path / "w.jsonl"
+    l = el.ExposureLedger(p, 100, contract="u")
+    l.record(**ev("a", 5))
+    l.db.close()
+    fd = os.open(str(p) + ".lock", os.O_CREAT | os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX)                         # a live writer holds the log lock
+    with open(p, "a", encoding="utf-8") as f:
+        f.write('{"event_id": "live", "seq": 2, "proc')    # and is in the middle of a line
+    opened = []
+    t = threading.Thread(target=lambda: opened.append(el.ExposureLedger(p, 100, contract="u").totals()["processed"]))
+    t.start()
+    time.sleep(0.6)
+    assert not opened, "the second opener went ahead while the first writer held the lock"
+    assert p.read_text(encoding="utf-8").endswith('"proc'), "the live fragment was cut by the waiting opener"
+    with open(p, "a", encoding="utf-8") as f:
+        f.write('essed": 1}\n')                            # the writer finishes its line
+    fcntl.flock(fd, fcntl.LOCK_UN)
+    os.close(fd)
+    t.join(10)
+    assert opened == [5]
+
+
+def test_v7_pk005_the_torn_tail_scan_reads_backwards_not_the_whole_file(tmp_path):
+    p = tmp_path / "big.jsonl"
+    l = el.ExposureLedger(p, 10**9, contract="u")
+    l.record(**ev("a", 5))
+    l.db.close()
+    with open(p, "a", encoding="utf-8") as f:
+        f.write("x" * (3 << 20))                            # 3 MiB of fragment with no newline
+    m = el.ExposureLedger(p, 10**9, contract="u")
+    assert p.read_text(encoding="utf-8").endswith("\n") and m.totals()["processed"] == 5

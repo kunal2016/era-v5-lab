@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import native_profile as np_  # noqa: E402
 from test_native_profile_outer_clock import write_run  # noqa: E402
+from test_native_profile_workload import workload  # noqa: E402
 
 NAN, INF = float("nan"), float("inf")
 STEP = {"step": 1, "optimizer_stepped": True, "tokens": 100, "step_s": 5.0, "peak_torch_gb": 3.5,
@@ -24,6 +25,8 @@ def raw(**over):
             "prompt_tokens": 16, "action_tokens": 16, "groups": 2, "k": 2, "decoder": "policy", "verifier": "v", "optimizer": "adamw",
             "device": "cpu", "phases_s": {p: 1.0 for p in np_.PHASES}, "accepted_target_tokens": 100, "updates": 1, "peak_memory_gib": 2.0}
     base.update(over)
+    if base.get("workload") is not None and "run_identity" not in over:
+        base["run_identity"] = {"workload_sha256": np_.workload_digest(base["workload"]), "receipt_sha256": "f" * 64}
     return base
 
 
@@ -136,16 +139,16 @@ def test_inconsistent_counters_are_refused():
 
 
 def test_a_comparison_of_unequal_accepted_work_is_labelled_not_a_whole_job_speedup():
-    a = np_.build_profile(raw(updates=3, accepted_target_tokens=1280, unique_target_tokens=1280, learner_target_exposures=1280, optimizer_steps=3, rollout_rounds=3))
-    b = np_.build_profile(raw(decoder="g5_batch", updates=3, accepted_target_tokens=1024, unique_target_tokens=1024, learner_target_exposures=1024,
+    a = np_.build_profile(raw(workload=workload(prompt_tokens=16, action_tokens=16), updates=3, accepted_target_tokens=1280, unique_target_tokens=1280, learner_target_exposures=1280, optimizer_steps=3, rollout_rounds=3))
+    b = np_.build_profile(raw(decoder="g5_batch", workload=workload(prompt_tokens=16, action_tokens=16), updates=3, accepted_target_tokens=1024, unique_target_tokens=1024, learner_target_exposures=1024,
                               optimizer_steps=3, rollout_rounds=3))
     cmp_ = np_.compare_profiles(a, b)
     assert cmp_["same_work"] is False and "unequal accepted work" in cmp_["note"]
     assert cmp_["per_exposure_rate_ratio"] == pytest.approx(
         (b["learner_target_exposures_per_paid_second"] / a["learner_target_exposures_per_paid_second"]))
-    c = np_.build_profile(raw(decoder="g5_batch", updates=3, accepted_target_tokens=1280, unique_target_tokens=1280, learner_target_exposures=1280,
+    c = np_.build_profile(raw(decoder="g5_batch", workload=workload(prompt_tokens=16, action_tokens=16), updates=3, accepted_target_tokens=1280, unique_target_tokens=1280, learner_target_exposures=1280,
                               optimizer_steps=3, rollout_rounds=3))
     assert np_.compare_profiles(a, c)["same_work"] is True
     with pytest.raises(np_.ProfileError, match="model|device|verifier"):
-        np_.compare_profiles(a, np_.build_profile(raw(device="accelerator", updates=3, accepted_target_tokens=1280, unique_target_tokens=1280,
+        np_.compare_profiles(a, np_.build_profile(raw(device="accelerator", workload=workload(prompt_tokens=16, action_tokens=16), updates=3, accepted_target_tokens=1280, unique_target_tokens=1280,
                                                       learner_target_exposures=1280, optimizer_steps=3, rollout_rounds=3)))

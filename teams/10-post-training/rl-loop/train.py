@@ -1660,8 +1660,8 @@ def _train(cfg: dict, exposure=None) -> dict:
         if exposure is not None:       # the budget declaration is part of what a resume must share; off adds no key
             identity["exposure"] = exposure.identity()
         resumed = load_state(state_dir, identity)
-        if exposure is not None and resumed is not None:
-            exposure.restore(resumed.get("exposure"))
+        if exposure is not None:       # V6-PK-007: a resume restores its checkpoint; a fresh start (no saved state) is the origin: unsaved work leaves the lineage
+            exposure.restore(resumed.get("exposure") if resumed is not None else None)
     quant_stop = resumed.get("quant_stop") if resumed is not None else None  # a stop stays after a restart
     if check is not None:
         check.start(state_dir, int(resumed["step"]) if resumed is not None else 0)
@@ -1720,7 +1720,14 @@ def _train(cfg: dict, exposure=None) -> dict:
                    "opt": opt.state_dict(), "py_random": random.getstate(), "torch_rng": torch.get_rng_state(),
                    "gens": {name_: g_.get_state() for name_, g_ in gens.items()},
                    **({"quant_stop": quant_stop} if quant_stop else {})}
-        rec_ = save_state(state_dir, step, payload)
+        try:
+            rec_ = save_state(state_dir, step, payload)
+        except BaseException:
+            if exposure is not None:
+                exposure.abandon()      # the state did not commit: its ledger checkpoint never becomes the accepted parent (V8-PK-003)
+            raise
+        if exposure is not None:
+            exposure.confirm()          # the state is on disk: the prepared ledger checkpoint is now the durable parent
         print(json.dumps({"state_saved": rec_}), flush=True)
         return rec_
 
@@ -2133,7 +2140,7 @@ def _train(cfg: dict, exposure=None) -> dict:
                         raise RuntimeError(msg)
                     print(json.dumps({"warning": msg}), flush=True)
             loss_val = sum(e["loss"] for e in epochs)
-            v1_rec.update(optimizer_stepped=True, **{key: epochs[-1][key] for key in epochs[-1] if key != "loss"})
+            v1_rec.update(optimizer_stepped=True, optimizer_steps=len(epochs), **{key: epochs[-1][key] for key in epochs[-1] if key != "loss"})
             if dt_cfg:
                 d_ = dtmask.deletion_stats(model)
                 flips, dt_prev = dtmask.flip_counts(model, dt_prev)
@@ -2155,6 +2162,7 @@ def _train(cfg: dict, exposure=None) -> dict:
             if vllm is not None:
                 vllm.sleep()
             update_forward_mode(model, update_mode)  # default "train": model.train(), as before
+            ordinary_epochs = []   # one entry per optimizer step that returned: the work record counts what happened, not what was configured
             for _ in range(int(t.get("ppo_epochs", 1))):
                 opt.zero_grad()
                 gspo_ratios = [] if algo == "gspo" else None  # this epoch's sequence ratios, every kept group
@@ -2168,6 +2176,11 @@ def _train(cfg: dict, exposure=None) -> dict:
                     route_flips.append(route_rr.flip_stats())
                 grad_norm = clip_grad_finite([p for _, p in trainable_named], float(t.get("grad_clip", 1.0)))
                 opt.step(sync_fn=opt_sync)
+                ordinary_epochs.append({"grad_norm": float(grad_norm)})
+            # the same work fields the objective_v1 branch emits (algorithm statistics stay in their own fields): real target tokens, steps taken
+            v1_rec.update(optimizer_stepped=True, optimizer_steps=len(ordinary_epochs), tokens=n_real)
+            if len(ordinary_epochs) > 1:
+                v1_rec["epochs"] = ordinary_epochs
             if gspo_ratios:  # the last epoch's: the ratio the clip acts on once the policy has moved (one host transfer)
                 lab5_rec["gspo_ratio"] = grpo.gspo_ratio_stats(torch.cat(gspo_ratios))
             if log_routing:
@@ -2221,7 +2234,7 @@ def _train(cfg: dict, exposure=None) -> dict:
         rec = {"step": step, "policy_version": step - 1, "behavior_sha256": behavior_sha,
                "rollout_ids_sha256": step_ids_sha,
                "train_reward": sum(rewards_all) / len(rewards_all), "groups_used": len(groups),
-               "groups_dropped": dropped, "loss": loss_val, **stats, **v1_rec, **kz_rec,
+               "groups_dropped": dropped, "loss": loss_val, "optimizer_steps": 0, **stats, **v1_rec, **kz_rec,
                "sampled_tokens": sampled_tokens,
                "rollout_tokens_per_s": round(sampled_tokens / max(times["rollout"], 1e-9), 1),
                "times_s": {k_: round(v, 3) for k_, v in times.items()}, "step_s": round(sum(times.values()), 3),

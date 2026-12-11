@@ -951,7 +951,12 @@ def run_once(a, overrides):
                     s.sample_step_callback = sampler.set_step
                     s.step_timing_callback = step_streamer.submit
                     try:
+                        _begin = getattr(s.loader, "begin_window", None)
+                        if _begin:
+                            _begin()   # V6-PF-002: the useful-work counters of the mixture loader cover exactly the timed clean steps
                         run["clean"], loss, mem = run_clean(s, b["steps"])
+                        if getattr(s.loader, "end_window", None):
+                            run["clean_window"] = s.loader.end_window()
                     finally:
                         s.sample_step_callback = None
                         s.step_timing_callback = None
