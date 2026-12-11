@@ -96,29 +96,35 @@ Evidence on `main`:
 The checks in this section have limits. Data B records each one below, with the file that shows it.
 
 **Readers for the new languages.** No Data B member reads Punjabi, Assamese, Nepali, Maithili, Konkani, Dogri, Bodo
-or Manipuri. Data B's plan asks the class for one native reader per language, who reads a random sample of each pack.
-Until a reader has done so, the pack is marked "not reader-checked" (`supply/new_langs_v1.md`, section 4). The
-language tools have no label for Maithili, Dogri, Bodo or Manipuri. For these languages, a reader is the only
-language check.
+or Manipuri. Data B's plan asks the class for one native reader per new language, who reads 50 random documents of
+each pack (`supply/new_langs_v1.md`, section 4). TSAI's go for the Punjabi and Assamese packs keeps this check open
+([#1223](https://github.com/theschoolofai/era-v5-lab/pull/1223#issuecomment-7454073523)). Until it is done, a pack is
+"not reader-checked". Data B's language-ID check does not map Maithili, Dogri, Bodo or Manipuri. For these languages,
+a reader is the only language check.
 
 **Packs with no gold set.** Data B tests a cleaning rule for harm on a gold set, and a gold set needs two readers. The
 Malayalam, Odia and translated Tamil packs have one reader each, so they have no gold set (`gold/gold_coverage.csv`).
 TSAI ruled that these packs pass into corpus v1 with the universal rules only, marked "not testable"
-(`audit/no_shard_check_v1.md`). Before corpus v2, each pack needs a pack rule or a written reason why it needs none.
-Data B's stop-word lists for these languages still wait for a native reader's check.
+(`audit/no_shard_check_v1.md`, #1037). In cleaner v1.5, which the data run uses, only the shared cards run on them.
+Before corpus v2, each pack needs a pack rule or a written reason why it needs none. The stop-word lists of that check
+still wait for a native reader. Readers have since reviewed the Tamil and Malayalam marker words for the language-label
+check (`audit/lang_label_check.md`). Odia has no marker words.
 
 **Rules that wait for readers.** Data B wrote two rules for invisible spaces in Indian-language text (#1529). The first
 removes stray zero width spaces. The second removes the narrow no-break space before the Nepali danda, the full stop
 of Devanagari. TSAI decided that the first rule goes into the cleaner only for packs whose second-reader check has
-passed. The Nepali rule waits for a Nepali reader. Packs in Punjabi, Bodo, Dogri, Nepali, Konkani and Maithili still
-have no reader for these rules. Until the rules move in, the data run uses cleaner v1.5, which has neither rule.
+passed. The Nepali rule waits for a Nepali reader. Both rules move in together, in one later pin move. As of 10 Dec
+2026, packs in Punjabi, Bodo, Dogri, Nepali, Konkani and Maithili still have no reader for these rules. Until the
+rules move in, the data run uses cleaner v1.5, which has neither rule.
 
 **A quality score that is only a proposal.** Data B proposed a quality score for Indian-language text. It combines
 language identification, script purity, perplexity under a small model and the share of boilerplate lines. Data B
 scored it on the sample only. It is not a pipeline stage, and nothing in the pipeline calls it
-(`quality/indic_quality_v1.md`). The score also cannot catch fluent machine-translated text.
+(`quality/indic_quality_v1.md`). No Bengali reader has read the documents that it removes in Bengali. The score also
+cannot catch fluent machine-translated text.
 
-**Checks on the sample.** Data B ran the checks above on sample shards, not on the shards of the main run.
+**Checks on samples.** Data B ran these checks on samples, not on the parts of the data run. The samples are sample
+v0, the diagnosis packs and samples of the new sources from the dataset hosts.
 
 Evidence on `main`:
 
