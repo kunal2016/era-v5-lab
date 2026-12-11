@@ -313,6 +313,8 @@ TSAI ruled that these packs pass into corpus v1 with the universal rules only, m
 the data run uses, only the shared cards run on them. Before corpus v2, each pack needs a pack rule or a written
 reason why it needs none.
 The stop-word lists that the no-shard check uses for these languages still wait for a native reader's check.
+Readers have since reviewed the Tamil and Malayalam marker words for the language-label check
+(`audit/lang_label_check.md`). Odia has no marker words.
 
 **Rules that wait for readers.** Data B wrote rules for invisible spaces in Indian-language text (#1529). The first
 removes stray zero width spaces. The second removes the narrow no-break space before the Nepali danda, the full stop
@@ -329,9 +331,10 @@ in more than one pack (`supply/new_langs_v1.md`). Data B's stream does not run t
 **A quality score that is only a proposal.** Data B proposed a quality score for Indian-language text. It combines
 language identification, script purity, perplexity under a small model and the share of boilerplate lines. Data B
 scored it on the sample only. It is not a pipeline stage, and nothing in the pipeline calls it
-(`quality/indic_quality_v1.md`). The score also cannot catch fluent machine-translated text.
+(`quality/indic_quality_v1.md`). No Bengali reader has read the documents that it removes in Bengali. The score also
+cannot catch fluent machine-translated text.
 
-**Checks on the sample.** Data B ran these checks on samples, not on the parts of the data run. The samples are
+**Checks on samples.** Data B ran these checks on samples, not on the parts of the data run. The samples are
 sample v0, the diagnosis packs and Hub samples of the new sources.
 
 Evidence on `main`:
