@@ -1300,6 +1300,17 @@ def _torch_reads_absent_optim_state() -> bool:
     return True
 
 
+def _trainer_identity(st: dict) -> str:
+    """The hash of what the next update depends on, taken from a captured trainer state (all of it but elapsed time and peak memory).
+
+    The guard's confirmed parent is left out. It names the live ledger's last published save, which moves on after this snapshot is
+    published, so it is not a property of the snapshot. The snapshot's own checkpoint, ledger id and budget declaration stay in."""
+    live = {k: v for k, v in st.items() if k not in ("elapsed_s", "peak_bytes")}
+    if isinstance(live.get("exposure"), dict):
+        live["exposure"] = {k: v for k, v in live["exposure"].items() if k != "parent"}
+    return hashlib.sha256(json.dumps(live, sort_keys=True).encode()).hexdigest()
+
+
 def _never_updated(optim) -> int:
     """Parameters without state in an optimizer that holds state for others (an expert idle under Muon)."""
     if not optim.state:
@@ -1384,8 +1395,7 @@ class _Team7Resume:
         state (all of it but elapsed time and peak memory). Team 7 compares both after a restore, so a state that was
         loaded but not applied is refused."""
         st = self.capture(self._step)
-        live = {k: v for k, v in st.items() if k not in ("elapsed_s", "peak_bytes")}
-        trainer = hashlib.sha256(json.dumps(live, sort_keys=True).encode()).hexdigest()  # before the order grows
+        trainer = _trainer_identity(st)  # before the order grows
         rng = random.Random()
         rng.setstate(st["rng"])
         order = st["order"]
