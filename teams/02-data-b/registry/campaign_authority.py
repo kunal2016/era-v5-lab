@@ -438,7 +438,7 @@ def main(argv=None):
     g.add_argument("--ledger", required=True, type=Path)
     g.add_argument("--stage", required=True)
     g.add_argument("--allowance", required=True, type=int)
-    r = sub.add_parser("reconcile", help="burn the difference between the authority's watermark and a restored ledger, so it cannot spend the same allowance again")
+    r = sub.add_parser("reconcile", help="burn the difference between the authority's watermark and a restored ledger, so it cannot spend the same allowance again. Run it only after the old owner is gone.")
     r.add_argument("--ledger", required=True, type=Path)
     sub.add_parser("show")
     a = ap.parse_args(argv)
