@@ -3,8 +3,13 @@
 Team 1 evidence for #1582 (MinHash off for the v1.4 run of record). It reproduces #1582's cost, finds the cause of its
 10 GB memory peak, and measures three fixes. The run of record is unchanged: `"minhash": false`.
 
-Machine for every number below: WSL2 on a 16-CPU laptop, 1 clean worker. Other machines give other times; the ratios
-are the point.
+Machine for every number below: one 16-CPU machine, 1 clean worker. Other machines give other times; the ratios are
+the point.
+
+**What can be reproduced from main.** Sections 1 and 2, and the memory fix (merged as #1802), use only code on main.
+The fast code tokeniser and the compiled signer (section 3, marked *fork only*) are prototypes on branches of the Team 1
+fork (`t01-signer-speed`, `t01-signer-compiled`; the fork is the source of this PR). They are not on main, so their
+numbers, `bench_sign_cost.py --also-fast` / `--kernel` and `code_tokens_eval.py` cannot be reproduced from main.
 
 ## 1. What signing cost (reproduces #1582)
 
@@ -46,7 +51,7 @@ worker. R2's outputs were correct; what was missing was a measurement where it r
 
 ## 3. Fixes (Team 1 fork)
 
-### Memory: signatures spooled to disk (PR to main beside this one)
+### Memory: signatures spooled to disk (merged to main as #1802)
 
 The signer writes word and code signatures to disk in blocks of 8,192 documents and keeps other per-document values in
 typed arrays. Every file is byte-identical to main's (a test against the earlier write path; prose, code, short and
@@ -62,7 +67,7 @@ empty parts, one block and many), so signatures and drop lists cannot change.
 What remains is mostly fixed per part. On 200,000 made-up documents: 936 MB before, 114 MB after (about 4.6 KB to
 0.3 KB per extra document); at 2 million documents in one part, an estimated 0.7 GB against 9.4 GB.
 
-### Code: a fast tokeniser for signing (prototype, branch `t01-signer-speed` of the Team 1 fork; not proposed for main)
+### Code: a fast tokeniser for signing (*fork only*: branch `t01-signer-speed`, prototype, not on main)
 
 `fast_code_tokens.py` follows each Pygments lexer's rules (comments, docstrings, Rust doc comments, how each language
 cuts strings) with one compiled regular expression per language. It changes the code 5-grams, so it is a method
@@ -93,7 +98,7 @@ refuses parts signed both ways), the clean stage with signing on:
 
 Signing's extra time on code falls by 59 to 69%.
 
-### Hashing in Rust: a compiled signer (prototype, branch `t01-signer-compiled` of the Team 1 fork; not proposed for main)
+### Hashing in Rust: a compiled signer (*fork only*: branch `t01-signer-compiled`, prototype, not on main)
 
 `dedup/sigkernel` is a small Rust program (standard library only) that does the word and code 5-gram hashing and the
 128-hash MinHash; the signer sends it documents in batches of 512 when `DEDUP_SIGKERNEL` names the built binary. Its
@@ -102,7 +107,7 @@ so it is not a method change. The H1 key, the number digest and code tokenising 
 
 Clean stage with signing on, same raw parts, 11 Dec, `bench_sign_cost.py --kernel` (and `--also-fast` for code),
 2 runs each. For code the table gives the lower run per mode: two Pygments-mode runs were slowed 2 to 3 times, in CPU
-as well as wall time, while the laptop was idle. Prose is the median; its two runs agree within 5%.
+as well as wall time, while the machine was idle. Prose is the median; its two runs agree within 5%.
 
 | Part | Signing off | Python signer | Python, fast tokeniser | Compiled | Compiled, fast tokeniser |
 | --- | --- | --- | --- | --- | --- |
