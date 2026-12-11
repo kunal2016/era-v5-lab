@@ -29,7 +29,7 @@ def test_local_saves_are_confirmed_so_a_crash_keeps_the_last_saved_state_as_the_
 def test_an_uninterrupted_local_run_ends_with_every_saved_state_confirmed(standin):
     done = _run(standin, "whole", "full", "--save-every", "2", *with_budget(standin))
     t = totals(standin, "whole")
-    assert t["frontier"].startswith("whole:state6.a") and t["reserved"] == 0 and done["exposure"]["events"] == 7
+    assert t["frontier"].startswith("whole:final.a") and t["reserved"] == 0 and done["exposure"]["events"] == 7   # V10-PT-002: the final snapshot follows the state6 save and is the frontier
 
 
 def test_team7_saves_are_confirmed_only_after_the_upload_committed_and_a_resume_continues_the_lineage(standin, monkeypatch):
@@ -45,4 +45,4 @@ def test_team7_saves_are_confirmed_only_after_the_upload_committed_and_a_resume_
     done = _run(standin, "t7", "full", *_t7(standin, "t7"), *with_budget(standin))
     t = totals(standin, "t7")
     assert done["resumed_from_step"] == 4 and t["reserved"] == 0
-    assert t["frontier"].startswith("t7:state6.a")      # the resumed run's step-6 save is confirmed at finish
+    assert t["frontier"].startswith("t7:final.a")       # V10-PT-002: the resumed run's step-6 save is confirmed at finish, then the final snapshot follows it
