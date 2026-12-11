@@ -370,6 +370,22 @@ class CampaignAuthority:
             raise
         self._drop_lock_if_idle(ledger_id)
 
+    def cancel(self, ledger_id: str, incarnation: str, hold_id: str) -> None:
+        """Close a hold whose dispatch never ran (V10-PK-002): the local ledger refused it after the authority numbered it. No spend, so the watermark does not move
+        and the held tokens are free again; the dispatch number stays used. Idempotent: a hold that is no longer open is left alone."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            h = self.db.execute("SELECT state FROM holds WHERE hold_id=? AND ledger_id=?", (hold_id, ledger_id)).fetchone()
+            if h is None:
+                raise AuthorityRefused(f"unknown hold {hold_id} for ledger {ledger_id[:12]}")
+            if h[0] == "open":
+                self.db.execute("UPDATE holds SET state='canceled', spent=NULL WHERE hold_id=? AND ledger_id=?", (hold_id, ledger_id))
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        self._drop_lock_if_idle(ledger_id)
+
     def adopt(self, ledger_id: str, incarnation: str, seq: int) -> None:
         """Reconcile's last step: this incarnation becomes the one owner (a restored snapshot, once its difference and open holds are burned). The previous
         owner can no longer dispatch: its fencing generation is no longer the current one."""
@@ -386,6 +402,34 @@ class CampaignAuthority:
             raise
 
 
+def recover_hold(auth, led, hold: dict, source: str = "burn", language: str = "n/a") -> str:
+    """Resolve ONE open authority hold against this ledger, whatever state the two stores were left in (V10-PK-002). Idempotent: run it again after a kill and it
+    finishes the same step. The states, in the order they are told apart:
+      local record exists      the work is on the ledger: the hold is settled from it. Nothing is charged again.
+      canceled before dispatch the ledger refused the attempt and said so: the hold is canceled. Nothing is charged.
+      local reservation        authority and ledger both held it, nothing was recorded: the reservation is consumed in the SAME ledger transaction that records its
+                               conservative charge (the whole hold), so it is one charge and no reservation is left beside it.
+      authority only           the process died between the two: the whole hold is charged, recorded as a burn event. Unknown work is never refunded.
+    Returns "settled", "canceled" or "burned"."""
+    rid, lid = hold["hold_id"], led.ledger_id
+    if led.db.execute("SELECT 1 FROM events WHERE event_id IN (?,?)", (rid, f"burn:{rid}")).fetchone() is not None:
+        kind = "settled"
+    elif led.is_canceled(rid):
+        auth.cancel(lid, hold["incarnation"], rid)
+        return "canceled"
+    else:
+        held = led.db.execute("SELECT tokens FROM reservations WHERE rid=?", (rid,)).fetchone()
+        n = int(held[0]) if held else hold["tokens"]
+        if held:
+            led.record(reservation_id=rid, unresolved=True, event_id=rid, stage=hold["stage"], source=source, language=language, loaded=n, processed=n)
+        else:
+            led.record(unresolved=True, event_id=f"burn:{rid}", stage=hold["stage"], source="burn", language="n/a", loaded=n, processed=n)
+        kind = "burned"
+    s = led.summary()
+    auth.settle(lid, hold["incarnation"], rid, int(s["processed"]), int(s["reserved"]), burned=(kind == "burned"))
+    return kind
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--authority", required=True, type=Path)
@@ -394,7 +438,7 @@ def main(argv=None):
     g.add_argument("--ledger", required=True, type=Path)
     g.add_argument("--stage", required=True)
     g.add_argument("--allowance", required=True, type=int)
-    r = sub.add_parser("reconcile", help="burn the difference between the authority's watermark and a restored ledger, so it cannot spend the same allowance again")
+    r = sub.add_parser("reconcile", help="burn the difference between the authority's watermark and a restored ledger, so it cannot spend the same allowance again. Run it only after the old owner is gone.")
     r.add_argument("--ledger", required=True, type=Path)
     sub.add_parser("show")
     a = ap.parse_args(argv)
@@ -429,20 +473,20 @@ def main(argv=None):
         if allowance is None:
             sys.exit(f"refused: ledger {lid[:12]} holds no grant")
         led = el.ExposureLedger(a.ledger, allowance, None, auth.contract)
-        t = led.totals()
+        for rid, in led.db.execute("SELECT rid FROM reservations").fetchall():   # V10-PK-002: a copy's reservation whose dispatch the authority already closed
+            row = auth.db.execute("SELECT state FROM holds WHERE ledger_id=? AND hold_id=?", (lid, rid)).fetchone()
+            if row is not None and row[0] != "open":     # is charged in the authority's watermark, which the burn below brings into this copy: free it, charge nothing
+                led.release(rid)
+        t = led.summary()
         committed = int(t["processed"])
         seen = auth.watermark(lid)
         burn = max(0, seen - committed)
         if burn:
             led.record(event_id=f"reconcile:{lid[:12]}:{seen}", stage="reconcile", source="burn", language="n/a", loaded=burn, processed=burn)
-        auth.note(lid, committed + burn, int(t["reserved"]))
-        committed += burn
+        auth.note(lid, committed + burn, int(led.summary()["reserved"]))
         for h in auth.open_holds(lid):          # V9-PK-001: an unresolved dispatch is uncertainty: it is charged whole, never refunded
-            have = led.db.execute("SELECT processed FROM events WHERE event_id IN (?,?)", (h["hold_id"], f"burn:{h['hold_id']}")).fetchone()
-            if have is None:
-                led.record(event_id=f"burn:{h['hold_id']}", stage=h["stage"], source="burn", language="n/a", loaded=h["tokens"], processed=h["tokens"])
-                committed += h["tokens"]
-            auth.settle(lid, h["incarnation"], h["hold_id"], int(led.totals()["processed"]), 0, burned=True)
+            recover_hold(auth, led, h)           # V10-PK-002: one lifecycle for every state the two stores can be left in; a local reservation is consumed by its charge
+        committed = int(led.summary()["processed"])
         led.set_auth_seq(max(auth.owner_seq(lid), led.auth_seq))
         auth.adopt(lid, led.incarnation, led.auth_seq)
     except (AuthorityRefused, el.ExposureRefused) as e:
