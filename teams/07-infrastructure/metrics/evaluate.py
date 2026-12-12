@@ -13,6 +13,7 @@ import json
 import os
 import statistics
 import sys
+from bisect import bisect_right
 
 import yaml
 
@@ -124,16 +125,16 @@ def compute(run: Run, nodes: int, sim: bool, price_node_h: float = None):
     stall = [c["stall_s"] + c.get("backpressure_s", 0) for c in commits]
 
     # --- checkpoint
+    # Work is at risk since the newest commit, restore or start before each step. Sorted once, then looked up: the main
+    # run sends a step event a minute for months, and watch.py does this every 30 s.
+    safe = sorted(e["t"] for e in commits + restores + run.of("train.started"))
     at_risk = 0.0
     for s in run.of("train.step"):
         if s.get("rank", 0) != 0:
             continue
-        base = [c["t"] for c in commits if c["t"] <= s["t"]] + [r["t"] for r in restores if r["t"] <= s["t"]]
-        start = run.last_before(s["t"], "train.started")
-        if start:
-            base.append(start["t"])
-        if base:
-            at_risk = max(at_risk, s["t"] - max(base))
+        i = bisect_right(safe, s["t"])
+        if i:
+            at_risk = max(at_risk, s["t"] - safe[i - 1])
     m["CK-01"] = at_risk / I
     m["CK-02"] = at_risk / 3600 * nodes
     seq, worst = 0, 0
