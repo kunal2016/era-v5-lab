@@ -39,7 +39,11 @@ def loader_errors():
     would read past a cap) and `ShareOutOfBounds` (a batch share is out of bounds, `on_violation: error`). The trainer
     stops on them with a hold (exit 78) and an exit note, not a crash that Team 7's job wrapper retries.
 
-    Empty when Team 6's loader cannot be imported: then no batch comes from it, so neither error can be raised."""
+    It finds Team 6's folder itself, so it does not depend on load_loader having run first. The folder goes last on
+    sys.path, so it cannot hide another team's module. Empty when Team 6's loader cannot be imported: then no batch
+    comes from it, so neither error can be raised."""
+    if str(TEAM6) not in sys.path:
+        sys.path.append(str(TEAM6))
     try:
         from dataio.mixture import CapReached, ShareOutOfBounds
     except ImportError:
