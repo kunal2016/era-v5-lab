@@ -614,6 +614,12 @@ def validate(c, *, external_route_window=False):
         errors.append("run.head_chunk must be a whole number of positions >= 0 (0 = off) or auto")
     elif budget is not None:
         errors.append("run.head_chunk_budget_mb applies to run.head_chunk: auto only")
+    if hc == "auto" or (type(hc) is int and hc > 0):
+        # The chunk limit does not reach these two losses: MTP (at any weight) scores whole rows, and TST scores all the
+        # bags of a microbatch in one head call. Refused until each has its own parity test (#1889).
+        for key, on, loss in (("model.mtp", m.get("mtp"), "MTP"), ("run.tst", tst, "TST")):
+            if on is True:
+                errors.append(f"run.head_chunk with {key} is not supported: the {loss} loss ignores the chunk limit; turn one off")
     head_sgd = o.get("head_sgd")
     if head_sgd is not None and type(head_sgd) is not bool:
         errors.append("optim.head_sgd must be true or false")
