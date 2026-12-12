@@ -973,6 +973,8 @@ def main():
     rollback_attempt_id = None
 
     def checkpoint_exit(code, cause, detail):
+        # A NaN found by the trainer or by Team 7's save: both are "nonfinite" in Team 7's common/reasons.py.
+        cause = {"NonfiniteTrainingError": "nonfinite", "NonFiniteError": "nonfinite"}.get(cause, cause)
         print(detail, file=sys.stderr)
         write_exit_note(code, cause, completed, detail)
         raise SystemExit(code)

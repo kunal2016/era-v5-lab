@@ -71,15 +71,30 @@ class CheckpointProgress:
     def load_state_dict(self, state):
         if state["identity_sha256"] != self.identity:
             if not self.allow_change:
-                raise ValueError("G5 code/config/artifact/data/device/software identity changed")
+                # Team 7's restore reports a ValueError from here as DataManifestError: "the shard list differs". That is
+                # right when the loader refuses its own state, so ask it first. Any other change (a learning rate, a
+                # seed) is an EnvMismatchError. The Checkpointer is the only caller, so its module is on the path.
+                try:
+                    self._load_stream(state)
+                except ValueError:
+                    raise
+                except Exception:  # noqa: BLE001 - the saved position does not fit this stream, so the settings changed
+                    pass
+                from ckpt.ckpt import EnvMismatchError
+                raise EnvMismatchError(
+                    "G5 code/config/artifact/data/device/software identity changed: go back to the code, config and "
+                    "command line of the checkpoint (--resume-allow-change is for smoke runs only)")
             self.changed_from = state["identity_sha256"]
         if state.get("run_id") != self.run_id:
             raise ValueError("G5 checkpoint run ID does not match --run-id")
+        self._load_stream(state)
+        self.history = state["history"]
+
+    def _load_stream(self, state):
         sampler = dict(state["sampler"])
         if "rng" in sampler:
             sampler["rng"] = torch.tensor(sampler["rng"], dtype=torch.uint8, device="cpu")
         self.stream.load_state_dict(sampler)
-        self.history = state["history"]
 
     def add_skip(self, k):
         """Team 7's Checkpointer calls loader.add_skip(k) on restore when a rollback skips k batches (#1006 review)."""
