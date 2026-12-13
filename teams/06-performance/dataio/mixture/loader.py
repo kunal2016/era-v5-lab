@@ -404,11 +404,14 @@ class MixtureLoader:
         unknown = sorted(set(prior) - set(self.source_packs))
         if unknown:
             raise ValueError(f"caps.prior_epochs: {unknown} not a source of this run ({sorted(self.source_packs)})")
-        if any(v < 0 for v in prior.values()):
-            raise ValueError(f"caps.prior_epochs must be >= 0: {prior}")
+        if any(not math.isfinite(v) or v < 0 for v in prior.values()):
+            raise ValueError(f"caps.prior_epochs must be finite and >= 0: {prior}")
         prior = {src: prior.get(src, 0.0) for src in self.source_packs}
         out = []
         reads, ep = caps.get("max_source_passes"), caps.get("max_dataset_epochs")
+        for key, v in (("max_source_passes", reads), ("max_dataset_epochs", ep)):
+            if v is not None and not (math.isfinite(float(v)) and float(v) > 0):    # All-CAP row 34a: refused here, not
+                raise ValueError(f"caps.{key}={v!r}: need a finite number > 0")  # as CapReached at batch 0
         for src, packs in sorted(self.source_packs.items()):
             for p in packs:                        # a source's count is its most-read pack: one cap per pack
                 S = self.supply[p]
@@ -467,7 +470,7 @@ class MixtureLoader:
         for kind, name, ix, target in rows:
             share = float(per[ix].sum()) / real
             off, bound = abs(share - target) * 100, self.bounds[kind][name]
-            if off > bound:
+            if not off <= bound:                    # a nan share or target is a violation (nan > bound is False)
                 out.append({"kind": kind, "name": name, "share": round(share, 6), "target": round(target, 6),
                             "off_pts": round(off, 4), "bound_pts": bound})
         return out

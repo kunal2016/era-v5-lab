@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 
@@ -139,8 +140,11 @@ def mix_tree(weights: dict, tables: dict, base_dir: Path, missing: str = "error"
     if not isinstance(lanes, dict):
         raise ValueError(f"weights.lanes={lanes!r}: a dict of lane weights")
     lane_w = {}
+    bad = {lane: w for lane, w in lanes.items() if not math.isfinite(float(w)) or float(w) < 0}
+    if bad:                                    # All-CAP row 15a: nan <= 0 is False, so a nan weight made every share nan
+        raise ValueError(f"weights.lanes: {sorted(bad)} must be finite numbers >= 0 (0 leaves the lane out), got {bad}")
     for lane, w in lanes.items():
-        if float(w) <= 0:
+        if float(w) == 0:
             continue
         if lane not in by_lane:
             if any(tables[pk].lane == lane for pk in taken):
