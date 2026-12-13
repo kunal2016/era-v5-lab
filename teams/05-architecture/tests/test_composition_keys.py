@@ -104,6 +104,13 @@ class CompositionRowTests(unittest.TestCase):
         self.assertEqual(stream.composition_row(), {})
         self.assertEqual(ranked.calls, [])
 
+    def test_a_missing_team8_file_stops_the_run_at_the_start(self):
+        missing = Path(__file__).resolve().parent / "no-such-dir" / "composition.py"
+        with patch.object(mixture_source, "TEAM8_COMPOSITION", missing), patch.object(mixture_source, "_TEAM8", None):
+            with self.assertRaises(FileNotFoundError):
+                mixture_source.MixtureStream(CompositionLoader(2, 8), 2, 8)
+            mixture_source.MixtureStream(StandInLoader(2, 8), 2, 8)   # a loader without composition does not need it
+
 
 class TrainerTests(unittest.TestCase):
     """The trainer writes the keys into every training row, they do not change the training, and a resumed run

@@ -96,6 +96,8 @@ class MixtureStream:
         self.rows = rows
         self.seq_len = seq_len
         self._last = None   # (global batch number, the loader's rows) of the batch next() returned last
+        if hasattr(loader, "composition"):
+            team8_composition()   # load Team 8's composition.py now, so a missing file stops the run at the start
 
     def next(self, device):
         raw = self.loader.next()
