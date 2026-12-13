@@ -224,6 +224,9 @@ after `--max-restarts` crashes (default 10) and after `--max-stops` exits 75 (de
 time-limit path, so it has its own larger limit). A stop signal (SIGTERM, or Ctrl-C passed on as SIGTERM) is
 passed to the trainer and no new trainer starts after it. It logs one JSON line per attempt (`--log`, and
 `supervisor.*` events).
+Team 05's `train_week2.py` refuses the same command on a restart (a full `--out`, or `--checkpoint-at-start` after a
+commit). With `--week2-out-root DIR` the supervisor gives each attempt the start option the store calls for and a new
+`--out`, as `slurm/mainrun.sbatch` does (#1944; runbook section 4; tests `test_supervisor_week2.py`).
 Proof: `jobs/restart_test/` (SIGKILL on CPU, equal loss), result in `results/restart_cpu.txt`.
 
 ```bash
@@ -295,7 +298,7 @@ old branch stays, so the run can be replayed exactly later. You can also restart
 | `ckpt.py` | the `Checkpointer` (save, background upload and commit, restore with all checks), `run_retention`, `export_safetensors`, and a small CLI |
 | `candidates.py` | the one rule for which committed checkpoints a restart may try (`pick_candidates`), no torch. `Checkpointer.candidates()` restores with it and `queue/job_queue.py start-mode` chooses fresh or resume with it, so the two cannot disagree |
 | `store.py` | one interface, two stores: `LocalStore` (a folder) and `S3Store` (boto3: multipart above 64 MB, retries, SHA256 checksums). `open_store("s3://…")` picks S3 |
-| `supervisor.py` | restarts a killed or saved-and-stopped trainer from its last COMPLETE checkpoint, with crash, 75 and crash-loop limits; logs every attempt. Tests: `test_supervisor.py` |
+| `supervisor.py` | restarts a killed or saved-and-stopped trainer from its last COMPLETE checkpoint, with crash, 75 and crash-loop limits; logs every attempt; with `--week2-out-root`, the start option and a new `--out` for Team 05's trainer. Tests: `test_supervisor.py`, `test_supervisor_week2.py` |
 | `loader_contract.py` | the test Teams 01/02's real data loader must pass: `state_dict` (**one global ledger offset, the same on every rank**), `load_state_dict`, `next_batch_id`, `add_skip`, and a resume at another world size |
 In `support/` (optional): `tests/test_ckpt.py` (tests T1–T13, below), `tools/bench_save.py` (measures the real
 stall on a GPU: GPU-to-host copy speed, sync and async save), and `simulation/trainer/train.py`, a tiny trainer
