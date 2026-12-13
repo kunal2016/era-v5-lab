@@ -3007,11 +3007,17 @@ def _part_times(pid, status, worker, tried, t, log):
     stage that ran ({"stage", "seconds", "exit"}), the upload (sha256, put and read-back of every file; null when
     nothing was uploaded) and the total from the end of the wait. The worker log is kept when the work folder is
     deleted (run_second_pack.sh logs_keep/); the times are not in the done marker, so they change no store identity.
-    Read them with: grep '^times ' worker.log | cut -c7- | jq ."""
-    row = {"part": pid, "status": status, "at": now(), "worker": worker, "try": tried,
-           "download_s": t["download_s"], "wait_s": t["wait_s"], "stages": t["stages"], "reused": t.get("reused", False),
-           "upload_s": t["upload_s"], "total_s": round(time.monotonic() - t["start"], 3)}
-    log("times " + json.dumps(row))
+    Read them with: grep '^times ' worker.log | cut -c7- | jq .
+    The line drops its own errors (as Heartbeat._say does): it is called inside the done path and first in the failure
+    path, so a log that raises (a closed stdout, a full log disk) must not turn a done part into a failure or skip the
+    failed state, the retry choice and the claim release."""
+    try:
+        row = {"part": pid, "status": status, "at": now(), "worker": worker, "try": tried,
+               "download_s": t["download_s"], "wait_s": t["wait_s"], "stages": t["stages"], "reused": t.get("reused", False),
+               "upload_s": t["upload_s"], "total_s": round(time.monotonic() - t["start"], 3)}
+        log("times " + json.dumps(row))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _download_state(part, work, store, fetcher, claims=None, dl=None):

@@ -490,3 +490,6 @@ uploaded file; null when nothing was uploaded), `total_s` (from the end of the w
 `worker`, `try` (this run's try of the part) and `reused` (a charged output was reused and no stage ran). The line is in the
 worker log only, which `upload/run_second_pack.sh` keeps in `logs_keep/` and `start_workers.sh` writes to `$LOG_DIR/<id>.log`;
 the done marker does not change, so no store identity changes. To read them: `grep '^times ' worker.log | cut -c7- | jq .`
+`status` is `failed` after every failed try, also a failed download that the worker will try again later in the run
+(the next line is `failed <part> (try N of M), will retry ...`); only the try that gives up is followed by `FAILED <part>`. `try`
+tells them apart. A `times` line never stops the worker: if the log raises while writing it, the line is dropped.

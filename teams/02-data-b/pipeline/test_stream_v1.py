@@ -3051,6 +3051,65 @@ class PartTimes(Base):
         self.assertEqual([(x["stage"], x["exit"]) for x in timings], [("blocked", None)])
         self.assertGreaterEqual(timings[0]["seconds"], StageLimits.FAST["stall_s"])
 
+    def test_a_log_that_raises_on_the_times_line_changes_nothing(self):
+        def bad(msg):   # a closed stdout or a full log disk, only for the times line
+            if msg.startswith("times "):
+                raise OSError("the log is broken")
+            self.log(msg)
+        c = RUN(self.queue, self.store, CHECK, self.work, idle_shutdown=0, poll=0, log=bad)   # done path: the error is not a part failure
+        self.assertEqual((c["done"], c["failed"]), (3, 0))
+        self.assertEqual(len(self.done()), 3)
+
+    def test_a_log_that_raises_on_the_times_line_still_records_the_failure(self):
+        def bad(msg):
+            if msg.startswith("times "):
+                raise OSError("the log is broken")
+            self.log(msg)
+        stages = [{"name": "boom", "cmd": ["{python}", "-c", "import sys; sys.exit(3)"]}]
+        c = RUN(self.queue, self.store, stages, self.work, idle_shutdown=0, poll=0, log=bad)   # failure path: failed state, give-up and claim release still run
+        self.assertEqual(c["failed"], 3)
+        for p in self.parts:
+            self.assertEqual(self.store.get_json(f"state/{p['part']}.json")["status"], "failed")
+            self.assertTrue(any(m.startswith(f"FAILED {p['part']}:") for _, m in self.events))
+            self.assertEqual(self.store.get_json(f"claims/{p['part']}.json")["status"], "released")
+
+    def test_a_part_whose_claim_is_lost_during_the_stages_logs_stopped(self):
+        target, store, orig = self.parts[0]["part"], self.store, sv.run_stages
+
+        def stages(*a, **k):   # the stage runs; another worker takes the claim during it
+            r = orig(*a, **k)
+            if a[0]["part"] == target:
+                obj, etag = store.get_json_etag(f"claims/{target}.json")
+                store.replace_json_if(f"claims/{target}.json", dict(obj, worker="thief", expires=2 ** 40), etag)
+            return r
+        sv.run_stages = stages
+        try:
+            self.run_once(worker_id="me")
+        finally:
+            sv.run_stages = orig
+        r = {x["part"]: x for x in self.times()}[target]
+        self.assertEqual((r["status"], r["try"], r["upload_s"]), ("stopped", 1, None))
+        self.assertEqual([x["stage"] for x in r["stages"]], ["check"])
+
+    def test_a_reused_charged_output_logs_reused_and_no_stage(self):
+        fail = {"on": True}
+
+        class Flaky(sv.LocalStore):   # the first run's upload fails after the stages: the charged output is kept
+            def put_file(self, *a, **k):
+                if fail["on"]:
+                    raise OSError("injected storage failure")
+                return super().put_file(*a, **k)
+        self.store = Flaky(self.tmp / "corpus" / "shared")
+        c1 = self.run_once()
+        self.assertEqual(c1["failed"], 3)
+        fail["on"] = False
+        self.events = []
+        c2 = self.run_once()
+        self.assertEqual((c2["done"], c2.get("completed_outputs_reused")), (3, 3))
+        for r in self.times():
+            self.assertEqual((r["status"], r["reused"], r["stages"]), ("done", True, []))
+            self.assertIsInstance(r["upload_s"], float)
+
 
 if __name__ == "__main__":
     unittest.main()
