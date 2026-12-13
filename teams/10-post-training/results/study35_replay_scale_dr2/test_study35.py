@@ -25,3 +25,22 @@ class TestAudit(unittest.TestCase):
         data["advance"] = True
         with self.assertRaisesRegex(ValueError, "verdict"):
             v.audit(data)
+
+    def test_tampered_interval_cannot_pass_even_with_same_verdict(self):
+        data = json.loads(v.REPORT.read_bytes())
+        data["comparisons"]["mixed_4242-plain"]["ci"][1] += 0.0001
+        with self.assertRaisesRegex(ValueError, "paired interval"):
+            v.audit(data)
+
+    def test_lengths_must_match_the_held_out_denominator(self):
+        totals = v.documents()
+        totals["bytes"][0] += 1
+        with self.assertRaisesRegex(ValueError, "byte totals"):
+            v.validate_documents(totals, json.loads(v.REPORT.read_bytes())["metrics"])
+
+    def test_pairing_changes_even_when_marginal_means_do_not(self):
+        totals = v.documents()
+        values = totals["nats"]["mixed_4242"]
+        values[0], values[1] = values[1], values[0]
+        with self.assertRaisesRegex(ValueError, "paired interval"):
+            v.audit(json.loads(v.REPORT.read_bytes()), totals)
