@@ -241,5 +241,64 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([(e["step"], e["cause"]) for e in failed], [(LOST, "OSError")])
 
 
+class StoreKeepsRefusingTests(unittest.TestCase):
+    """Team 7's review of #1942: the store refuses the appends beyond HISTORY_TRIES, so the owed line is only in
+    memory. Before the change, the next save moved latest.json past the owed step (retention could then delete it),
+    and a restart whose repair was refused let its first save move latest.json past the step without its line."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.tmp = self._tmp.name
+        self.remote = os.path.join(self.tmp, "store")
+        self.env = mock.patch.dict(os.environ, {"V5_EVENTS_DIR": os.path.join(self.tmp, "events"),
+                                                "V5_ASYNC_SAVE": "0"})
+        self.env.start()
+        self.fast = mock.patch.object(ckpt_mod, "HISTORY_RETRY_S", 0.0)
+        self.fast.start()
+
+    def tearDown(self):
+        self.fast.stop()
+        self.env.stop()
+        self._tmp.cleanup()
+
+    def test_the_next_save_does_not_move_latest_json_past_an_owed_line(self):
+        ck = Checkpointer("h", os.path.join(self.tmp, "nvme"), self.remote, seed=SEED)
+        store_cls = type(ck.store)
+        real_append = store_cls.append_line
+
+        def append_line(self_, key, line):           # from step LOST on, the store refuses every history append
+            if key == "commits.jsonl" and json.loads(line)["step"] >= LOST:
+                raise OSError("the store refused the append (test)")
+            return real_append(self_, key, line)
+
+        model, optim, loader, probe = tiny_state()
+        ck.restore(model, optim, loader, probe)
+        got = {}
+        with mock.patch.object(store_cls, "append_line", append_line):
+            for step in (2, LOST, 6):
+                train_steps(model, optim, loader, 1)
+                ck.save(step, model, optim, loader, probe)
+                got[step] = ck.wait()
+        latest = ck.store.get_json("latest.json")
+        self.assertEqual((got[2], got[LOST], got[6]), (True, False, False))
+        self.assertEqual(latest["step"], LOST, "save 6 moved latest.json past the step whose line is owed")
+        self.assertEqual([c["step"] for c in ck.commits()], [2])
+        self.assertNotIn(latest["path"], removed(self.remote, "h", 1))
+        self.assertEqual(len(ck._history_pending), 1)
+
+    def test_a_refused_repair_is_owed_and_the_first_save_writes_it(self):
+        saved(self.tmp, fail_tries=ckpt_mod.HISTORY_TRIES)  # steps 2 and 4; the step-4 line is lost
+        ck = Checkpointer("h", os.path.join(self.tmp, "nvme2"), self.remote, seed=SEED)
+        model, optim, loader, probe = tiny_state()
+        with mock.patch.object(type(ck.store), "append_line", side_effect=OSError("still down (test)")):
+            info = ck.restore(model, optim, loader, probe)
+        self.assertEqual(info["step"], LOST)
+        train_steps(model, optim, loader, 1)
+        ck.save(6, model, optim, loader, probe)
+        self.assertTrue(ck.wait())
+        self.assertEqual([c["step"] for c in ck.commits()], [2, LOST, 6])
+        self.assertEqual(ck._history_pending, [])
+
+
 if __name__ == "__main__":
     unittest.main()
