@@ -13,6 +13,11 @@ file, so it cannot see the loader's shards. With the loader, the trainer instead
 (`teams/01-data-a/shards/leak_check.py`, its `leak_summary.json`) for the shards it reads: passed, zero leaks, and
 every shard the loader reads in its train set. `check_leak_summary` decides that; the trainer refuses to start
 otherwise and records the result in the manifest next to `batch_source`.
+
+Byte table guard (#1926): the trainer's --byte-table gives the model its bytes for every id and the held-out bytes; the
+loader's byte table (its stage config's `byte_table`) gives the byte count of every training target. They must be the
+same table. `check_byte_table` compares the two names (sha256) and the byte count of every id; the trainer refuses to
+start otherwise and records the loader's table in the manifest.
 """
 
 from pathlib import Path
@@ -123,6 +128,50 @@ class MixtureStream:
     def identity(self):
         """What fixes the batches: the loader's config hash (seed, stages, weights, packing, ids)."""
         return getattr(self.loader, "config_sha256", None)
+
+    def byte_table(self):
+        """The loader's byte table (#1926): {"name", "sha256", "dictionary_sha256", "eos_id", "byte_len"}, or None when
+        the loader does not say. `sha256` names the table as the trainer's artifacts do: the .npz file's sha256, or a
+        plain table folder's byte_table.sha256. `byte_len` is the loader's byte count per id; it counts EOS as no text."""
+        table, lengths = getattr(self.loader, "byte_table", None), getattr(self.loader, "byte_len", None)
+        if table is None or lengths is None:
+            return None
+        eos = getattr(self.loader, "eos", None)
+        return {"name": table.get("name"), "sha256": table.get("sha256"),
+                "dictionary_sha256": getattr(self.loader, "dictionary_sha256", None),
+                "eos_id": None if eos is None else int(eos), "byte_len": lengths}
+
+
+def check_byte_table(loader_table, trainer_sha256, trainer_lengths):
+    """Problems that stop a run whose loader reads ids through another byte table than the trainer's; [] when the
+    two are the same table (#1926).
+
+    The same table means: the same sha256 (the .npz file, or the plain folder's byte_table.sha256), and the same byte
+    count for every id. EOS is left out: the loader counts it as no text (#890), the trainer's table has its bytes.
+    The pad id alone (checked before) passes a table of the same size from another dictionary."""
+    import numpy as np
+
+    problems = []
+    if trainer_sha256 is not None and loader_table.get("sha256") != trainer_sha256:
+        problems.append(f"the loader's byte table {loader_table.get('name')} has sha256 {loader_table.get('sha256')}, "
+                        f"the trainer's --byte-table has {trainer_sha256}")
+    ours = np.asarray(trainer_lengths, dtype=np.int64)
+    theirs = np.asarray(loader_table["byte_len"], dtype=np.int64)
+    if len(ours) != len(theirs):
+        problems.append(f"the loader's byte table has {len(theirs)} ids, the trainer's has {len(ours)}")
+    else:
+        differ = ours != theirs
+        eos = loader_table.get("eos_id")
+        if eos is not None and 0 <= eos < len(differ):
+            differ[eos] = False
+        if differ.any():
+            first = int(np.flatnonzero(differ)[0])
+            problems.append(f"{int(differ.sum())} ids have another byte count in the loader's byte table, the first "
+                            f"is id {first} ({int(theirs[first])} bytes in the loader's, {int(ours[first])} in the "
+                            "trainer's)")
+    if problems:
+        problems.append("point the stage config's byte_table and the trainer's --byte-table at the same table")
+    return problems
 
 
 def check_leak_summary(summary, shards, manifest, heldout_sha256=None):
