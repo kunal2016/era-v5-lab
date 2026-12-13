@@ -225,8 +225,13 @@ python3 teams/01-data-a/pipeline/frozen_store_view.py freeze --store "$STORE" --
 python3 teams/01-data-a/pipeline/frozen_store_view.py check --view "$RUN/train_view"    # also after every later sync of the store
 ```
 
-`shards.roots` names `$RUN/train_view`, not the store. Parts committed later join only through a new view and a new loader configuration
-(as a drop list does); when is TSAI's and Team 6's decision.
+`shards.roots` names `$RUN/train_view`, not the store.
+
+Freeze once per stage, and let every restart reuse the same view folder. A freeze on restart (for example in a node's start-up script) makes
+a new, larger view, and the resume is refused again. A launch script should freeze only when the view folder does not exist yet:
+`freeze` refuses a folder that is not empty, so a second freeze into the same path fails instead of making a new view. Parts committed
+later join only through a new view and a new loader configuration at a planned point (as a drop list does); when is TSAI's and Team 6's
+decision.
 
 ## If something fails
 
@@ -240,5 +245,5 @@ python3 teams/01-data-a/pipeline/frozen_store_view.py check --view "$RUN/train_v
 | 8, `part_invariants --stamped` | a stamped manifest not synced up | rerun `finish_data_a.py` (it uploads to the `stamped/` keys) |
 | 8, `s3_readback` after the sync | an object in S3 differs from the upload list, is missing, or a stamped manifest is not there with its stamped bytes (`restamped` below the part count with MinHash on; above 0 with MinHash off) | rerun `finish_data_a.py` (the sync uploads the stamped manifests again); an object other than a part manifest that differs: re-upload that part's object from the worker's record, and report |
 | 8, `verify_shards` on the sample | a sampled part's shards do not match its kept part, or a sampled part has no `final_sample/` | stop; tell the team channel which part (the receipt's `reason`); do not hand over |
-| training, loader refuses the resume: `state manifest ... is not this loader's shard list` | the loader read the live store and another part committed since the state was saved | do not change the state; point new runs at a frozen view (step 9, "Training while the stream still commits parts"); report which run and when |
+| training, loader refuses the resume: `state manifest ... is not this loader's shard list` | the loader read the live store and another part committed since the state was saved, or the view was frozen again on restart | do not change the state; point the run at the frozen view the state was saved on (step 9, "Training while the stream still commits parts"); report which run and when |
 | `finish_data_a.py` refuses the config | the sample is not the rule's choice for the queue (the queue changed after step 2) | make the sample again from this queue only if no part has streamed yet; otherwise report |

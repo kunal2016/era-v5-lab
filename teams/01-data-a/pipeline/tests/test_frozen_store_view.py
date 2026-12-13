@@ -132,6 +132,15 @@ def test_freeze_refuses_a_folder_that_is_not_empty_and_a_folder_that_is_not_a_st
         fsv.freeze(tmp_path / "used", tmp_path / "view")
 
 
+def test_a_second_freeze_into_the_same_view_is_refused_and_leaves_the_view_as_it_was(tmp_path, store):
+    """Restarts reuse the view: a launch script that freezes again on restart gets a refusal, not a new, larger view."""
+    first = fsv.freeze(store, tmp_path / "view")
+    write_part(store, "en-b--p0", "en-b", seed=2)
+    with pytest.raises(fsv.ViewError, match="not empty"):
+        fsv.freeze(store, tmp_path / "view")
+    assert sl.committed_catalog_sha256(tmp_path / "view") == first["catalog_sha256"] and fsv.check(tmp_path / "view") == []
+
+
 def test_freeze_refuses_a_store_whose_committed_object_is_missing(tmp_path, store):
     next((store / "out").rglob("*.idx.npy")).unlink()
     with pytest.raises(fsv.ViewError, match="does not check"):
