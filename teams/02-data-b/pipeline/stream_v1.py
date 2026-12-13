@@ -1860,7 +1860,13 @@ def run_stages(part, raw, work, stages, python=sys.executable, limits=None):
     return src
 
 
-class RawBytesRefused(ValueError):
+class OutputRefused(ValueError):
+    """The upload guard refused the part's output (a symlink or odd file, a file on neither list, no file to upload, or
+    downloaded bytes): the same output is refused on every try, so it is not kept for a restart (V8-PK-005 keeps a
+    completed output only for a failed publication)."""
+
+
+class RawBytesRefused(OutputRefused):
     """An output file has the sha256 of one of the part's downloaded files."""
 
 
@@ -1931,7 +1937,7 @@ def upload_verified(part, out, store, keep_going=None, *, allow, inputs, skip=()
     """Upload the files of out whose names match `allow`, then read each back from the store; returns (outputs, left
     out). A file that matches `skip` and not `allow` is left out (listed); a file that matches neither, a symlink or
     anything that is not a regular file, no file to upload, or a file to upload with a sha256 in `inputs` (the
-    downloaded files': raw bytes) fails the part before anything is uploaded (ValueError; RawBytesRefused for the
+    downloaded files': raw bytes) fails the part before anything is uploaded (OutputRefused; RawBytesRefused for the
     last). `keep_going()` is asked before each upload: when it says False (the part's claim is lost), ClaimLost stops
     the upload. Objects go to <prefix>/<relative path>; the run passes a prefix that is unique to this attempt
     (out/<part>/<attempt>), so no attempt writes a key that another attempt's completion refers to (LD-001); the
@@ -1939,19 +1945,19 @@ def upload_verified(part, out, store, keep_going=None, *, allow, inputs, skip=()
     entries = sorted(out.rglob("*"))
     odd = [x.relative_to(out).as_posix() for x in entries if x.is_symlink() or not (x.is_file() or x.is_dir())]
     if odd:
-        raise ValueError(f"{part['part']}: the output holds a symlink or a file that is not a regular file: "
-                         f"{', '.join(odd[:5])}; nothing of this part was uploaded")
+        raise OutputRefused(f"{part['part']}: the output holds a symlink or a file that is not a regular file: "
+                             f"{', '.join(odd[:5])}; nothing of this part was uploaded")
     files = [x for x in entries if x.is_file()]
     chosen = [p for p in files if any(fnmatch.fnmatchcase(p.name, pat) for pat in allow)]
     left = [p.relative_to(out).as_posix() for p in files if p not in chosen]
     unknown = [r for r in left if not any(fnmatch.fnmatchcase(r.rsplit("/", 1)[-1], pat) for pat in skip)]
     if unknown:
-        raise ValueError(f"{part['part']}: output {', '.join(unknown[:5])} matches neither the upload list {list(allow)} "
-                         f"nor the skip list {list(skip)}; add it to one of them in the stages file. Nothing of this "
-                         "part was uploaded")
+        raise OutputRefused(f"{part['part']}: output {', '.join(unknown[:5])} matches neither the upload list {list(allow)} "
+                             f"nor the skip list {list(skip)}; add it to one of them in the stages file. Nothing of this "
+                             "part was uploaded")
     if not chosen:
-        raise ValueError(f"{part['part']}: no output file matches the upload list {list(allow)} (the last stage wrote "
-                         f"{len(files)} file(s)" + (f": {', '.join(left[:5])}" if left else "") + ")")
+        raise OutputRefused(f"{part['part']}: no output file matches the upload list {list(allow)} (the last stage wrote "
+                             f"{len(files)} file(s)" + (f": {', '.join(left[:5])}" if left else "") + ")")
     sha = {p: sha256_file(p) for p in chosen}
     same = [p.relative_to(out).as_posix() for p in chosen if sha[p] in inputs]
     if same:
@@ -2872,7 +2878,8 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
                         # a failing stage or upload is not tried again in this run; a failing download is, part_retries times
                         failed.add(pid)
                         counts["failed"] += 1
-                        keep = (pwork / CHARGED_MARK).is_file() and _retain_ok(pwork)   # V5-PK-001, V8-PK-005: completed, not yet published: keep the verified output for the restart, within the disk bound
+                        keep = ((pwork / CHARGED_MARK).is_file() and not isinstance(e, OutputRefused)
+                                and _retain_ok(pwork))   # V5-PK-001, V8-PK-005: completed, not yet published: keep the verified output for the restart, within the disk bound; an output the upload guard refused is refused again on every try, so it goes with its raw files
                         if not keep:
                             _give_up(pwork)  # given up: its raw files and outputs go (kept only while the part may
                             # be retried: a download retry resumes from them); the stage logs stay
