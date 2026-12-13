@@ -27,15 +27,16 @@ def test_tis_ignores_nonfinite_padding(algo, side):
 
 
 @parametrize("bad", [torch.nan, torch.inf, -torch.inf])
-def test_bad_real_sampler_token_is_not_clipped_into_a_valid_weight(bad):
+@parametrize("algo", grpo.ALGOS)
+def test_bad_real_sampler_token_is_not_clipped_into_a_valid_weight(bad, algo):
     old = torch.full((2, 3), -1.)
     mask = torch.ones_like(old, dtype=torch.bool)
     rollout = old.clone()
     rollout[1, 1] = bad
-    for algo in ("gspo", "grpo"):
-        with pytest.raises(ValueError, match="non-finite"):
-            w = grpo.tis_weights(old, rollout, mask, algo, 2.)
-            grpo.policy_loss(old, old, torch.tensor([1., -1.]), mask, algo, 0.0003, is_weight=w)
+    w = grpo.tis_weights(old, rollout, mask, algo, 2.)
+    assert not torch.isfinite(w).all()
+    with pytest.raises(ValueError, match="non-finite"):
+        grpo.policy_loss(old, old, torch.tensor([1., -1.]), mask, algo, 0.0003, is_weight=w)
 
 
 def test_gspo_tis_padding_preserves_chunked_backward():
