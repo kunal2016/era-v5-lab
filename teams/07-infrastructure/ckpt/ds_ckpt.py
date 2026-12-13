@@ -124,14 +124,16 @@ class DSCheckpointer(Checkpointer):
         self.claim()
         if rank() == 0:
             emit("checkpoint.started", step=step, reason=reason, branch=self.branch, backend="deepspeed")
-        waited = 0.0
-        # an upload wait() gave up on is never waited for again (#1935)
+        waited, gave_up = 0.0, False
+        # an upload given up on is never waited for again; the wait has the limit of wait() (#1935)
         if self._thread is not None and self._thread.is_alive() and not self._abandon.is_set():
             tw = Timer()
-            self._thread.join()
+            gave_up = self._join_upload()
             waited = tw.s()
-            if rank() == 0:
+            if rank() == 0 and not gave_up:
                 emit("checkpoint.backpressure", step=step, waited_s=waited)
+        if self._skip_behind_given_up(step, gave_up, t):
+            return False
 
         digest, pieces, osd, weights = ds_digest(model)
         finite = all(torch.isfinite(x[1]).all().item() for x in pieces if x[1].is_floating_point())

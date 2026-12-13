@@ -735,21 +735,25 @@ class Checkpointer:
     # ---- save
     def save(self, step: int, model, optim, loader, probe_fn, tokens: int = 0, reason: str = "interval") -> bool:
         """Blocking part of a save (the stall). The upload and commit run in a background thread.
-        Returns False if the save was skipped (no disk space). Raises NonFiniteError on NaN/Inf."""
+        Returns False if the save was skipped: no disk space, or the previous upload was given up because one of its
+        store calls did not return for upload_timeout_s (#1935). Raises NonFiniteError on NaN/Inf."""
         t = Timer()
         check_pins(env_manifest(self.config_path, self.code_paths))
         self.claim()             # a no-op after restore(); a save without a restore claims here
         if rank() == 0:
             emit("checkpoint.started", step=step, reason=reason, branch=self.branch)
-        waited = 0.0
-        # an upload wait() gave up on is never waited for again: it may never end, and it cannot commit
+        waited, gave_up = 0.0, False
+        # an upload given up on is never waited for again: it may never end, and it cannot commit
         if self._thread is not None and self._thread.is_alive() and not self._abandon.is_set():
-            # Only one save in flight. Waiting here is stall time: the interval is too short.
+            # Only one save in flight. Waiting here is stall time: the interval is too short. The wait has the limit
+            # of wait() (#1935): without it, a final save behind a stuck upload would hang here, before wait().
             tw = Timer()
-            self._thread.join()
+            gave_up = self._join_upload()
             waited = tw.s()
-            if rank() == 0:
+            if rank() == 0 and not gave_up:
                 emit("checkpoint.backpressure", step=step, waited_s=waited)
+        if self._skip_behind_given_up(step, gave_up, t):
+            return False
 
         msd, osd = get_state_dict(model, optim)
         state = {"model": msd, "optim": osd}
@@ -920,6 +924,43 @@ class Checkpointer:
             if local_rank() == 0:
                 self._local_retention()
 
+    def _join_upload(self) -> bool:
+        """Join the newest upload until it ends, or until one of its store calls has not returned for
+        upload_timeout_s (#1935). Then give it up: set its fence, so it can no longer move latest.json, and report it
+        as `checkpoint.failed` (cause UploadTimeout). A long upload whose calls keep returning is waited for, and an
+        upload given up on before is not waited for again. True when it gave up. wait() and save() both use it."""
+        thread = self._thread
+        if thread is None or self._abandon.is_set():
+            return False
+        while thread.is_alive():
+            thread.join(min(1.0, self.upload_timeout_s / 4))
+            stuck_s = self._watch.oldest_call_s()
+            if thread.is_alive() and stuck_s > self.upload_timeout_s:
+                with self._commit_lock:
+                    self._abandon.set()
+                    sent = self._committing == self._saved_step
+                self._ok = False
+                if rank() == 0:
+                    emit("checkpoint.failed", step=self._saved_step, cause="UploadTimeout",
+                         detail=f"a store call has not returned for {stuck_s:.1f} s (upload_timeout_s="
+                                f"{self.upload_timeout_s}); "
+                                + ("its latest.json write was already sent: if it lands, latest.json names this "
+                                   "step" if sent else "not committed"))
+                return True
+        return False
+
+    def _skip_behind_given_up(self, step: int, gave_up: bool, t) -> bool:
+        """True on every rank when a rank gave up the previous upload in save() (#1935): then the save is skipped on
+        every rank together, since the state gather and the checks that follow are collectives, and a rank that went
+        on alone would wait for the others with no end (collective: all ranks must call it)."""
+        if all_true(not gave_up):
+            return False
+        if rank() == 0:
+            emit("checkpoint.failed", step=step, cause="previous_upload_stuck", stall_s=t.s(),
+                 detail=f"not saved: the upload of step {self._saved_step} was given up (a store call did not "
+                        f"return for upload_timeout_s={self.upload_timeout_s})")
+        return True
+
     def wait(self) -> bool:
         """Block until the background upload is done. Call before exiting, so the save is committed.
 
@@ -934,23 +975,7 @@ class Checkpointer:
         returning is waited for. The upload is left on daemon threads, so it does not hold the process at exit, and
         it can no longer move latest.json (the fence in _upload_and_commit). Only a latest.json write already sent
         when the wait ends can still land; the event says so."""
-        thread, gave_up = self._thread, False
-        if thread is not None and not self._abandon.is_set():
-            while thread.is_alive():
-                thread.join(min(1.0, self.upload_timeout_s / 4))
-                stuck_s = self._watch.oldest_call_s()
-                if thread.is_alive() and stuck_s > self.upload_timeout_s:
-                    with self._commit_lock:
-                        self._abandon.set()
-                        sent = self._committing == self._saved_step
-                    gave_up, self._ok = True, False
-                    if rank() == 0:
-                        emit("checkpoint.failed", step=self._saved_step, cause="UploadTimeout",
-                             detail=f"a store call has not returned for {stuck_s:.1f} s (upload_timeout_s="
-                                    f"{self.upload_timeout_s}); "
-                                    + ("its latest.json write was already sent: if it lands, latest.json names this "
-                                       "step" if sent else "not committed"))
-                    break
+        gave_up = self._join_upload()
         any_failed = not all_true(self._ok)
         newest = broadcast_obj(None if self._saved_step is None
                                else not gave_up and self.last_commit_step == self._saved_step)

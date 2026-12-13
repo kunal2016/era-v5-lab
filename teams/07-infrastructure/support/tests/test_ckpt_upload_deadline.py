@@ -10,10 +10,19 @@ run's node with no limit and no event. Now:
 - a process that exits after wait() gave up ends: the save's store calls run on daemon threads, not on
   ThreadPoolExecutor threads, which Python joins at exit.
 
+save() waits for the previous upload by the same rule (Release, on #1946: the final save waited for the last interval
+upload with no limit, before it reached wait()):
+- a save behind a stuck upload gives it up and is skipped: save() returns False, checkpoint.failed names the stuck
+  step (UploadTimeout) and the skipped one (previous_upload_stuck), wait() then returns False, and neither commits;
+- the save after that commits, as training goes on after a skipped interval save;
+- a save behind a long upload whose calls keep returning waits for it, and both commit;
+- a process whose final save was skipped exits 75 and ends.
+
 The runs use the real Checkpointer on the folder store with upload_timeout_s=LIMIT_S, as test_ckpt.py does
 (V5_TEST_REMOTE=s3://... runs them on S3). A blocked store call waits for an event that the test sets after it has
-looked. The exit check runs this file as a child process, which exits 75 when wait() returns False, as the trainer
-does after a final save that did not commit. The runs and their setup checks are in setUpClass.
+looked. The exit checks run this file as a child process, which exits 75 when the final save is skipped or wait()
+returns False, as the trainer does after a final save that did not commit. The runs and their setup checks are in
+setUpClass.
 
   cd teams/07-infrastructure/support/tests && python -m pytest test_ckpt_upload_deadline.py -q
 """
@@ -40,6 +49,8 @@ from trainer.tiny import SyntheticLoader, TinyLM, lm_loss, make_probe_fn  # noqa
 
 SEED = 1234
 STUCK = 4        # the step whose store call does not answer
+NEXT = 6         # the save behind it (the final save of a trainer)
+LATER = 8        # the save after that one
 LIMIT_S = 0.5    # upload_timeout_s
 GRACE_S = 5.0    # time past LIMIT_S before the test calls wait() stuck
 SLOW_S = 0.25    # each step-4 upload in the slow run: under LIMIT_S, three of them over it
@@ -137,6 +148,55 @@ def run(tmp, mode):
     return got
 
 
+def run_save(tmp, mode):
+    """Save step 2, then step STUCK under `mode`, then, while STUCK's upload is in flight, save step NEXT as a trainer's
+    final save: how that save stands after LIMIT_S + GRACE_S, and wait() after it; once the fault is released and the
+    upload has ended, what the store holds; in mode stuck_put, a save of step LATER after that."""
+    events = os.path.join(tmp, "events")
+    entered, release = threading.Event(), threading.Event()
+    got, result = {}, {}
+    env = {"V5_EVENTS_DIR": events, "V5_ASYNC_SAVE": "0"}
+    if mode == "slow":
+        env["V5_SAVE_THREADS"] = "1"   # one upload at a time: the save takes longer than LIMIT_S, no call does
+    with mock.patch.dict(os.environ, env):
+        cp = checkpointer(tmp, f"save-{mode}")
+        store_cls = type(cp.store)
+        model, optim, loader, probe = tiny_state()
+        if cp.restore(model, optim, loader, probe) is not None:
+            raise RuntimeError("setup: the run is not fresh")
+        with mock.patch.multiple(store_cls, **faults(store_cls, mode, entered, release)):
+            train_steps(model, optim, loader, 2)
+            cp.save(2, model, optim, loader, probe)
+            got["committed_2"] = cp.wait()
+            train_steps(model, optim, loader, 2)
+            cp.save(STUCK, model, optim, loader, probe)
+            got["entered"] = entered.wait(GRACE_S)        # STUCK's upload is in flight before the next save starts
+            train_steps(model, optim, loader, 2)
+            saver = threading.Thread(daemon=True, target=lambda: result.setdefault(
+                "saved", cp.save(NEXT, model, optim, loader, probe, reason="final")))
+            t0 = time.monotonic()
+            saver.start()
+            saver.join(LIMIT_S + GRACE_S)
+            got["save_s"] = round(time.monotonic() - t0, 2)
+            got["returned"], got["saved"] = not saver.is_alive(), result.get("saved")
+            got["committed"] = cp.wait() if got["returned"] else None
+            got["failed"] = {s: [e["cause"] for e in events_for(events, "checkpoint.failed", s)] for s in (STUCK, NEXT)}
+            release.set()
+            saver.join(60)
+            cp._thread.join(60)   # the released upload ends before the folder is read or removed
+            if saver.is_alive() or cp._thread.is_alive():
+                raise RuntimeError("cleanup: the upload did not end after the release")
+            got["upload_s"] = [e.get("upload_s") for e in events_for(events, "checkpoint.committed", STUCK)]
+            got["latest"] = (cp.store.get_json_ver("latest.json")[0] or {}).get("step")
+            got["history"] = [c["step"] for c in cp.commits()]
+            if mode == "stuck_put":
+                train_steps(model, optim, loader, 2)
+                got["saved_later"] = cp.save(LATER, model, optim, loader, probe)
+                got["committed_later"] = cp.wait()
+                got["latest_later"] = (cp.store.get_json_ver("latest.json")[0] or {}).get("step")
+    return got
+
+
 def child(tmp):
     """Run as a child process: step STUCK's uploads never answer; exit 75 if wait() returns False."""
     entered, release = threading.Event(), threading.Event()   # release is never set
@@ -156,11 +216,35 @@ def child(tmp):
     sys.exit(0 if ok else 75)
 
 
-def run_child(tmp):
+def child_final(tmp):
+    """Run as a child process: step STUCK's uploads never answer, then the final save of step NEXT; exit 75 unless that
+    save was made and wait() returns True, as train_week2.py does after its final save."""
+    entered, release = threading.Event(), threading.Event()   # release is never set
+    with mock.patch.dict(os.environ, {"V5_EVENTS_DIR": os.path.join(tmp, "events"), "V5_ASYNC_SAVE": "0"}):
+        cp = checkpointer(tmp, "exit-final")
+        store_cls = type(cp.store)
+        model, optim, loader, probe = tiny_state()
+        cp.restore(model, optim, loader, probe)
+        with mock.patch.multiple(store_cls, **faults(store_cls, "stuck_put", entered, release)):
+            train_steps(model, optim, loader, 2)
+            cp.save(2, model, optim, loader, probe)
+            committed_2 = cp.wait()
+            train_steps(model, optim, loader, 2)
+            cp.save(STUCK, model, optim, loader, probe)
+            reached = entered.wait(GRACE_S)
+            train_steps(model, optim, loader, 2)
+            requested = cp.save(NEXT, model, optim, loader, probe, reason="final")
+            committed = cp.wait()
+    print(json.dumps({"committed_2": committed_2, "entered": reached, "requested": requested,
+                      "committed": committed}), flush=True)
+    sys.exit(0 if requested and committed else 75)
+
+
+def run_child(tmp, flag="--child"):
     """The child's exit code and report, or ended False if it was still running after EXIT_S (then killed)."""
     t0 = time.monotonic()
     try:
-        p = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--child", tmp], cwd=str(HERE),
+        p = subprocess.run([sys.executable, str(Path(__file__).resolve()), flag, tmp], cwd=str(HERE),
                            capture_output=True, text=True, timeout=EXIT_S)
     except subprocess.TimeoutExpired:
         return {"ended": False, "code": None, "report": None, "s": round(time.monotonic() - t0, 2), "stderr": ""}
@@ -175,6 +259,20 @@ class UploadDeadlineTests(unittest.TestCase):
         cls._tmp = TemporaryDirectory()
         cls.runs = {m: run(os.path.join(cls._tmp.name, m), m) for m in ("clean", "stuck_put", "stuck_commit", "slow")}
         cls.exit = run_child(os.path.join(cls._tmp.name, "exit"))
+        cls.saves = {m: run_save(os.path.join(cls._tmp.name, f"save-{m}"), m) for m in ("stuck_put", "slow")}
+        cls.final_exit = run_child(os.path.join(cls._tmp.name, "exit-final"), "--child-final")
+        for mode, r in cls.saves.items():
+            if not (r["committed_2"] and r["entered"]):
+                raise AssertionError(f"setup: save run {mode} did not commit step 2 or reach its step-{STUCK} "
+                                     f"fault: {r}")
+        slow_save = cls.saves["slow"]
+        if not (slow_save["upload_s"] and slow_save["upload_s"][0] > LIMIT_S):
+            raise AssertionError(f"setup: in the slow save run, step {STUCK}'s upload did not take longer than "
+                                 f"LIMIT_S: {slow_save}")
+        final = cls.final_exit["report"]
+        if cls.final_exit["ended"] and not (final and final["committed_2"] and final["entered"]):
+            raise AssertionError(f"setup: the final-save child did not commit step 2 or reach its fault: "
+                                 f"{cls.final_exit}")
         for mode, r in cls.runs.items():
             if not r["committed_2"]:
                 raise AssertionError(f"setup: run {mode} did not commit step 2: {r}")
@@ -228,8 +326,37 @@ class UploadDeadlineTests(unittest.TestCase):
         self.assertEqual((e["ended"], e["code"], result), (True, 75, False),
                          f"the child with a stuck step-{STUCK} upload did not exit 75 within {EXIT_S} s: {e}")
 
+    def test_a_save_behind_a_stuck_upload_gives_it_up_and_is_skipped(self):
+        s = self.saves["stuck_put"]
+        self.assertEqual((s["returned"], s["saved"], s["failed"]),
+                         (True, False, {STUCK: ["UploadTimeout"], NEXT: ["previous_upload_stuck"]}),
+                         f"the final save of step {NEXT}, behind a step-{STUCK} upload that has not answered: {s}")
+
+    def test_after_that_save_wait_is_false_and_nothing_commits(self):
+        s = self.saves["stuck_put"]
+        self.assertEqual((s["committed"], s["latest"], s["history"]), (False, 2, [2]), str(s))
+
+    def test_the_save_after_a_skipped_one_commits(self):
+        s = self.saves["stuck_put"]
+        self.assertEqual((s["saved_later"], s["committed_later"], s["latest_later"]), (True, True, LATER), str(s))
+
+    def test_a_save_behind_a_long_upload_whose_calls_return_waits_and_both_commit(self):
+        s = self.saves["slow"]
+        self.assertEqual((s["returned"], s["saved"], s["committed"], s["failed"], s["latest"], s["history"]),
+                         (True, True, True, {STUCK: [], NEXT: []}, NEXT, [2, STUCK, NEXT]), str(s))
+
+    def test_a_process_whose_final_save_was_skipped_exits_75_and_ends(self):
+        e = self.final_exit
+        report = e["report"] or {}
+        self.assertEqual((e["ended"], e["code"], report.get("requested"), report.get("committed")),
+                         (True, 75, False, False),
+                         f"the child whose final save sat behind a stuck step-{STUCK} upload did not exit 75 within "
+                         f"{EXIT_S} s: {e}")
+
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--child"]:
         child(sys.argv[2])
+    if sys.argv[1:2] == ["--child-final"]:
+        child_final(sys.argv[2])
     unittest.main()
