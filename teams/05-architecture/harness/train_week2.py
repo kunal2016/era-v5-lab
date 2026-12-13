@@ -339,11 +339,6 @@ def main():
         "every STEPS training steps (0 disables)",
     )
     p.add_argument(
-        "--activation-absmax-every", type=int, default=0, metavar="STEPS",
-        help="Team 8 dashboard (M6): log the largest |output| of each block, act/absmax_layer_<i>, every STEPS "
-        "training steps (0 disables; no hook runs on other steps)",
-    )
-    p.add_argument(
         "--run-id", help="Shared job run ID (letters, digits, dots, dashes, underscores)"
     )
     p.add_argument(
@@ -456,8 +451,6 @@ def main():
         p.error("--expert-load-every must be nonnegative")
     if args.router_drift_every < 0:
         p.error("--router-drift-every must be nonnegative")
-    if args.activation_absmax_every < 0:
-        p.error("--activation-absmax-every must be nonnegative")
     if not args.smoke:
         if not args.checkpoint_store and not (study is not None and args.prepare_only):
             p.error("Quality runs require --checkpoint-store and --run-id for Team 7 commits")
@@ -884,7 +877,6 @@ def main():
         "g8_external_writer": bool(args.logger_factory),
         "expert_load_every": args.expert_load_every,
         "router_drift_every": args.router_drift_every,
-        "activation_absmax_every": args.activation_absmax_every,
         "token_budget_note": "Input positions include right padding; scored tokens/bytes reported separately",
         "train_documents": None if train is None else train.document_count,
         "batch_source": (
@@ -1341,11 +1333,9 @@ def main():
             sample_expert_load = args.expert_load_every and step % args.expert_load_every == 0
             if sample_expert_load:
                 model.start_expert_load()
+                model.start_activation_stats()  # Team 8 dashboard (M6): same steps as the routing picks
             sample_drift = args.router_drift_every and step % args.router_drift_every == 0
             drift_before = model.start_router_drift() if sample_drift else None
-            sample_act = args.activation_absmax_every and step % args.activation_absmax_every == 0
-            if sample_act:
-                model.start_activation_absmax()
             micro = cfg["run"]["micro_batch_size"]
             model.clear_router_bias_load()
             # Router-balance arm A4 (#892): sampled routing while step <= moe.route_sample_steps (off by default).
@@ -1514,6 +1504,9 @@ def main():
                 row["train/z_loss"] = z_loss_value
             if sample_expert_load:
                 row["expert_load"] = model.finish_expert_load()
+                for i, (peak, rms) in enumerate(model.finish_activation_stats()):
+                    row[f"act/absmax_layer_{i}"] = peak
+                    row[f"act/rms_layer_{i}"] = rms
                 families=[]
                 for layer, block in enumerate(model.blocks):
                     stats=getattr(block.moe, "_growth_family_stats", None)
@@ -1525,9 +1518,6 @@ def main():
                     row["growth/family_participation"]=families
             if sample_drift:
                 row["train/router_drift"] = model.finish_router_drift(drift_before)
-            if sample_act:
-                for i, peak in enumerate(model.finish_activation_absmax()):
-                    row[f"act/absmax_layer_{i}"] = peak
             if (
                 step % cfg["run"]["eval_every_steps"] == 0
                 or step == cfg["run"]["steps"]

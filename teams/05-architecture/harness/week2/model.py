@@ -537,16 +537,17 @@ class LanguageModel(nn.Module):
                 moe.keep_drift_inputs, moe.drift_inputs = False, None
         return out
 
-    def start_activation_absmax(self):
-        """Team 8 dashboard (M6): from now until finish_activation_absmax, record the largest |value| of each block's
-        output over the valid (non-padding) positions of every training forward. Values stay on the device; the
-        trainer calls this only on sampled steps (--activation-absmax-every), so other steps run no hook."""
+    def start_activation_stats(self):
+        """Team 8 dashboard (M6): from now until finish_activation_stats, record each block's output over the valid
+        (non-padding) positions of every training forward: the largest |value| and the running sum of squares, for
+        the RMS. Values stay on the device; the trainer calls this only on --expert-load-every steps, so other steps
+        run no hook."""
         for handle in getattr(self, "_act_hooks", []):  # a step that stopped before finish left its hooks
             handle.remove()
-        self._act_absmax = [None] * len(self.blocks)
-        self._act_hooks = [block.register_forward_hook(self._act_absmax_hook(i)) for i, block in enumerate(self.blocks)]
+        self._act_stats = [None] * len(self.blocks)
+        self._act_hooks = [block.register_forward_hook(self._act_stats_hook(i)) for i, block in enumerate(self.blocks)]
 
-    def _act_absmax_hook(self, i):
+    def _act_stats_hook(self, i):
         def hook(module, inputs, output):
             if not module.training:
                 return
@@ -555,19 +556,29 @@ class LanguageModel(nn.Module):
             values = out.detach()[valid] if valid is not None and valid.shape == out.shape[:-1] else out.detach()
             if values.numel() == 0:
                 return
-            peak = values.abs().amax().float()
-            self._act_absmax[i] = peak if self._act_absmax[i] is None else torch.maximum(self._act_absmax[i], peak)
+            values = values.float()
+            now = torch.stack([values.abs().amax(), values.square().sum(), values.new_tensor(values.numel())])
+            old = self._act_stats[i]
+            self._act_stats[i] = now if old is None else torch.stack(
+                [torch.maximum(old[0], now[0]), old[1] + now[1], old[2] + now[2]])
         return hook
 
-    def finish_activation_absmax(self):
-        """Per block, the largest |output| since start_activation_absmax (None where nothing was recorded); removes
-        the hooks. One host read for all layers."""
+    def finish_activation_stats(self):
+        """Per block, (largest |output|, RMS of the output) since start_activation_stats, or (None, None) where
+        nothing was recorded; removes the hooks. One host read for all layers."""
         for handle in getattr(self, "_act_hooks", []):
             handle.remove()
-        peaks, self._act_hooks, self._act_absmax = getattr(self, "_act_absmax", None) or [], [], None
-        present = [p for p in peaks if p is not None]
+        stats, self._act_hooks, self._act_stats = getattr(self, "_act_stats", None) or [], [], None
+        present = [s for s in stats if s is not None]
         values = iter(torch.stack(present).tolist()) if present else iter(())
-        return [None if p is None else next(values) for p in peaks]
+        out = []
+        for s in stats:
+            if s is None:
+                out.append((None, None))
+            else:
+                peak, square_sum, count = next(values)
+                out.append((peak, (square_sum / count) ** 0.5))
+        return out
 
     def start_expert_load(self):
         for block in self.blocks:
