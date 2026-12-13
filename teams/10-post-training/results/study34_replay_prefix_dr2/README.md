@@ -1,6 +1,6 @@
 # Study 34 · Replay prefixes on DR2
 
-Keep the configured EOS in replay. Across the three replay arms, the largest absolute difference on the primary BOS probe was 0.000603 nats against a 0.01-nat replication threshold. The corrected mixture reduced BOS loss by 0.037140 nats relative to full-rate plain SFT, with a paired 95% interval of [−0.044850, −0.029348]. Its development loss was 0.015662 nats lower, just outside the 0.015-nat window for matching development proficiency. Half-rate plain SFT had the least drift and higher development loss than all replay arms. The comparison supports testing replay against a calibrated plain SFT baseline at matched development proficiency.
+Keep EOS 130822 because it is the adapter setting corrected in [#1884](https://github.com/theschoolofai/era-v5-lab/pull/1884). This pilot did not distinguish the prefixes on retention. Across the three replay arms, the largest absolute difference on the primary BOS probe was 0.000603 nats against a 0.01-nat replication threshold. The corrected mixture reduced BOS loss by 0.037140 nats relative to full-rate plain SFT, with a paired 95% interval of [−0.044850, −0.029348]. Its development loss was 0.015662 nats lower, just outside the 0.015-nat window for matching development proficiency. Half-rate plain SFT had the least drift and higher development loss than all replay arms. The comparison supports testing replay against a calibrated plain SFT baseline at matched development proficiency.
 
 | Arm | Dev NLL | BOS drift | Historical 36 drift | Configured EOS drift |
 | --- | ---: | ---: | ---: | ---: |
@@ -30,7 +30,7 @@ The verifier pins the original manifest and checks all six receipts. It checks t
 
 Five arms shared 48 updates of four chat rows from the same shuffled order (seed 1234, 192 rows, 13,176 shifted targets). The three replay arms added one 128-target row per update (6,144 targets). The two mixtures alternated BOS with their second prefix. Replay used 75% mean chat NLL and 25% mean replay NLL. The replay bank and held-independent probes were generated from the frozen checkpoint with seeds 34000 and 34001 respectively, and the runner verified the sets shared zero exact full rows. The three probes each had 32 rows of 128 targets. Muon NS5 trained 408 MLP matrices with full-rate routed/shared LR 0.004/0.0004, 10 warmup updates, cosine schedule to 0.1 of the initial rate, weight decay 0.1, and gradient clipping at 1. Weights were FP32 with BF16 autocast for hidden forwards. Attention, head, embeddings, router weights and router bias stayed frozen.
 
-The original training entry point was called as follows, with the staged private inputs under `root` and the job's persistence callback as `commit`. Historical training requires that runner, its dependencies, and separately authorized inputs. The offline commands above reproduce the published analysis from the saved losses.
+The [archived runner](historical_runner.md) contains the original Python source. The original training entry point was called as follows, with the staged private inputs under `root` and the job's persistence callback as `commit`. Historical training requires that runner, its dependencies, and separately authorized inputs. The offline commands above reproduce the published analysis from the saved losses.
 
 ```python
 from study34 import run
@@ -40,7 +40,8 @@ run(root=root, device="cuda", smoke=False, commit=commit)
 
 | Historical artifact | SHA-256 |
 | --- | --- |
-| DR2 `checkpoint.pt` | `010db1b2640783941b05033d5e4b599c14ce4ddaefc2299c821f1d0f58b226d1` |
+| Original DR2 `checkpoint.pt` | `03378a4e11c21182e474cae5332f744dd6b7acf7ba2615f1f8e4ce8c455f93ac` |
+| DR2 model-only checkpoint derived from the original | `010db1b2640783941b05033d5e4b599c14ce4ddaefc2299c821f1d0f58b226d1` |
 | DR2 `manifest.json` | `b9a9baa4b648add6bfdb1b294e52004abd2dd5f3fae8bd3247b66df9cd964124` |
 | Staged input archive | `c4f18086f4f3b01b94bf3cbf91a2c9f63f7228cfe3d8f3ab2682479f71e2e241` |
 | Historical runner `study34.py` | `9e4a4e5a8a9c6640a0d8efa6e34610f6db255b1163def413d5400c9e2bc23ab5` |

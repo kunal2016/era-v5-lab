@@ -51,3 +51,22 @@ class TestStudy34(unittest.TestCase):
             path.write_bytes(path.read_bytes() + b"\n")
             with self.assertRaisesRegex(ValueError, "differs from the original"):
                 load(copied)
+
+    def test_training_listing_matches_recorded_runner(self):
+        import hashlib
+
+        folder = Path(__file__).resolve().parent
+        code = (
+            (folder / "historical_runner.md")
+            .read_text()
+            .split("```python\n")[1]
+            .split("```")[0]
+        )
+        expected = dict(
+            line.split()[::-1]
+            for line in (folder / "SOURCES.sha256").read_text().splitlines()
+        )
+        self.assertEqual(
+            hashlib.sha256(code.encode()).hexdigest(), expected["study34.py"]
+        )
+        compile(code, "study34.py", "exec")
