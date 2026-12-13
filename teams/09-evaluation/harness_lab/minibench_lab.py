@@ -17,8 +17,8 @@ from types import SimpleNamespace
 import torch
 import yaml
 
-from lm_eval_lab import (HERE, RULES, TEAM, LabLM, StartToken, build_model, load_model_config, probe_loss, split_pair,
-                         start_token, table_args, text_bytes, week2)
+from lm_eval_lab import (HERE, RULES, TEAM, LabLM, StartToken, build_model, load_model_config, probe_loss,
+                         refuse_text_ids_above_p1536, split_pair, start_token, table_args, text_bytes, week2)
 from minibench_items import item_identity, json_bytes, load_items, sha256
 
 HELDOUT = TEAM.parent / "05-architecture" / "heldout_v1" / "data"
@@ -229,6 +229,7 @@ class MiniBenchmark:
                              expected_vocab=self.m["vocab_size"], **table_args().table_kwargs(args))
         if self.art.pos_dim != self.m["ke_max_pos"]:
             raise ValueError("Tokenizer byte table dimensions disagree with the checkpoint model")
+        refuse_text_ids_above_p1536(self.art, "minibench_v1")   # items, code rows and held-out text all use the tokenizer.json
         self.rule = getattr(args, "rule", "production")
         self.start = start_token(self.art, self.rule, self.m["vocab_size"])   # production: EOS 130822; lab: the BOS
         self.tasks = load_items(cfg, args.profile, args.cache, MILU_SPEC)
