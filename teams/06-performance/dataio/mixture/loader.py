@@ -57,7 +57,7 @@ import numpy as np
 import torch
 
 from dataio.loader import open_shard
-from dataio.mixture.config import (ON_EXHAUSTED, refuse_sft_records, BOUND_KEYS, CAP_KEYS, CONFIG_KEYS, FIM_KEYS, CONFIG_REQUIRED, ON_VIOLATION, SHARD_KEYS, _leaves,
+from dataio.mixture.config import (ON_EXHAUSTED, refuse_sft_records, BOUND_KEYS, CAP_KEYS, CONFIG_KEYS, FIM_KEYS, CONFIG_REQUIRED, ON_VIOLATION, SHARD_KEYS, SHARD_OPTIONAL, _leaves,
                                    check_keys, load_config, mix_tree, pack_sources, pack_weights, read_byte_table,
                                    read_packing, read_sources_file, read_weights, resolve_path)
 from dataio.mixture import fim as fim_mod
@@ -246,7 +246,7 @@ class MixtureLoader:
                                      f"dp_world={dp_world}")
         self._stage_starts = [stage.from_batch for stage in self.stages]
 
-        shard_cfg = check_keys(cfg["shards"], SHARD_KEYS, "shards")
+        shard_cfg = check_keys(cfg["shards"], SHARD_KEYS, "shards", optional=SHARD_OPTIONAL)
         roots = [resolve_path(r, base, "shards.roots") for r in shard_cfg["roots"]]
         tok_sha, self.eos = str(shard_cfg["tokenizer_sha256"]), int(shard_cfg["eos_id"])
         self.dictionary_sha256 = str(shard_cfg["dictionary_sha256"])
@@ -254,6 +254,14 @@ class MixtureLoader:
                              verify=shard_cfg["verify"], cache=self.cache, dictionary_sha256=self.dictionary_sha256)
         self.encoder_sha256 = shards[0].encoder_sha256       # one for the run (read_shards checks)
         self.manifest = manifest_sha256(shards)
+        expected = shard_cfg.get("shard_list_sha256")
+        if expected is not None and str(expected) != self.manifest:
+            # #1928: a store reads every committed part and nothing else. Without the pin, a run started before every
+            # part of the release is committed trains on the parts that are there, and is refused only at a later restart.
+            raise ValueError(f"shards.shard_list_sha256 pins {expected}, but the {len(shards)} committed shards in "
+                             f"shards.roots give {self.manifest}: a part of the release is not committed yet, or the roots "
+                             "hold another release. Wait for the release's last part, or pin the shard list you mean to "
+                             "train on (Data A's leak_summary.json lists it as sets.train.shard_list_sha256)")
         self.catalog = catalog_sha256(shards)     # LD-005: payload, index, counts, ids and labels of every shard
         self.tables = doc_tables(shards, self.cache)
         self.drop_list, drop_sha, drop_notes = None, None, []
