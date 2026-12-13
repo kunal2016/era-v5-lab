@@ -16,7 +16,7 @@ Each arm ran 48 Muon updates on 192 training rows with the same four chat rows a
 
 Lower is better. Mixed minus scaled on 1,059 held-out documents was +0.000177 BPB (95% paired interval −0.000416 to +0.000742) and −0.003825 (−0.004396 to −0.003248). Against plain it was +0.000756 and −0.003519. No contrast met the required reduction of 0.005 BPB. The rule also required an upper interval bound below zero and dev NLL no more than 0.015 worse against both controls on both seeds. The second seed exceeded the absolute 0.015 gap for matching proficiency in the favorable direction.
 
-Punjabi rose by 0.05065 BPB from base for mixed 4242. This crosses the predeclared +0.05 guard and falls within the 0.01 margin that `sft/tests/forgetting.py` marks as “at the limit”. All arms exhausted the 512-token budget without closing on all 32 fixed dev prompts. This screen cannot establish task accuracy or support a production recipe. Scaling alone did not reproduce the BOS change. Treat the BOS result as conditional on the generated probe distribution.
+Punjabi rose by 0.05065 BPB from base for mixed 4242. This crosses the predeclared +0.05 guard and falls within the 0.01 margin that `sft/tests/forgetting.py` marks as “at the limit”. All arms hit the 512-token budget on 32 dev rows. These rows represent only nine distinct prefixes and six user statements, and no reference closes within the budget. See the [coverage check](coverage_note.md). This screen cannot establish task accuracy or support a production recipe. Scaling alone did not reproduce the BOS change. Treat the BOS result as conditional on the generated probe distribution.
 
 ## Audit and limits
 
