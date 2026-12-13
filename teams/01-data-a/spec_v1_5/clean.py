@@ -589,8 +589,11 @@ def _code_e1_001():
     SOURCE = "code-go"  # pack whose medicine this came from
     import re
 
+    # #1952: [^\S\n]* in place of \s*, so the pattern no longer splits a run of blank lines every way (about n**3 / 6
+    # steps). It finds the same files: a match across blank lines also matches from the marker's own line, and only
+    # whether _GEN.search() finds a match is used.
     _GEN = re.compile(
-        r"(?im)^\s*(?://|/\*|\*)?\s*(?:"
+        r"(?im)^[^\S\n]*(?://|/\*|\*)?[^\S\n]*(?:"
         r"code generated\b|"
         r"auto-?generated|"
         r"由\w*自动生成|"
@@ -9704,7 +9707,10 @@ def _indic_db_d4_012():
             if run >= 8:
                 return True
         if len(words) >= 200:
-            top = max(words.count(w) for w in set(words) if len(w) > 2)
+            # #1952: max() of nothing raised on 200 or more words none over 2 characters. Such a page has no long repeated
+            # word, so it is kept. Counter also counts the page once, where words.count(w) read it again for every word.
+            from collections import Counter
+            top = max(Counter(w for w in words if len(w) > 2).values(), default=0)
             return top / len(words) > 0.15
         return False
 
