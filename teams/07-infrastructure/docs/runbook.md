@@ -441,7 +441,7 @@ python queue/job_queue.py status            # where the job went
 | `gpu_inventory`, `nvlink`, `remapped_rows` (pending) | reboot or reset the GPUs; replace if still wrong |
 | `nccl_collectives`, `nccl_all_reduce`, `nccl_reduce_scatter`, `nccl_all_gather`, `nccl_all_to_all` | `health_check.py --mode full` on the node; read the flight-recorder dump (section 11.3); replace if it fails again |
 | `dcgm_health`, `gpu_temperature` | `health_check.py --mode full`; check cooling; replace if it repeats |
-| `nvme_free` | clean `/nvme` (old restore folders, data cache) |
+| `nvme_free` | clean `/nvme` (old restore folders, data cache). `/nvme/index-cache` is the loader's index cache (#1927): safe to delete, and the next start on that node hashes every shard once to rebuild it |
 | `clock_offset` | fix the time service (chrony) |
 
 A repaired node goes back only after a full check passes:

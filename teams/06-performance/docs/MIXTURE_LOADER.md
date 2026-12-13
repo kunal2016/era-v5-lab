@@ -215,6 +215,10 @@ Packing values and special ids are part of `config_sha256`, so a saved run resum
 `runtime` values can change at any time. `index_cache_dir` (a folder shared by the ranks of a node) makes the
 shard checks, document tables and epoch orders a one-time cost: start-up on the 41 sample shards goes from about
 6 s to 0.05 s.
+The stage config sets it to `$G6_INDEX_CACHE_DIR`, which Team 7's `mainrun.sbatch` points at node-local
+`/nvme/index-cache`, kept across requeues: with `verify: full` and no cache, every start and every requeue hashes
+every shard payload again on every rank (#1927). Where the variable is not set (tests, proofs), there is no cache,
+as with null, and the composition log's notes say so.
 
 ## 5. When something is wrong
 
