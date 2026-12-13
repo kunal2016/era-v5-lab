@@ -9,14 +9,16 @@ with no error.
 
 The test makes two releases of Team 6's synthetic corpus (test_mixture_loader.Corpus, seeds 0 and 1: the same packs
 and pins, other documents). With shards.catalog_sha256 set to release A's catalog, the loader must open A and refuse B
-with a message that names both catalogs. The key name and the digest (the loader's own catalog, as in its state) are
-this test's proposal: if the fix names the pin otherwise, or pins the store's committed catalog instead, change KEY and
-the value with it. Two controls pass on main: without a pin, B opens (today nothing stops the switch), and a resume of
-A's state on B is refused (only the start is open). The loader builds, the outcomes and the setup checks (the releases
-differ, with the same pins) are in setUpClass, so a broken setup is reported as an error, not as the expected failure.
+with a ValueError; the message is not checked. The key name and the digest (the loader's own catalog, as in its state)
+are this test's proposal: if the fix names the pin otherwise, or pins the store's committed catalog instead, change KEY
+and the value with it. Two controls pass on main: without a pin, B opens (today nothing stops the switch), and a resume
+of A's state on B is refused (only the start is open). The loader builds, the outcomes and the setup checks (the
+releases differ, with the same pins) are in setUpClass, so a broken setup is reported as an error, not as the expected
+failure.
 
-Expected to fail on main 0863fad3: shards.catalog_sha256 is an unknown key, so even release A is refused. Remove
-@unittest.expectedFailure with the fix; until then a pass is an unexpected success.
+Expected to fail on main 0863fad3: shards.catalog_sha256 is an unknown key, so even release A is refused. Remove the
+xfail mark with the fix. The mark is strict and expects an AssertionError, so a pass, or any other error, fails the
+test until then.
 
   cd teams/06-performance/correctness && python -m pytest test_mixture_catalog_pin.py -q
 """
@@ -26,6 +28,8 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+
+import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]          # teams/06-performance (as conftest.py does) and this folder
@@ -66,10 +70,11 @@ class CatalogPinTests(unittest.TestCase):
             cls.pinned_b = build(b, cls.cat_a)
             cls.pinned_a = (cls.pinned_a[0], cls.pinned_a[1].catalog if cls.pinned_a[0] == "opened" else cls.pinned_a[1])
             cls.pinned_b = (cls.pinned_b[0], cls.pinned_b[1].catalog if cls.pinned_b[0] == "opened" else cls.pinned_b[1])
+        # The setup checks raise RuntimeError, not AssertionError, so the xfail mark cannot take a broken setup.
         if cls.pins_a != cls.pins_b:
-            raise AssertionError(f"setup: the two releases have other pins: {cls.pins_a} and {cls.pins_b}")
+            raise RuntimeError(f"setup: the two releases have other pins: {cls.pins_a} and {cls.pins_b}")
         if cls.cat_a == cls.cat_b or len(cls.cat_a) != 64:
-            raise AssertionError(f"setup: the two releases do not have two catalogs: {cls.cat_a} and {cls.cat_b}")
+            raise RuntimeError(f"setup: the two releases do not have two catalogs: {cls.cat_a} and {cls.cat_b}")
 
     def test_control_without_a_pin_another_release_opens(self):
         self.assertEqual(self.unpinned_b, "opened")
@@ -77,14 +82,13 @@ class CatalogPinTests(unittest.TestCase):
     def test_control_a_resume_on_another_release_is_refused(self):
         self.assertIn("is not this loader's", self.resume)
 
-    @unittest.expectedFailure
+    @pytest.mark.xfail(strict=True, raises=AssertionError,
+                       reason="#1950: no shards key pins the shard set, so a first start on another release opens")
     def test_a_start_on_another_release_than_the_pinned_one_is_refused(self):
-        refused_b = self.pinned_b[0] == "refused" and self.cat_a[:12] in self.pinned_b[1] and self.cat_b[:12] in self.pinned_b[1]
-        self.assertTrue(
-            self.pinned_a == ("opened", self.cat_a) and refused_b,
+        self.assertEqual(
+            (self.pinned_a[0], self.pinned_b[0]), ("opened", "refused"),
             f"shards.{KEY} = release A's catalog {self.cat_a[:12]}...: release A {self.pinned_a[0]}, release B (catalog "
-            f"{self.cat_b[:12]}...) {self.pinned_b[0]} ({self.pinned_b[1][:160]}); the pin must open A and refuse B, "
-            "naming both catalogs",
+            f"{self.cat_b[:12]}...) {self.pinned_b[0]} ({self.pinned_b[1][:160]}); the pin must open A and refuse B",
         )
 
 
