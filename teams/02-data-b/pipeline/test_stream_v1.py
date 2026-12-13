@@ -2344,6 +2344,24 @@ class UploadGuard(unittest.TestCase):
         self.assertEqual(c["failed"], 1)
         self.assertEqual(self.keys(), [])
         self.assertIn("symlink", self.store.get_json("state/ind-xx-fw2--p1.json")["error"])
+        self.assertEqual(self.left_local(), ["00-s.log"])   # a refused output is given up, not kept for the restart
+
+    def test_a_read_back_mismatch_keeps_the_output_for_the_restart(self):
+        """V8-PK-005: a stored object that does not read back as its file is a failed publication (a plain ValueError,
+        not an upload-guard refusal), so the completed output and its .charged.json stay for the restart."""
+        class WrongSize(sv.LocalStore):
+            def stat(self, key):
+                size, sha = super().stat(key)
+                return size + 1, sha
+        self.store = WrongSize(self.tmp / "corpus" / "shared")
+        c, logs = self.run_(self.stage("(o / 'a.bin').write_bytes(b'transformed')"), ["*.bin"])
+        self.assertEqual(c["failed"], 1)
+        self.assertIn("stored 12 bytes", self.store.get_json("state/ind-xx-fw2--p1.json")["error"])
+        left = self.left_local()
+        self.assertIn(sv.CHARGED_MARK, left)
+        self.assertTrue(any(x.endswith("/a.bin") for x in left), left)
+        self.assertTrue(any(m.startswith("FAILED ind-xx-fw2--p1") and "its charged output is kept" in m for m in logs), logs)
+        self.assertFalse(self.store.exists("done/ind-xx-fw2--p1.json"))
 
     def test_the_input_sha256_is_taken_before_the_stages_run(self):
         """A source with no published sha256: a stage that copies its input and then changes the input is refused."""

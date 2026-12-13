@@ -2664,9 +2664,11 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
     worker is skipped and looked at again on the next pass. A part whose download fails is put back and tried again
     after the other parts, up to part_retries more times, then counted failed (its claim released); a part whose stage
     or upload fails is counted failed at once. `worker_id` defaults to an id kept in <work>/.worker-id (one work folder
-    per worker). Returns {"done", "failed", "skipped", "claimed_elsewhere"}; the last is the parts that are not done
-    and not failed when the run stops and are held by other workers (also logged, with the claim's expiry). A part whose
-    claim step failed in CLAIM_ERROR_LIMIT passes is counted failed (no state is written for it).
+    per worker). Returns {"done", "failed", "skipped", "claimed_elsewhere"}, one outcome per part; the last is the parts
+    that are not done and not failed when the run stops and are held by other workers (also logged, with the claim's
+    expiry). A part whose claim step failed in CLAIM_ERROR_LIMIT passes is counted failed (no state is written for it).
+    Counters that are not outcomes are added when they happen (V8-PK-005): "stage_executions" (how many times the
+    stages ran), "completed_outputs_reused" (a kept output reused instead) and "timed_out" (stages ended by their limit).
 
     T02 R9: `worker_class` (shared or tsai-only) must be the store's (store.spec has /corpus/shared/ or /corpus/private/)
     and every queue part's, checked before the store is touched and again each time the loop reads the queue
