@@ -18,6 +18,9 @@ In simple words:
   (S3 If-Match). So an old attempt's commit is refused (FencedError) and it stops; it can never move the
   pointer back. Each attempt also writes into its own step folders (`step_<N>-e<epoch>`), so two attempts
   never mix files.
+- A commit is two writes: `latest.json`, then its line in `commits.jsonl`. If the line is lost (a store error, or a
+  kill between the two writes), the commit is still the restore point. The next commit of the same attempt, or
+  the restore of that commit, adds the line back (#1933), so retention and `--from-step` still see it.
 
 Storage layout (the S3 bucket is a directory in the Docker test):
     <remote_root>/<run_id>/latest.json             pointer to the newest committed checkpoint + the epoch
@@ -561,6 +564,12 @@ def drill_value(name: str):
     return None
 
 
+# A commits.jsonl append that fails after latest.json moved is tried this many times, HISTORY_RETRY_S * try apart
+# (#1933). A line that still fails is added at the next commit or at the restore of that commit.
+HISTORY_TRIES = 3
+HISTORY_RETRY_S = 0.2
+
+
 def run_url(remote_root: str, run_id: str) -> str:
     return remote_root.rstrip("/") + "/" + run_id
 
@@ -608,6 +617,7 @@ class Checkpointer:
         self._rollback = None    # latest.json's rollback record, carried into every commit (see restore)
         self.fenced = False      # rank 0: a commit was refused because a newer attempt took over
         self._frozen_ref = None  # frozen fingerprints of the last restore or save, for the check at save
+        self._history_pending = []  # rank 0: commits.jsonl lines this attempt could not add yet (#1933)
         os.makedirs(self.local_run, exist_ok=True)
 
     # ---- paths
@@ -822,9 +832,9 @@ class Checkpointer:
                 now = st.get_json_ver("latest.json")[0] or {}
                 raise FencedError(f"step {step} not committed: attempt epoch {now.get('epoch')} (job "
                                   f"{now.get('job')}) owns the run, this attempt is epoch {self.epoch}")
-            st.append_line("commits.jsonl", json.dumps({"step": step, "branch": self.branch, "path": rel,
-                                                        "time": manifest["committed_at"], "reason": meta["reason"],
-                                                        "epoch": self.epoch}))
+            self._append_history(step, rel, json.dumps({"step": step, "branch": self.branch, "path": rel,
+                                                         "time": manifest["committed_at"], "reason": meta["reason"],
+                                                         "epoch": self.epoch}))
             self.last_commit_step, self.last_commit_time = step, manifest["committed_at"]
             latency = round(time.time() - t_start, 4)
             emit("checkpoint.committed", step=step, branch=self.branch, reason=meta["reason"], stall_s=stall,
@@ -839,6 +849,40 @@ class Checkpointer:
         finally:
             if local_rank() == 0:
                 self._local_retention()
+
+    def _append_history(self, step, rel, line):
+        """Rank 0: add a commit's line to commits.jsonl, after any line this attempt could not add before (#1933).
+
+        latest.json already names this commit, so it is the restore point whatever happens here. Without its line
+        it would drop out of the run's history: retention counts keep, pins and protect_every over commits.jsonl
+        lines, and --from-step reads only commits.jsonl. So a failed append is tried again (HISTORY_TRIES), and a
+        try after a failure first reads the history, so a line is never added twice. A line that still fails is
+        kept and added before the next commit's line, and checkpoint.history_missing says so. The save is still
+        reported as checkpoint.failed, so the trainer acts as before. A restore of this commit also adds the line
+        (_repair_history), for a kill between the two writes or an attempt that ended before its next commit."""
+        st = self.store
+        last = None
+        for i in range(HISTORY_TRIES):
+            try:
+                if i:
+                    time.sleep(HISTORY_RETRY_S * i)
+                listed = {c.get("path") for c in self.commits()} if (i or self._history_pending) else set()
+                while self._history_pending:
+                    p = json.loads(self._history_pending[0])
+                    if p["path"] not in listed:
+                        st.append_line("commits.jsonl", self._history_pending[0])
+                    self._history_pending.pop(0)
+                    emit("checkpoint.history_repaired", step=p["step"], path=p["path"], by="commit")
+                if rel not in listed:
+                    st.append_line("commits.jsonl", line)
+                return
+            except Exception as e:  # noqa: BLE001 - tried again, then reported below
+                last = e
+        self._history_pending.append(line)
+        emit("checkpoint.history_missing", step=step, path=rel, cause=type(last).__name__, tries=HISTORY_TRIES,
+             detail=(f"latest.json names {rel}, so it is the restore point, but its commits.jsonl line could not be "
+                     f"added: {last}"[:500]))
+        raise last
 
     def wait(self) -> bool:
         """Block until the background upload is done. Call before exiting, so the save is committed.
@@ -878,6 +922,31 @@ class Checkpointer:
 
     def _latest(self):
         return self.store.get_json("latest.json") if self.store.exists("latest.json") else None
+
+    def _repair_history(self, c: dict):
+        """Rank 0, after restoring the commit latest.json names: add its commits.jsonl line if the line is missing
+        (#1933). The commit was complete (MANIFEST, checksums, latest.json); only the history append was lost, by a
+        store error or a kill between the two writes. Without the line, retention deletes the folder the run just
+        restored from once latest.json moves on, even when it is pinned, and --from-step cannot find it. The line
+        comes from the commit's MANIFEST, with the epoch in its folder name. A failure here is reported
+        (checkpoint.history_repair_failed) and does not stop the restore: the next restore tries again."""
+        if rank() != 0:
+            return
+        try:
+            if any(x.get("path") == c["path"] for x in self.commits()):
+                return
+            man = self.store.get_json(f"{c['path']}/{MANIFEST}")
+            line = {"step": man["step"], "branch": man["branch"], "path": c["path"], "time": man["committed_at"],
+                    "reason": man["reason"]}
+            m = re.search(r"-e(\d+)$", c["path"])
+            if m:
+                line["epoch"] = int(m.group(1))
+            line["repaired_by_epoch"] = self.epoch
+            self.store.append_line("commits.jsonl", json.dumps(line))
+            emit("checkpoint.history_repaired", step=line["step"], path=c["path"], by="restore")
+        except Exception as e:  # noqa: BLE001 - the restore itself succeeded; report and go on
+            emit("checkpoint.history_repair_failed", step=c.get("step"), path=c.get("path"),
+                 cause=type(e).__name__, detail=str(e)[:500])
 
     def candidates(self, from_step: int = None, latest=None) -> list:
         """The commits restore may try, newest first. The rule is ckpt/candidates.py, shared with start-mode."""
@@ -919,6 +988,8 @@ class Checkpointer:
         for c in cands:
             try:
                 info = self._restore_one(c, model, optim, loader, probe_fn, skip, allow_env_change)
+                if latest is not None and c is latest:
+                    self._repair_history(c)
                 if new_branch:
                     self.branch = new_branch
                 else:
