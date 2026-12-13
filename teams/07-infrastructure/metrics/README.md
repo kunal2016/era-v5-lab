@@ -165,6 +165,7 @@ The **cause** of a 78, from the job comment or `job.held.cause`:
 | `nonfinite` | NaN/Inf in loss or state | **roll back** (below), skipping the bad batches |
 | `loss_spike` | loss > 1.5 × median for 3 steps | **roll back**; tell Team 05 |
 | `crash_loop` | 3 crashes in 30 min | read the job log for the real error; fix; release |
+| `hang_loop` | 3 hangs in a row with no new commit | read the stack dumps in the job logs; fix; release |
 | `StrictLoadError` | model code and checkpoint disagree on tensor names/shapes | fix the code; never resume by ignoring keys |
 | `EnvMismatchError` | image / library / config changed | if approved: resubmit with `TRAIN_EXTRA=--allow-env-change` (logged) |
 | `CheckpointError` | no committed checkpoint passes its checks | `python ckpt/ckpt.py list` / `verify`; look at CK-04/05 |
