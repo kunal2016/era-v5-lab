@@ -21,7 +21,6 @@ import os
 import re
 import shutil
 import sys
-import threading
 
 import torch
 import torch.distributed as dist
@@ -126,7 +125,8 @@ class DSCheckpointer(Checkpointer):
         if rank() == 0:
             emit("checkpoint.started", step=step, reason=reason, branch=self.branch, backend="deepspeed")
         waited = 0.0
-        if self._thread is not None and self._thread.is_alive():
+        # an upload wait() gave up on is never waited for again (#1935)
+        if self._thread is not None and self._thread.is_alive() and not self._abandon.is_set():
             tw = Timer()
             self._thread.join()
             waited = tw.s()
@@ -180,9 +180,7 @@ class DSCheckpointer(Checkpointer):
                 "async_save": False, "ds_write_s": write_s,
             }
         stall = t.s()
-        self._thread = threading.Thread(target=self._upload_and_commit,
-                                        args=(step, local_dir, meta, stall, waited, None), daemon=True)
-        self._thread.start()
+        self._start_upload(step, local_dir, meta, stall, waited, None)
         return True
 
     def _own_files(self, local_dir: str) -> list:

@@ -39,7 +39,6 @@ import struct
 import subprocess
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
 import time
 import warnings
 from functools import lru_cache
@@ -565,6 +564,66 @@ def run_url(remote_root: str, run_id: str) -> str:
     return remote_root.rstrip("/") + "/" + run_id
 
 
+def daemon_map(fn, items, threads: int) -> list:
+    """fn over items on up to `threads` daemon threads; the results in order, or the first error once every thread
+    has stopped. The save uses it for its store calls instead of ThreadPoolExecutor, whose threads are not daemons
+    and are joined at interpreter exit: a store call that never returns would keep the process alive after wait()
+    gave up on it (#1935)."""
+    items = list(items)
+    out, errors, todo, lock = [None] * len(items), [], iter(range(len(items))), threading.Lock()
+
+    def work():
+        while True:
+            with lock:
+                i = None if errors else next(todo, None)
+            if i is None:
+                return
+            try:
+                out[i] = fn(items[i])
+            except BaseException as e:  # noqa: BLE001 - raised below, in the caller's thread
+                with lock:
+                    errors.append(e)
+
+    workers = [threading.Thread(target=work, daemon=True) for _ in range(max(1, min(threads, len(items))))]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    if errors:
+        raise errors[0]
+    return out
+
+
+class WatchedStore:
+    """The store, with the start time of each of its calls still running, so wait() can tell a store that has
+    stopped answering from a long upload whose calls keep returning (#1935)."""
+
+    def __init__(self, store):
+        self._store, self._lock, self._calls, self._n = store, threading.Lock(), {}, 0
+
+    def oldest_call_s(self) -> float:
+        """Seconds since the oldest call still running began; 0.0 when none is running."""
+        with self._lock:
+            return time.monotonic() - min(self._calls.values()) if self._calls else 0.0
+
+    def __getattr__(self, name):
+        attr = getattr(self._store, name)
+        if not callable(attr):
+            return attr
+
+        def call(*args, **kwargs):
+            with self._lock:
+                self._n += 1
+                n = self._n
+                self._calls[n] = time.monotonic()
+            try:
+                return attr(*args, **kwargs)
+            finally:
+                with self._lock:
+                    del self._calls[n]
+        return call
+
+
 class Checkpointer:
     def __init__(self, run_id: str, local_root: str, remote_root: str, branch: str = "main",
                  keep_local: int = 2, config_path: str = None, seed: int = 0,
@@ -601,6 +660,10 @@ class Checkpointer:
         self.last_rank_bytes = 0
         self.last_commit_step = None
         self._saved_step = None         # step of the newest save handed to the upload thread
+        self._watch = None              # the newest upload's WatchedStore: wait() reads its oldest running call
+        self._abandon = threading.Event()   # set by wait() when it gave up on the newest upload (#1935)
+        self._commit_lock = threading.Lock()   # the fence check before latest.json, and wait()'s decision
+        self._committing = None         # step whose latest.json write has been sent
         self.earlier_failed = False     # set by wait(): an upload before the newest one failed (a warning)
         self.last_commit_time = None
         self.epoch = None        # this attempt's claim on latest.json (fencing); set by claim()
@@ -679,7 +742,8 @@ class Checkpointer:
         if rank() == 0:
             emit("checkpoint.started", step=step, reason=reason, branch=self.branch)
         waited = 0.0
-        if self._thread is not None and self._thread.is_alive():
+        # an upload wait() gave up on is never waited for again: it may never end, and it cannot commit
+        if self._thread is not None and self._thread.is_alive() and not self._abandon.is_set():
             # Only one save in flight. Waiting here is stall time: the interval is too short.
             tw = Timer()
             self._thread.join()
@@ -746,10 +810,16 @@ class Checkpointer:
                 "async_save": fut is not None,
             }
         stall = t.s()
-        self._thread = threading.Thread(target=self._upload_and_commit,
-                                        args=(step, local_dir, meta, stall, waited, fut), daemon=True)
-        self._thread.start()
+        self._start_upload(step, local_dir, meta, stall, waited, fut)
         return True
+
+    def _start_upload(self, step, local_dir, meta, stall, waited, fut):
+        """Hand the save to a background thread, with the store watched and a fence of its own (#1935)."""
+        self._saved_step = step
+        self._watch, self._abandon = WatchedStore(self.store), threading.Event()
+        self._thread = threading.Thread(target=self._upload_and_commit, daemon=True,
+                                        args=(step, local_dir, meta, stall, waited, fut, self._watch, self._abandon))
+        self._thread.start()
 
     def _save_group(self):
         """A gloo group just for checkpoint writes, made once (every rank must make it together)."""
@@ -765,11 +835,10 @@ class Checkpointer:
                  if n.startswith(f"__{r}_") or n == f"extra_rank{r}.json" or (r == 0 and n == ".metadata")]
         return sorted(names)
 
-    def _upload_and_commit(self, step, local_dir, meta, stall, waited, fut=None):
-        self._saved_step = step
+    def _upload_and_commit(self, step, local_dir, meta, stall, waited, fut, st, abandon):
+        # st: this upload's WatchedStore; abandon: set by wait() when it gave up on this upload (#1935)
         t_start = time.time()
         rel = self.step_rel(self.branch, step)
-        st = self.store
         try:
             tw = Timer()
             if fut is not None:
@@ -783,8 +852,11 @@ class Checkpointer:
                     time.sleep(delay)  # drill only: a slow upload, so a kill lands mid-save
                 return st.put_file(os.path.join(local_dir, name), f"{rel}/{name}")
             names = self._own_files(local_dir)
-            with ThreadPoolExecutor(self.save_threads) as pool:      # any failed upload raises here
-                sums = {n: {"sha256": sha, "bytes": b} for n, (sha, b) in zip(names, pool.map(put, names))}
+            # daemon threads: a put that never returns must not hold the process at exit (#1935)
+            sums = {n: {"sha256": sha, "bytes": b}           # any failed upload raises here
+                    for n, (sha, b) in zip(names, daemon_map(put, names, self.save_threads))}
+            if abandon.is_set():
+                raise UploadTimeout(f"step {step} not committed: wait() gave up on this upload")
             nbytes = sum(s["bytes"] for s in sums.values())
             self.last_rank_bytes = nbytes
             upload_s = tu.s()
@@ -799,8 +871,7 @@ class Checkpointer:
                     raise UploadTimeout(f"rank {r} did not finish its upload in time")
                 files.update(st.get_json(key))
             tv = Timer()
-            with ThreadPoolExecutor(self.save_threads) as pool:
-                got = list(pool.map(lambda n: st.sha256(f"{rel}/{n}", self.verify_mode), files))
+            got = daemon_map(lambda n: st.sha256(f"{rel}/{n}", self.verify_mode), files, self.save_threads)
             bad = [n for n, g in zip(files, got) if g != files[n]["sha256"]]
             if bad:
                 raise IntegrityError(f"checksum mismatch after upload: {bad}")
@@ -811,6 +882,13 @@ class Checkpointer:
             if os.environ.get("V5_TEST_CRASH_BEFORE_SEAL") == "1":
                 os._exit(9)  # test T4 only: the process dies after the upload, before the seal
             st.put_json(f"{rel}/{MANIFEST}", manifest)
+            # The fence (#1935): once wait() has given up on this upload, the trainer counts the save as failed, so
+            # it must not commit. Restores read only latest.json and commits.jsonl, so a MANIFEST alone is unused.
+            # The lock makes this check and wait()'s decision one step.
+            with self._commit_lock:
+                if abandon.is_set():
+                    raise UploadTimeout(f"step {step} not committed: wait() gave up on this upload")
+                self._committing = step
             # The commit point. Conditional: if a newer attempt claimed the run, this write fails and the
             # pointer stays theirs. The MANIFEST above sits in this attempt's own folder and is never used.
             try:
@@ -831,6 +909,8 @@ class Checkpointer:
                  backpressure_s=waited, commit_latency_s=latency, write_s=write_s, upload_s=upload_s, verify_s=verify_s,
                  bytes=total, store=st.kind, upload_gbps=round(nbytes * 8 / 1e9 / max(upload_s, 1e-6), 4))
         except Exception as e:  # noqa: BLE001 - every failure must become an event, then the caller decides
+            if abandon.is_set():
+                return   # wait() has already reported this save as failed (#1935)
             self._ok = False
             if isinstance(e, FencedError):
                 self.fenced = True
@@ -847,11 +927,33 @@ class Checkpointer:
         rank 0, so every rank decides the same). That is what a trainer about to exit needs to know (Suresh, review of
         #1160: a finished run whose early upload failed must not exit 75). An upload before the newest one that
         failed is a warning, not a failure: `earlier_failed` is True and `checkpoint.earlier_failed` is emitted, so
-        it is not hidden (#1160's point). Both are reported once, then cleared."""
-        if self._thread is not None:
-            self._thread.join()
+        it is not hidden (#1160's point). Both are reported once, then cleared.
+
+        A store call of the newest upload that has not returned for upload_timeout_s ends the wait (#1935): the save is
+        reported as `checkpoint.failed` (cause UploadTimeout) and wait() returns False. A long upload whose calls keep
+        returning is waited for. The upload is left on daemon threads, so it does not hold the process at exit, and
+        it can no longer move latest.json (the fence in _upload_and_commit). Only a latest.json write already sent
+        when the wait ends can still land; the event says so."""
+        thread, gave_up = self._thread, False
+        if thread is not None and not self._abandon.is_set():
+            while thread.is_alive():
+                thread.join(min(1.0, self.upload_timeout_s / 4))
+                stuck_s = self._watch.oldest_call_s()
+                if thread.is_alive() and stuck_s > self.upload_timeout_s:
+                    with self._commit_lock:
+                        self._abandon.set()
+                        sent = self._committing == self._saved_step
+                    gave_up, self._ok = True, False
+                    if rank() == 0:
+                        emit("checkpoint.failed", step=self._saved_step, cause="UploadTimeout",
+                             detail=f"a store call has not returned for {stuck_s:.1f} s (upload_timeout_s="
+                                    f"{self.upload_timeout_s}); "
+                                    + ("its latest.json write was already sent: if it lands, latest.json names this "
+                                       "step" if sent else "not committed"))
+                    break
         any_failed = not all_true(self._ok)
-        newest = broadcast_obj(None if self._saved_step is None else self.last_commit_step == self._saved_step)
+        newest = broadcast_obj(None if self._saved_step is None
+                               else not gave_up and self.last_commit_step == self._saved_step)
         ok = True if newest is None else bool(newest)
         self.earlier_failed = any_failed and ok
         if self.earlier_failed and rank() == 0:
