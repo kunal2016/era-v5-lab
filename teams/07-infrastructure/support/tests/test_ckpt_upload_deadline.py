@@ -18,6 +18,11 @@ upload with no limit, before it reached wait()):
 - a save behind a long upload whose calls keep returning waits for it, and both commit;
 - a process whose final save was skipped exits 75 and ends.
 
+Two checks from Release's own test (#1946), which guard both cases above:
+- the stuck step is reported once, also after its upload has ended (the events are read again then);
+- a wait() after a give-up returns False at once: a second wait() after wait() gave up, and the wait() after save()
+  gave up, each timed on a helper thread.
+
 The runs use the real Checkpointer on the folder store with upload_timeout_s=LIMIT_S, as test_ckpt.py does
 (V5_TEST_REMOTE=s3://... runs them on S3). A blocked store call waits for an event that the test sets after it has
 looked. The exit checks run this file as a child process, which exits 75 when the final save is skipped or wait()
@@ -72,6 +77,16 @@ def train_steps(model, optim, loader, n):
 
 def events_for(events, name, step):
     return [e for e in read_all(events) if e["event"] == name and e.get("step") == step]
+
+
+def timed_wait(cp, limit_s):
+    """cp.wait() on a helper thread: (it returned within limit_s, its result, seconds taken or waited)."""
+    result = {}
+    waiter = threading.Thread(target=lambda: result.setdefault("ok", cp.wait()), daemon=True)
+    t0 = time.monotonic()
+    waiter.start()
+    waiter.join(limit_s)
+    return not waiter.is_alive(), result.get("ok"), round(time.monotonic() - t0, 2)
 
 
 def checkpointer(tmp, run_id):
@@ -130,11 +145,14 @@ def run(tmp, mode):
             got["waited_s"] = round(time.monotonic() - t0, 2)
             got["returned"], got["result"], got["entered"] = not waiter.is_alive(), result.get("ok"), entered.is_set()
             got["failed"] = [(e["cause"], e.get("detail", "")) for e in events_for(events, "checkpoint.failed", STUCK)]
+            if mode == "stuck_put":
+                got["again"] = timed_wait(cp, GRACE_S)   # a second wait() after the give-up, before the release
             release.set()
             waiter.join(60)
             cp._thread.join(60)   # the released upload ends before the folder is read or removed
             if waiter.is_alive() or cp._thread.is_alive():
                 raise RuntimeError("cleanup: the upload did not end after the release")
+            got["failed_after"] = [e["cause"] for e in events_for(events, "checkpoint.failed", STUCK)]
             got["upload_s"] = [e.get("upload_s") for e in events_for(events, "checkpoint.committed", STUCK)]
             got["latest"] = (cp.store.get_json_ver("latest.json")[0] or {}).get("step")
             got["history"] = [c["step"] for c in cp.commits()]
@@ -179,13 +197,19 @@ def run_save(tmp, mode):
             saver.join(LIMIT_S + GRACE_S)
             got["save_s"] = round(time.monotonic() - t0, 2)
             got["returned"], got["saved"] = not saver.is_alive(), result.get("saved")
-            got["committed"] = cp.wait() if got["returned"] else None
+            if mode == "stuck_put" and got["returned"]:
+                # the wait() after save() gave up, timed (before the release, as a trainer's would run)
+                got["wait_returned"], got["committed"], got["wait_s"] = timed_wait(cp, GRACE_S)
+            else:
+                got["committed"] = cp.wait() if got["returned"] else None
             got["failed"] = {s: [e["cause"] for e in events_for(events, "checkpoint.failed", s)] for s in (STUCK, NEXT)}
             release.set()
             saver.join(60)
             cp._thread.join(60)   # the released upload ends before the folder is read or removed
             if saver.is_alive() or cp._thread.is_alive():
                 raise RuntimeError("cleanup: the upload did not end after the release")
+            got["failed_after"] = {s: [e["cause"] for e in events_for(events, "checkpoint.failed", s)]
+                                   for s in (STUCK, NEXT)}
             got["upload_s"] = [e.get("upload_s") for e in events_for(events, "checkpoint.committed", STUCK)]
             got["latest"] = (cp.store.get_json_ver("latest.json")[0] or {}).get("step")
             got["history"] = [c["step"] for c in cp.commits()]
@@ -352,6 +376,22 @@ class UploadDeadlineTests(unittest.TestCase):
                          (True, 75, False, False),
                          f"the child whose final save sat behind a stuck step-{STUCK} upload did not exit 75 within "
                          f"{EXIT_S} s: {e}")
+
+    def test_the_stuck_step_is_reported_once_also_after_its_upload_ends(self):
+        w, s = self.runs["stuck_put"], self.saves["stuck_put"]
+        self.assertEqual((w["failed_after"], s["failed_after"]),
+                         (["UploadTimeout"], {STUCK: ["UploadTimeout"], NEXT: ["previous_upload_stuck"]}),
+                         f"checkpoint.failed once the given-up step-{STUCK} upload has ended: after wait() gave up "
+                         f"{w['failed_after']}, after save() gave up {s['failed_after']}")
+
+    def test_a_wait_after_a_give_up_returns_false_at_once(self):
+        again = self.runs["stuck_put"]["again"]
+        s = self.saves["stuck_put"]
+        self.assertEqual((again[0], again[1], s["wait_returned"], s["committed"]), (True, False, True, False),
+                         f"a second wait() after wait() gave up {again}; the wait() after save() gave up {s}")
+        self.assertLess(max(again[2], s["wait_s"]), LIMIT_S,
+                        f"a wait() after a give-up took {again[2]} s (after wait()) and {s['wait_s']} s (after "
+                        f"save()); the upload it gave up must not be waited for again")
 
 
 if __name__ == "__main__":
