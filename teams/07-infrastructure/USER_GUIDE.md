@@ -379,7 +379,7 @@ Alerts arrive through Team 08's pager or the webhook in `V5_ALERT_WEBHOOK`; each
 | `nonfinite` (NaN) / `loss_spike` | roll back (§5.4), tell Team 05 |
 | `crash_loop` | read the job log; fix; `scontrol release <id>` |
 | `StrictLoadError` | the model code renamed keys: fix the code or the mapping; never resume by ignoring keys |
-| `EnvMismatchError` | software/config changed. If intended and approved: resubmit with `TRAIN_EXTRA=--allow-env-change` (logged); else go back to the old image |
+| `EnvMismatchError` | software, code or config changed. Go back to the checkpoint's image, code and config and resubmit, or start a new `RUN_ID` from step 0. The main run has no override: `mainrun.sbatch` refuses `TRAIN_EXTRA` and `--allow-env-change`; whether an approved change may continue is TSAI's call (#1943). Team 7's test trainer still takes `TRAIN_EXTRA=--allow-env-change` (logged) |
 | `FrozenChangedError` | find the code that trains the named tensor, fix it, roll back |
 | `DataManifestError` | point the loader back at the run's shard list, or start a new branch on purpose |
 | `ReshardError` | resubmit at the saved size, or convert (DeepSpeed: `ds_to_universal.py`) |
@@ -424,7 +424,7 @@ The run continues on branch `b1` from step K, skipping the 5 batches after it. T
 | Free storage | `python ckpt/ckpt.py retention --run <run> --keep 3 --protect-every 5 --dry-run` (then without `--dry-run`; own role in the cloud) |
 | Back up the accounting DB (and prove it restores) | `slurm/backup_db.sh <dir>` then `slurm/backup_db.sh --verify-latest <dir>` |
 | Check the checkpoint store still refuses stale writes | `python ckpt/ckpt.py probe-store --run <run>` |
-| Upgrade software mid-run | only at a checkpoint: emergency save → upgrade (`slurmdbd` → `slurmctld` → `slurmd`) → resubmit with `--allow-env-change` |
+| Upgrade software mid-run | only at a checkpoint: emergency save → upgrade (`slurmdbd` → `slurmctld` → `slurmd`) → resubmit. If the upgrade changes the image, the main run holds with `EnvMismatchError` and has no override (#1943); the test trainer takes `--allow-env-change` |
 
 ---
 

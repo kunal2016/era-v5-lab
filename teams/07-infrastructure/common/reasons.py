@@ -123,11 +123,16 @@ CAUSES = {
                "and tell Teams 01/02", alert="CK-06"),
     "EnvMismatchError": dict(
         title="environment changed: held", severity="high",
-        meaning="The software or config differs from the checkpoint (image digest, torch/CUDA/NCCL, config sha, "
-                "OMP_NUM_THREADS).",
+        meaning="The software, code or config differs from the checkpoint (image digest, torch/CUDA/NCCL, code and "
+                "config sha256, tokenizer and dictionary sha256, OMP_NUM_THREADS, embedding policy).",
         auto="restore refused; the differences are listed in the job log",
-        you_do="if the change is intended and approved, resubmit with TRAIN_EXTRA=--allow-env-change (it is "
-               "logged); otherwise go back to the old image", alert="CK-06"),
+        # #1943: on the main run mainrun.sbatch holds TRAIN_EXTRA and lists --allow-env-change as unsupported, and
+        # train_week2.py takes --resume-allow-change only with --smoke, so the text names the steps that work there.
+        you_do="go back to the image, code and config of the checkpoint (the job log lists what differs) and "
+               "resubmit, or start a new RUN_ID from step 0. The main run has no override: mainrun.sbatch refuses "
+               "TRAIN_EXTRA and --allow-env-change, and train_week2.py takes --resume-allow-change only with "
+               "--smoke. Whether an approved change may continue is TSAI's call (#1943). Team 7's test trainer "
+               "still takes TRAIN_EXTRA=--allow-env-change (logged)", alert="CK-06"),
     "PinMissingError": dict(
         title="tokenizer or dictionary hash not set: held", severity="high",
         meaning="A production run (V5_PRODUCTION=1) started with TOKENIZER_SHA or DICTIONARY_SHA unset, so its "
