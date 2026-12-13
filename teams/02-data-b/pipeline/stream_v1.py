@@ -2667,7 +2667,7 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
     per worker). Returns {"done", "failed", "skipped", "claimed_elsewhere"}, one outcome per part; the last is the parts
     that are not done and not failed when the run stops and are held by other workers (also logged, with the claim's
     expiry). A part whose claim step failed in CLAIM_ERROR_LIMIT passes is counted failed (no state is written for it).
-    Counters that are not outcomes are added when they happen (V8-PK-005): "stage_executions" (how many times the
+    Counters that are not outcomes are added when they happen: "stage_executions" (V8-PK-005: how many times the
     stages ran), "completed_outputs_reused" (a kept output reused instead) and "timed_out" (stages ended by their limit).
 
     T02 R9: `worker_class` (shared or tsai-only) must be the store's (store.spec has /corpus/shared/ or /corpus/private/)
