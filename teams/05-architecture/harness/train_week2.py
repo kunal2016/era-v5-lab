@@ -947,7 +947,8 @@ def main():
             write_exit_note(EXIT_FATAL, type(error).__name__, 0, str(error))
             raise SystemExit(EXIT_FATAL) from error
         optimizers = tuple(o for _, o in optimizer.named) if isinstance(optimizer, Optimizers) else optimizer
-        progress = CheckpointProgress(stream, identity_hash, run_id, allow_change=args.resume_allow_change)
+        progress = CheckpointProgress(stream, identity_hash, run_id, allow_change=args.resume_allow_change,
+                                      train_sha256=train_hash if mixture is None else None)
         manifest["team7_checkpoint"] = {
             "store": args.checkpoint_store,
             "run_id": run_id,

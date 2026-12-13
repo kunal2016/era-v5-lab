@@ -95,6 +95,18 @@ class ExitNoteCauseTests(unittest.TestCase):
         self.assertEqual(self.committed(), [2])
         self.assertEqual(self.train("third", "--resume-committed"), 0)   # the same settings still resume
 
+    def test_a_resume_with_another_training_file(self):
+        # BatchStream accepts any saved position, so only the file's sha256 shows that the data changed.
+        self.assertEqual(self.train("first", "--stop-after", "2"), 0)
+        data = self.root / "train.jsonl"
+        original = data.read_text(encoding="utf8")
+        data.write_text('{"text":"aaaaa"}\n{"text":"aa"}\n', encoding="utf8")
+        self.assertEqual(self.train("second", "--resume-committed"), 78)
+        self.assert_held_as("DataManifestError", "the --train-data file is not the checkpoint's")
+        self.assertEqual(self.committed(), [2])
+        data.write_text(original, encoding="utf8")
+        self.assertEqual(self.train("third", "--resume-committed"), 0)   # the run's own file still resumes
+
     def test_a_changed_shard_list_is_still_a_data_error(self):
         from ckpt.ckpt import DataManifestError, EnvMismatchError, load_loader_state
 
@@ -114,6 +126,9 @@ class ExitNoteCauseTests(unittest.TestCase):
             load_loader_state(CheckpointProgress(Stream("shards-2"), "identity-2", "run"), saved)
         with self.assertRaises(EnvMismatchError):
             load_loader_state(CheckpointProgress(Stream("shards-1"), "identity-2", "run"), saved)
+        # A checkpoint from before the file check has no train_sha256: still held, as a changed environment.
+        with self.assertRaises(EnvMismatchError):
+            load_loader_state(CheckpointProgress(Stream("shards-1"), "identity-2", "run", train_sha256="b" * 64), saved)
         load_loader_state(CheckpointProgress(Stream("shards-1"), "identity-1", "run"), saved)
 
     def test_a_position_that_does_not_fit_the_changed_stream_is_held(self):
