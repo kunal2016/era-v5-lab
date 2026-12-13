@@ -537,6 +537,38 @@ class LanguageModel(nn.Module):
                 moe.keep_drift_inputs, moe.drift_inputs = False, None
         return out
 
+    def start_activation_absmax(self):
+        """Team 8 dashboard (M6): from now until finish_activation_absmax, record the largest |value| of each block's
+        output over the valid (non-padding) positions of every training forward. Values stay on the device; the
+        trainer calls this only on sampled steps (--activation-absmax-every), so other steps run no hook."""
+        for handle in getattr(self, "_act_hooks", []):  # a step that stopped before finish left its hooks
+            handle.remove()
+        self._act_absmax = [None] * len(self.blocks)
+        self._act_hooks = [block.register_forward_hook(self._act_absmax_hook(i)) for i, block in enumerate(self.blocks)]
+
+    def _act_absmax_hook(self, i):
+        def hook(module, inputs, output):
+            if not module.training:
+                return
+            out = output[0] if isinstance(output, tuple) else output
+            valid = inputs[1] if len(inputs) > 1 and torch.is_tensor(inputs[1]) else None
+            values = out.detach()[valid] if valid is not None and valid.shape == out.shape[:-1] else out.detach()
+            if values.numel() == 0:
+                return
+            peak = values.abs().amax().float()
+            self._act_absmax[i] = peak if self._act_absmax[i] is None else torch.maximum(self._act_absmax[i], peak)
+        return hook
+
+    def finish_activation_absmax(self):
+        """Per block, the largest |output| since start_activation_absmax (None where nothing was recorded); removes
+        the hooks. One host read for all layers."""
+        for handle in getattr(self, "_act_hooks", []):
+            handle.remove()
+        peaks, self._act_hooks, self._act_absmax = getattr(self, "_act_absmax", None) or [], [], None
+        present = [p for p in peaks if p is not None]
+        values = iter(torch.stack(present).tolist()) if present else iter(())
+        return [None if p is None else next(values) for p in peaks]
+
     def start_expert_load(self):
         for block in self.blocks:
             moe = block.moe

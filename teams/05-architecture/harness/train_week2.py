@@ -339,6 +339,11 @@ def main():
         "every STEPS training steps (0 disables)",
     )
     p.add_argument(
+        "--activation-absmax-every", type=int, default=0, metavar="STEPS",
+        help="Team 8 dashboard (M6): log the largest |output| of each block, act/absmax_layer_<i>, every STEPS "
+        "training steps (0 disables; no hook runs on other steps)",
+    )
+    p.add_argument(
         "--run-id", help="Shared job run ID (letters, digits, dots, dashes, underscores)"
     )
     p.add_argument(
@@ -451,6 +456,8 @@ def main():
         p.error("--expert-load-every must be nonnegative")
     if args.router_drift_every < 0:
         p.error("--router-drift-every must be nonnegative")
+    if args.activation_absmax_every < 0:
+        p.error("--activation-absmax-every must be nonnegative")
     if not args.smoke:
         if not args.checkpoint_store and not (study is not None and args.prepare_only):
             p.error("Quality runs require --checkpoint-store and --run-id for Team 7 commits")
@@ -877,6 +884,7 @@ def main():
         "g8_external_writer": bool(args.logger_factory),
         "expert_load_every": args.expert_load_every,
         "router_drift_every": args.router_drift_every,
+        "activation_absmax_every": args.activation_absmax_every,
         "token_budget_note": "Input positions include right padding; scored tokens/bytes reported separately",
         "train_documents": None if train is None else train.document_count,
         "batch_source": (
@@ -1335,6 +1343,9 @@ def main():
                 model.start_expert_load()
             sample_drift = args.router_drift_every and step % args.router_drift_every == 0
             drift_before = model.start_router_drift() if sample_drift else None
+            sample_act = args.activation_absmax_every and step % args.activation_absmax_every == 0
+            if sample_act:
+                model.start_activation_absmax()
             micro = cfg["run"]["micro_batch_size"]
             model.clear_router_bias_load()
             # Router-balance arm A4 (#892): sampled routing while step <= moe.route_sample_steps (off by default).
@@ -1462,6 +1473,8 @@ def main():
                 "train/input_positions": x.numel(),
                 "train/utf8_bytes": int(lengths.sum()),
                 "perf/step_ms": ms,
+                # Team 8 dashboard (M6): the wait for this step's batch, on every row (it was only in growth rows).
+                "perf/batch_fetch_ms": batch_fetch_ms,
                 "tokens_per_second": x.numel() / (ms / 1000),
                 "gpu_alloc_gb": (
                     torch.cuda.memory_allocated() / 1024**3
@@ -1480,7 +1493,6 @@ def main():
                 row.update({
                     "perf/optimizer_ms": optimizer_ms,
                     "perf/optimizer_fraction": optimizer_ms / ms if ms else 0.0,
-                    "perf/batch_fetch_ms": batch_fetch_ms,
                     "perf/useful_tokens_per_second": count / (ms / 1000),
                     "train/stage_scored_tokens": tokens,
                     "train/cumulative_scored_tokens": growth_lineage.get("source_cumulative_tokens", 0) + tokens,
@@ -1513,6 +1525,9 @@ def main():
                     row["growth/family_participation"]=families
             if sample_drift:
                 row["train/router_drift"] = model.finish_router_drift(drift_before)
+            if sample_act:
+                for i, peak in enumerate(model.finish_activation_absmax()):
+                    row[f"act/absmax_layer_{i}"] = peak
             if (
                 step % cfg["run"]["eval_every_steps"] == 0
                 or step == cfg["run"]["steps"]
