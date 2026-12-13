@@ -2670,7 +2670,7 @@ class WorkerBeat:
     idle, so a worker that fails or is killed falls silent and Team 8's alarm pages. A write that fails is logged and
     tried again at the next beat; nothing in a beat can end the thread or the run."""
 
-    def __init__(self, worker, every=WORKER_BEAT_S, log=print, write=worker_event):
+    def __init__(self, worker, every=WORKER_BEAT_S, log=print, write=None):   # write: worker_event (looked up at each beat)
         self.worker, self.every, self.log, self.write = str(worker), max(float(every), 0.01), log, write
         self.stop, self.thread = threading.Event(), None
 
@@ -2695,7 +2695,7 @@ class WorkerBeat:
 
     def _beat(self, event):
         try:
-            self.write(event, self.worker)
+            (self.write or worker_event)(event, self.worker)
         except Exception as e:  # a full or missing events folder must not end the run
             try:
                 self.log(f"worker events: could not write {event}: {e}")

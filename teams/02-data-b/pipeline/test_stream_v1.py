@@ -68,7 +68,12 @@ def NO_PINS(out):
     return {}
 
 
+_EVENTS_DIR = None
+
+
 def setUpModule():
+    global _EVENTS_DIR
+    _EVENTS_DIR = os.environ.pop("V5_EVENTS_DIR", None)   # #1934: the tests' runs write no worker events into a real run's folder
     sv.done_record = lambda out, script_commit, expected=None: {"pins": dict(expected or {})}
     sv.script_commit_of = lambda folder=sv.HERE: COMMIT
     sv.DEFAULT_SOURCES = write_sources(tempfile.mkdtemp(), {**sv.source_workers(_sources), **KNOWN})
@@ -77,6 +82,8 @@ def setUpModule():
 def tearDownModule():
     shutil.rmtree(sv.DEFAULT_SOURCES.parent)
     sv.done_record, sv.script_commit_of, sv.DEFAULT_SOURCES = _done_record, _script_commit_of, _sources
+    if _EVENTS_DIR is not None:
+        os.environ["V5_EVENTS_DIR"] = _EVENTS_DIR
 
 
 def RUN(*a, **kw):

@@ -209,8 +209,17 @@ class RunEvents(T.Base):
         self.assertNotIn("worker.done", events)   # silent from here: Team 8's alarm pages after 600 s
 
     def test_a_run_writes_nothing_without_an_events_folder(self):
-        with unittest.mock.patch.dict(os.environ, NO_ENV):
+        calls, real = [], sv.worker_event
+
+        def spy(event, worker, *a, **kw):   # every event the run asks for, and what was written for it
+            rec = real(event, worker, *a, **kw)
+            calls.append((event, rec))
+            return rec
+        with unittest.mock.patch.dict(os.environ, NO_ENV), unittest.mock.patch.object(sv, "worker_event", spy):
             self.run_once(worker_id="w0")
+        self.assertEqual([e for e, _ in calls][0], "worker.alive")   # the run did ask for its events ...
+        self.assertEqual([e for e, _ in calls][-1], "worker.done")
+        self.assertEqual({rec for _, rec in calls}, {None})          # ... and none was written anywhere
         self.assertFalse(self.ev.exists())
 
 
