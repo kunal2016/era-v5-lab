@@ -1,6 +1,6 @@
 # T01: streamed pipeline rehearsal on one worker machine (from 13 Dec 2026)
 
-Team 1 runs the streamed data path end to end on small packs, on one cloud worker, to check that queue, stream, store
+Team 1 runs the streamed data path end to end on small packs, on one worker machine, to check that queue, stream, store
 and Data A's finish steps work together on real data, and to measure the stream's cost per stage. This log records
 each run, what passed, what failed, and the PR that fixes each failure. It is updated as runs finish.
 
@@ -8,7 +8,7 @@ each run, what passed, what failed, and the PR that fixes each failure. It is up
 
 | | |
 |---|---|
-| Machine | c6i.4xlarge: 16 vCPU (x86-64), 32 GB RAM, 300 GB gp3 root at 250 MB/s, Ubuntu 24.04 |
+| Machine | one worker: 16 vCPU (x86-64), 32 GB RAM, 300 GB SSD (250 MB/s), Linux with glibc 2.39 |
 | Code | upstream main `0863fad3` |
 | Python | 3.12 venv, `teams/01-data-a/pipeline/requirements_worker_top1m.txt` plus `boto3` (finding 3) |
 | Dictionary, encoder, byte table | TSAI's indic3 archive of 8 Dec, unpacked by hand and checked as `worker_bootstrap_top1m.sh` checks it (finding 4): encoder sha256 `f88045b1…`, the dictionary's SHA256SUMS, `dictionary_sha256` `12940dda…`, byte table pin `5e8ba010…` and its three files, and the golden ids |
@@ -60,11 +60,11 @@ From the repository root at `0863fad3`, with `DICT_DIR`, `ENCODER`, `BYTE_TABLE_
 
 ```bash
 # E2E-1: one pack, the supported path
-RUN_ID=ec2-e2e1-sa PACK=ind-sa-fw2 SOURCE_LIST=teams/02-data-b/supply/source_list_v1_files.csv \
+RUN_ID=rh-e2e1-sa PACK=ind-sa-fw2 SOURCE_LIST=teams/02-data-b/supply/source_list_v1_files.csv \
   bash teams/02-data-b/pipeline/upload/run_second_pack.sh
 
 # E2E-2: two packs, sub-parts, two workers
-Q=out/ec2/e2e2
+Q=out/rh/e2e2
 $PY -I teams/02-data-b/pipeline/stream_v1.py make-queue --source-list teams/02-data-b/supply/source_list_v1_files.csv \
   --registry teams/02-data-b/registry/source_registry_v1.csv --lanes teams/02-data-b/supply/source_list_v1_caps_1t.csv \
   --pack ind-sa-fw2 --pack ind-or-fw2 --split-bytes 134217728 --pilot-ledger $HOME/v5bench/queue/pilot_ledger.json --out $Q/queue.jsonl
