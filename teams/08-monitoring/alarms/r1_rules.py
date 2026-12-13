@@ -50,6 +50,8 @@ Usage:
     python -I r1_rules.py --metrics run/metrics.jsonl --events $V5_EVENTS_DIR --run-id <run> --dry-run
     python -I r1_rules.py --metrics run/metrics.jsonl --events $V5_EVENTS_DIR --run-id <run> > alarms.jsonl
     python -I r1_rules.py --metrics run/metrics.jsonl --once --dry-run   (one read and one check, then exit)
+    python -I r1_rules.py --run-dir $V5_OUT_ROOT/<run> --state $V5_OUT_ROOT/<run>/r1_state.json --run-id <run>
+        (main run: one metrics.jsonl per attempt, <job>.<restart>/train/; follows the newest attempt)
     python -I r1_rules.py --parts <store>/state --events $V5_EVENTS_DIR --expect-workers w0,w1 --dry-run   (data run)
 """
 from __future__ import annotations
@@ -80,6 +82,7 @@ STALL_S = 600.0
 LOST_S = 300.0
 INTERVAL_S = 60.0
 BEACON_S = 60.0
+STATE_SCHEMA = "v5-r1-watch/1"
 NODE_ENV = ("NODE_RANK", "GROUP_RANK", "SLURM_NODEID")
 
 
@@ -413,13 +416,71 @@ class JsonlTail:
         return out
 
 
+def attempt_key(name):
+    """'<job>.<restart>' (the main run's per-attempt folder name) -> (job, restart) as numbers, else None."""
+    job, dot, restart = str(name).partition(".")
+    if dot and job.isdigit() and restart.isdigit():
+        return int(job), int(restart)
+    return None
+
+
+class RunDirTail:
+    """Metrics rows of a run that writes a new metrics.jsonl on every attempt: <run_dir>/<job>.<restart>/train/.
+
+    Follows the newest attempt that has a metrics.jsonl (by job, then restart, as numbers). A restored trainer
+    copies the rows up to its restore step into its new file, so in a newly followed file the rows at or below the
+    last step already read are skipped: they reached the rules once already.
+    """
+
+    def __init__(self, run_dir, last_step=None):
+        self.run_dir = Path(run_dir)
+        self.last_step = last_step
+        self.attempt = None
+        self._tail = None
+        self._floor = None
+
+    def _newest(self):
+        best = None
+        if not self.run_dir.is_dir():
+            return None
+        for d in self.run_dir.iterdir():
+            key = attempt_key(d.name)
+            if key and (d / "train" / "metrics.jsonl").is_file() and (best is None or key > best[0]):
+                best = (key, d)
+        return best[1] if best else None
+
+    def _take(self, rows, out):
+        for rec in rows:
+            step = _step(rec.get("step"))
+            if step is not None and self._floor is not None and step <= self._floor:
+                continue
+            out.append(rec)
+            if step is not None and (self.last_step is None or step > self.last_step):
+                self.last_step = step
+
+    def read(self):
+        out = []
+        newest = self._newest()
+        if newest is not None and newest.name != self.attempt:
+            if self._tail is not None:
+                self._take(self._tail.read(), out)     # the old attempt's last whole lines first
+            self.attempt = newest.name
+            self._tail = JsonlTail(newest / "train" / "metrics.jsonl")
+            self._floor = self.last_step
+        if self._tail is not None:
+            self._take(self._tail.read(), out)
+        return out
+
+
 class Watcher:
     """Runs all R1 alarms over a run's files. `poll(now)` reads what is new, checks the clock rules, routes alarms."""
 
     def __init__(self, metrics=None, events=None, router=None, run_id="", stall_s=STALL_S, lost_s=LOST_S,
                  final_step=None, monitor=None, parts=None, fail_limit=FAIL_LIMIT, silent_s=SILENT_S,
-                 expect_workers=()):
-        self.metrics = JsonlTail(metrics) if metrics else None
+                 expect_workers=(), run_dir=None, state=None):
+        if metrics and run_dir:
+            raise ValueError("give metrics or run_dir, not both")
+        self.metrics = JsonlTail(metrics) if metrics else (RunDirTail(run_dir) if run_dir else None)
         self.events = JsonlTail(events) if events else None
         self.parts = JsonDirReader(parts) if parts else None
         self.part_failed = PartFailedMonitor(fail_limit)
@@ -429,6 +490,46 @@ class Watcher:
         self.monitor = monitor if monitor is not None else AlarmMonitor()
         self.no_new_step = NoNewStepMonitor(stall_s, final_step)
         self.node_lost = NodeLostMonitor(lost_s)
+        self.state = Path(state) if state else None
+        if self.state is not None:
+            self._load_state()
+
+    def state_dict(self):
+        """What a new watcher process needs to go on where this one stopped (row-rule memory, stall clock)."""
+        nns = self.no_new_step
+        return {"schema": STATE_SCHEMA, "monitor": self.monitor.state_dict(),
+                "last_step": getattr(self.metrics, "last_step", None),
+                "attempt": getattr(self.metrics, "attempt", None),
+                "no_new_step": {"last_step": nns.last_step, "last_time": nns.last_time, "fired": nns._fired}}
+
+    def _load_state(self):
+        try:
+            st = json.loads(self.state.read_text(encoding="utf-8"))
+            if not isinstance(st, dict) or st.get("schema") != STATE_SCHEMA:
+                raise ValueError("not a watcher state")
+            monitor = AlarmMonitor()
+            monitor.load_state_dict(st["monitor"])
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"r1_rules: ignoring state file {self.state}: {exc}", file=sys.stderr)
+            return
+        self.monitor = monitor
+        if isinstance(self.metrics, RunDirTail):
+            self.metrics.last_step = _step(st.get("last_step"))
+        nns = st.get("no_new_step") or {}
+        self.no_new_step.last_step = _step(nns.get("last_step"))
+        self.no_new_step.last_time = _finite(nns.get("last_time"))
+        self.no_new_step._fired = bool(nns.get("fired")) and self.no_new_step.last_time is not None
+
+    def _save_state(self):
+        tmp = self.state.with_name(self.state.name + ".tmp")
+        try:
+            self.state.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(self.state_dict()), encoding="utf-8")
+            os.replace(tmp, self.state)
+        except OSError as exc:                         # never stop watching because the state cannot be saved
+            print(f"r1_rules: cannot save state {self.state}: {exc}", file=sys.stderr)
 
     def poll(self, now=None):
         now = time.time() if now is None else now
@@ -456,6 +557,8 @@ class Watcher:
         if self.router is not None:
             for al in alarms:
                 self.router.route(al, run_id=self.run_id)
+        if self.state is not None:
+            self._save_state()
         return alarms
 
 
@@ -516,6 +619,8 @@ def _beacon(event, fields, every_s, events_dir, clock):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Watch a run's metrics.jsonl and event lines; print and route alarms.")
     ap.add_argument("--metrics", help="the run's metrics.jsonl")
+    ap.add_argument("--run-dir", help="a main run's <out_root>/<run> folder: follows <job>.<restart>/train/metrics.jsonl")
+    ap.add_argument("--state", help="JSON file that keeps alarm memory across watcher restarts")
     ap.add_argument("--events", help="the run's V5_EVENTS_DIR (event lines, one file per process)")
     ap.add_argument("--run-id", default="", help="shown in each message")
     ap.add_argument("--stall-s", type=float, default=STALL_S, help="no_new_step limit, seconds (default 600)")
@@ -531,8 +636,10 @@ def main(argv=None):
     ap.add_argument("--rota", help="markdown file with the rota table (default: EVIDENCE_W5.md)")
     ap.add_argument("--no-notify", action="store_true", help="print alarms only; do not route them")
     args = ap.parse_args(argv)
-    if not (args.metrics or args.events or args.parts):
-        ap.error("give --metrics, --events, --parts or a mix")
+    if not (args.metrics or args.run_dir or args.events or args.parts):
+        ap.error("give --metrics (or --run-dir), --events, --parts or a mix")
+    if args.metrics and args.run_dir:
+        ap.error("give --metrics or --run-dir, not both")
 
     router = None
     if not args.no_notify:
@@ -540,7 +647,8 @@ def main(argv=None):
         router = notify.router_from_env(dry_run=args.dry_run, rota_path=args.rota)
     w = Watcher(args.metrics, args.events, router, args.run_id, args.stall_s, args.lost_s, args.final_step,
                 parts=args.parts, fail_limit=args.fail_limit, silent_s=args.silent_s,
-                expect_workers=[x.strip() for x in args.expect_workers.split(",") if x.strip()])
+                expect_workers=[x.strip() for x in args.expect_workers.split(",") if x.strip()],
+                run_dir=args.run_dir, state=args.state)
     while True:
         for al in w.poll():
             print(json.dumps(al, sort_keys=True), flush=True)
