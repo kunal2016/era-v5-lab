@@ -23,10 +23,11 @@ each run, what passed, what failed, and the PR that fixes each failure. It is up
 | E2E-1 finish | `finish_data_a.py` on that store | **Fail** on main at step 1, `store_check` (finding 1). **Complete** with #1949 |
 | E2E-2 stream | `make-queue --pack ind-sa-fw2 --pack ind-or-fw2 --split-bytes 134217728` (12 parts: the same file, and 11 sub-parts of a 1,373,319,465-byte file), `start_workers.sh start 2` (8 encoder threads each) | **Pass**: 12 of 12 parts done, 0 failed, 0 stage timeouts. Worker 1: 5 parts in 1,439 s; worker 2: 7 parts in 1,537 s. 1,319,641 rows in, 1,318,996 written, 455,702,308 tokens, 12 shards: about 296,000 tokens/s for the machine |
 | E2E-2 finish | `finish_data_a.py` on that store | **Fail** on main at `store_check`, 12 of 12 parts (finding 1). **Complete** with #1949 |
+| E2E-2 composition | the dashboard adapter of #1896 (`adapt_stream_composition.py`) on that store, with `--queue`, the finish receipt and `--dry-run` | **Pass**, exit 0: 2 rows equal to the sums of the 12 done markers, `ind-or-fw2` 1,298,188 documents in and kept, 420,447,546 tokens; `ind-sa-fw2` 21,453 in, 20,808 kept, 35,254,762 tokens |
 | A: one large part | `run_second_pack.sh`, `PACK=ind-hi-fw2`, `data/hin_Deva/train/000_00000.parquet` (4,841,503,429 bytes, 2,910,000 rows), whole | **Fail**, `rc 3` after 4,236 s: the clean stage stopped at a repeated doc_id after 63 minutes (finding 5). Fixed by #1963 |
 | D: encoder threads | the shards stage alone (`run_shards.py`, the production arguments) on one cleaned `en-fineweb-edu` part, 110,789,244 tokens, at 1, 2, 4, 8 and 16 threads | **Done**: see "Encoder threads" below |
 | F and G: cost per lane | `bench_sign_cost.py` (#1803) on one converted part per lane, 1 encoder thread, MinHash off and on; six packs in parallel (CPU seconds, not wall) | **Done**, with a local copy of the benchmark (finding 6): see "Cost per lane" below |
-| E: workers per node | 1, 4, 8, 16 workers on `math-finemath` split at 128 MB | running |
+| E: workers per node | `start_workers.sh start N` for N = 1, 4, 8, 16, on a queue of 2N `math-finemath` sub-parts (`--split-bytes 134217728`), the v1.4 stages, `VCPU / N` encoder threads per worker (16, 4, 2, 1) | **Done**: 2, 8, 16 and 32 parts, 0 failed, 0 stage timeouts. See "Workers per node" below |
 | B, C, A again | one medium part; many small parts; A with #1963 | pending |
 
 The finish's other steps are skipped by design in these runs: R2b and the reconcile steps with MinHash off, the S3
@@ -80,6 +81,39 @@ lane, at more than twice its class-table figure: signing code (the code tokens a
 cleaning (finding 7). The six benchmarks ran side by side on separate cores; the "peak MB" in `results.json` is the
 benchmark's largest child so far, not a per-stage peak (use run A's `pidstat` for memory).
 
+## Workers per node (run E)
+
+`evidence/E/runs.csv` (from the done markers and the 5-second monitor), `evidence/E/workers.csv` (each worker's parts
+and seconds). Wall is from the workers' start until every part was done, read every 60 s; CPU is the pipeline's own
+processes (worker, part, clean, shards and its encoder).
+
+| Workers | Parts | Tokens | Wall | Tokens/s | Per worker | CPU s | Cores, average | Cores, all workers busy | Peak memory |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | 61,944,120 | 601 s | 103,000 | 103,000 | 475 | 0.79 | 1.17 | 2.2 GB |
+| 4 | 8 | 195,109,543 | 721 s | 271,000 | 68,000 | 1,441 | 2.00 | 4.45 | 5.8 GB |
+| 8 | 16 | 364,661,835 | 720 s | 506,000 | 63,000 | 2,772 | 3.85 | 9.47 | 11.7 GB |
+| 16 | 32 | 729,905,954 | 961 s | 760,000 | 47,000 | 7,843 | 8.16 | 15.85 | 21.0 GB |
+
+The cost of the same work at each worker count:
+
+| Workers | Clean CPU ms per row | Shards CPU s per 1M tokens | Tokens per CPU-second |
+|---|---|---|---|
+| 1 | 2.92 | 2.86 | 130,000 |
+| 4 | 2.92 | 2.53 | 135,000 |
+| 8 | 2.96 | 2.68 | 132,000 |
+| 16 | 4.53 | 3.35 | 93,000 |
+
+- **A worker is about one core and 1.3 GB.** Peak memory grows with the workers (2.2, 5.8, 11.7, 21.0 GB); the largest
+  processes are the shards stage's child and its encoder, about 1 GB each, then the part stage (0.6 GB).
+- **Up to 8 workers on 16 vCPU, the work costs the same.** At 16 workers the machine is full (16.0 busy vCPU at the
+  peak) and each row and token costs 1.3 to 1.55 times as much CPU, yet tokens/s still rises by half (506,000 to
+  760,000). For the most tokens per node, run one worker per vCPU, with about 1.3 GB of memory per worker; for the
+  most tokens per CPU-hour, one per two vCPU.
+- **The tokens/s per worker understates a worker.** Wall is set by the last worker. `--split-bytes 134217728` cuts each
+  `math-finemath` file into two parts of about 48,000 rows and a tail of 5,680 to 8,680 rows, and parts go to whoever
+  claims first: one worker did 4 parts while another did 1 (`workers.csv`). Each run also starts with every worker
+  downloading its first part (finding 8). The per-unit table above is the comparison to use.
+
 ## Findings
 
 1. **The finish's store check fails every converted or split part.** The cleaner reads the file the part stage made
@@ -109,6 +143,15 @@ benchmark's largest child so far, not a per-stage peak (use run A's `pidstat` fo
 7. **Code with MinHash on costs about 70 times its cleaning** (`code-stack-v3`: 29 CPU seconds off, 2,033 on, for
    155.8M tokens); #1803 measured 8 to 12x on other code packs. If MinHash comes back, the code lane needs the faster
    signer #1803 proposes, or its own budget.
+8. **A sub-part downloads at about 1 MB/s.** `extract_subpart` reads the selected row groups through `RangeFile`, one
+   1 MiB HTTP Range request after another. Run E's one worker took 140 s to fetch its first 128 MB part, at 0.86 to
+   1.3 MB/s (`evidence/E/download_n1.csv`), against up to 129 MB/s for run A's whole-file download on the same
+   machine. The node's download rate grows with the workers (peaks of 1.3, 4.4, 9.2 and 16.6 MB/s for 1, 4, 8 and
+   16), so the limit is the wait per request, not the network: from another machine, a 1 MiB Range request to the
+   same url took 1.15 to 1.41 s, 0.73 to 0.98 s of it before the first byte (one redirect, then a new connection
+   each time; `curl -r`, three requests). A worker downloads its next part while it processes
+   the current one, so for `math-finemath` (about 200 s per part) only each worker's first part waits; a lane whose
+   part is processed in under about 140 s would wait on every download. Not fixed yet.
 
 ## Files
 
@@ -116,9 +159,11 @@ benchmark's largest child so far, not a per-stage peak (use run A's `pidstat` fo
 |---|---|
 | `evidence/e2e1/stream_console.log`, `RESULT.json` | E2E-1's console output and `run_second_pack.sh`'s result (counts, wall time, the store's files) |
 | `evidence/e2e2/e2e-w1.log`, `e2e-w2.log` | E2E-2's two worker logs (parts done, seconds) |
+| `evidence/e2e2/composition_dry_run.txt` | the #1896 adapter's output on the E2E-2 store |
 | `evidence/A/` | run A: `RESULT.json`, the worker log, the part and clean stage logs, and `stages_from_pidstat.csv` (wall, CPU and peak memory per process, from the 5-second monitor) |
 | `evidence/D/D-t<threads>.time.txt` | run D: `time -v` of the shards stage at each thread count |
 | `evidence/FG/lanes.csv`, `evidence/FG/<pack>/results.json` | runs F and G: the table above, and the benchmark's results per pack |
+| `evidence/E/runs.csv`, `workers.csv`, `download_n1.csv` | run E: the two tables above with the CPU per stage, each worker's parts and seconds, and the one-worker run's download rate every 5 s with the stage then running |
 
 ## Reproduce
 
@@ -140,6 +185,16 @@ QUEUE=$Q/queue.jsonl VERIFY_SAMPLE=$Q/verify_sample.json STORE=$Q/corpus/shared 
   STAGES_TEMPLATE=teams/02-data-b/pipeline/stages_top1m_v14.json DATASET_VERSION=corpus-v1 \
   PILOT_LEDGER=$HOME/v5bench/queue/pilot_ledger.json PREFIX=e2e IDLE_SHUTDOWN=60 \
   bash teams/02-data-b/pipeline/start_workers.sh start 2
+
+# E: N workers on 2N sub-parts of math-finemath (N = 1, 4, 8, 16), one queue and store per N
+N=4; W=out/rh/E-n$N
+PACK=math-finemath QUEUE=$W/queue.jsonl MAX_PARTS=$((2*N)) SPLIT_BYTES=134217728 FREE_KB=$(df -Pk . | awk 'NR==2{print $4}') \
+  SOURCE_LIST=teams/02-data-b/supply/source_list_v1_files_math.csv PILOT_LEDGER=$HOME/v5bench/queue/pilot_ledger.json PY=$PY \
+  bash teams/02-data-b/pipeline/second_pack_queue.sh
+QUEUE=$W/queue.jsonl VERIFY_SAMPLE=$W/verify_sample.json STORE=$W/corpus/shared WORK_ROOT=$W/work \
+  STAGES_TEMPLATE=teams/02-data-b/pipeline/stages_packs/stages_top1m_math-finemath.json DATASET_VERSION=corpus-v1 \
+  PILOT_LEDGER=$HOME/v5bench/queue/pilot_ledger.json VCPU=$(nproc) PREFIX=e$N IDLE_SHUTDOWN=60 \
+  bash teams/02-data-b/pipeline/start_workers.sh start $N
 
 # each store: finish_data_a.py --config <store>/finish.json, with the store, its queue and verify_sample,
 # run_of_record teams/01-data-a/jobs/2026-12-07-corpus-v1-stream-v14/run_of_record and "s3": null
