@@ -1,4 +1,7 @@
-"""Score minibench_v1 through run_lab_ckpt.py or time a seeded, untrained model."""
+"""Score minibench_v1 through run_lab_ckpt.py or time a seeded, untrained model.
+
+A vocabulary above p1536 (the final dictionary) is refused at setup, as in lm_eval_lab.py: the items, the code rows and
+the held-out documents are encoded with the tokenizer.json, which does not give the production encoder's ids there."""
 
 from __future__ import annotations
 

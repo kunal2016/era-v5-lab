@@ -25,7 +25,9 @@ Speed (course rule of 13 Nov: batched operations, no Python loop over tokens, no
 
 The final dictionary (#1510) is a plain byte table folder, read by Team 5's Artifacts (#1528): give
 --byte-table <folder> --duplicate-rows <duplicate_rows.tsv> --pos-dim <the model's ke_max_pos> (both required with a
-folder, refused with an .npz).
+folder, refused with an .npz). After those checks the scorer stops on any vocabulary above p1536's 131,072 ids
+(refuse_text_ids_above_p1536): it encodes benchmark text with the tokenizer.json, which does not give the production
+encoder's ids there. Final-dictionary checkpoints are not scored until the scorer encodes with the production encoder.
 
 --max-batch-tokens has no default (a stage value, TSAI's rule of 6 Dec). 16384 was the fastest of 16384, 32768 and
 65536 on a 16 GB GPU, with identical scores; a row longer than the value gets a forward pass of its own.
