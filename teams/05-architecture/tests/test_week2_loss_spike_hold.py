@@ -98,7 +98,6 @@ class LossSpikeHoldTests(unittest.TestCase):
         if cls.calls < CLEAN_STEPS + 3:
             raise AssertionError(f"setup: the run did not reach 3 spike steps ({cls.calls} training calls)")
 
-    @unittest.expectedFailure
     def test_a_finite_loss_spike_holds_the_run_without_committing_it(self):
         raised, commits = self.raised, self.commits
         self.assertIsInstance(
