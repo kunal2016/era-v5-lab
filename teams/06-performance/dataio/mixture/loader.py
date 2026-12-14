@@ -47,6 +47,7 @@ import os
 import socket
 import threading
 import warnings
+import weakref
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -1099,8 +1100,10 @@ class MixtureLoader:
         its row digests and bytes per pack, rank 0 combines them (no rank builds the whole batch; the line has
         rows_sha256 but no batch_sha256). Ranks in one process without dp_group: rank 0 builds the whole batch."""
         if self.dp_world == 1:
-            self._log.write(self.composition(n, batch_sha256(part["batch"]), part["batch"],
-                                             rows_sha256(part["digests"]), part["bytes"]))
+            b, sha, rows_sha = part["batch"], batch_sha256(part["batch"]), rows_sha256(part["digests"])
+            self._log.write(self.composition(n, sha, b, rows_sha, part["bytes"]))
+            # the batch next() returns: composition(n, that batch) reuses these instead of hashing it again (#1906)
+            self._hashed = (n, weakref.ref(b), b._version, rows_sha, sha, part["bytes"])
             return
         if self.dp_group is None:
             if self._log is not None:
@@ -1269,22 +1272,34 @@ class MixtureLoader:
                 "notes": self.notes} | ({"drop_list": self.drop_list} if self.drop_list else {})
 
     @_locked
-    def composition(self, n: int, sha=None, batch=None, rows_sha=None, by_bytes=None) -> dict:
+    def composition(self, n: int, sha=None, batch=None, rows_sha=None, by_bytes=None, hashes: bool = True) -> dict:
         """One composition-log line for global batch n (deterministic; any rank or an offline CLI can make it).
         `batch` is the global batch if the caller has it (bytes per pack come from its byte_lengths field). With
         rows_sha and by_bytes (combined from the ranks' rows) the whole batch is not built, and the line has no
-        batch_sha256."""
+        batch_sha256.
+        For the batch next() just returned, with the composition log on, the hashes and bytes per pack made for its
+        log line are reused (the same tensor object, not changed since), so a per-step caller reads no batch bytes
+        again. hashes=False: the line has no rows_sha256 and no batch_sha256 and nothing is hashed, for callers that
+        want only the counts (the per-step keys of #1906); the default keeps both, as before."""
         batch_layout = self.layout(n)
-        if batch is None and (rows_sha is None or by_bytes is None):
+        seen = self._hashed_for(n, batch)
+        if seen is not None:
+            rows_sha = seen[0] if rows_sha is None else rows_sha
+            sha = seen[1] if sha is None else sha
+            by_bytes = seen[2] if by_bytes is None else by_bytes
+        if batch is None and (by_bytes is None or (hashes and rows_sha is None)):
             batch = self.global_batch(n)
         per = np.bincount(batch_layout.pack, weights=batch_layout.length, minlength=len(self.packs)).astype(np.int64)
         by_pack = {p: int(per[i]) for i, p in enumerate(self.packs)}
         if by_bytes is None:
             by_bytes = self._bytes_by_pack(batch_layout, batch, range(batch_layout.stage.rows))
-        if rows_sha is None:
-            rows_sha = rows_sha256(row_digests(batch))
-        if sha is None and batch is not None:
-            sha = batch_sha256(batch)
+        if not hashes:
+            rows_sha = sha = None
+        else:
+            if rows_sha is None:
+                rows_sha = rows_sha256(row_digests(batch))
+            if sha is None and batch is not None:
+                sha = batch_sha256(batch)
         by_lane, by_lang = {}, {}
         for p, v in by_pack.items():
             t = self.tables[p]
@@ -1308,7 +1323,15 @@ class MixtureLoader:
                 "source_passes": {k: round(v, 6) for k, v in src.items()},
                 "source_passes_mean": {k: round(v, 6) for k, v in mean.items()},
                 "source_epochs": {k: round(v + self.prior_epochs[k], 6) for k, v in src.items()},
-                "rows_sha256": rows_sha, **({} if sha is None else {"batch_sha256": sha})}
+                **({} if rows_sha is None else {"rows_sha256": rows_sha}), **({} if sha is None else {"batch_sha256": sha})}
+
+    def _hashed_for(self, n: int, batch):
+        """(rows_sha256, batch_sha256, bytes per pack) the log line of batch n was made from, if `batch` is that very
+        tensor and unchanged since (its version counter); else None, and the caller hashes."""
+        h = getattr(self, "_hashed", None)
+        if h is None or batch is None or h[0] != n or h[1]() is not batch or batch._version != h[2]:
+            return None
+        return h[3], h[4], h[5]
 
     def _bytes_by_pack(self, batch_layout: Layout, rows: torch.Tensor, which) -> dict:
         """pack -> bytes of its targets in global rows `which` of a layout; `rows` holds those rows in that order."""
