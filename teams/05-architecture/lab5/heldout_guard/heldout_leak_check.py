@@ -116,6 +116,8 @@ def key_train_shard(folder, m, tokenizer_path, table):
     """Data A's keys of one train shard. With a table (a dictionary shard) its h1 keys are of the table's text."""
     sid, reader = m["shard_id"], str(Path(tokenizer_path).resolve())
     if table is not None:
+        # key_shard asks L.tokenizer(reader) for its text, so the table's reader goes into that cache under its own name.
+        # If #1990 changes how Data A's leak_check.py loads its reader, change this line with it.
         reader = f"byte table {table.pin}"
         L._TOKENIZERS[reader] = TableText(table)
     try:

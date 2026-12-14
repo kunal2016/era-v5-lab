@@ -18,7 +18,7 @@ A shard written with a dictionary holds the dictionary's ids, and its manifest h
 - **Refused (exit 2):**
   - a dictionary shard without its byte table;
   - shards of two dictionaries, or of a dictionary and a tokenizer, in one run;
-  - for dictionary shards, a held-out document with no h1 key (every heldout_v1 document has one);
+  - for dictionary shards, a held-out document with no h1 key (every heldout_v1 document has one). Such a document has no text left after normalization, for example only spaces. A copy of it could not be found, so the check stops and names the first one;
   - a tokenizer shard with an id outside the tokenizer.
 - **The trainer:** it needs a summary whose `settings.dictionary_sha256` is the loader's dictionary. A summary from before this change has none and is refused, so run the script again.
 
