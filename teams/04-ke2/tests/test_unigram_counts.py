@@ -9,7 +9,9 @@ shard-v1 shards; these tests build one from small stand-in shards and check:
 * Team 5's ``load_counts`` reads the file at the dictionary's row count, where it refuses the p1536 file, and
   ``additive_log_prior`` gives finite values with ``add_eos_per_document`` false (it refuses true, as Team 5 noted);
 * the refusals: another shard set, a changed .bin, an id past the vocab, a shard of another dictionary, a missing
-  pin, an EOS that is not special, an existing output file.
+  pin, an EOS that is not special, an existing output file;
+* with a duplicate_rows.tsv (Team 12 on #2012): the later id of a duplicate row must count 0, and the summary counts
+  those ids apart from the other ids with no count. The list here is a stand-in, of ids the shards do not use.
 
 Every test runs with two sets of pins:
 
@@ -198,6 +200,7 @@ def test_counts_equal_a_plain_count_of_the_ids_written(built):
     assert spec["tokenizer_sha256"] == p.dictionary
     assert spec["shards"]["shard_list_sha256"] == shard_list_sha(p, built["root"])
     assert spec["eos_id"] == p.eos and p.eos in spec["special_ids"]
+    assert "duplicate_rows" not in spec  # not checked without the option
 
 
 def test_the_file_is_one_line_of_compact_json_with_lf(built):
@@ -320,3 +323,90 @@ def test_main_prints_the_run_config_entry(pins, tmp_path, capsys):
     sha = uc.main(args(pins, tmp_path / "s", tmp_path / "c.json"))
     entry = json.loads(capsys.readouterr().out.strip().splitlines()[-1])["model.kas_prior"]
     assert entry == {"path": str(tmp_path / "c.json"), "sha256": sha, "tokenizer_sha256": pins.dictionary}
+
+
+def write_duplicates(path, pairs, header="id\tfirst_id_with_same_bytes"):
+    """A duplicate_rows.tsv with (later id, first id) pairs, as #1510 writes it. Returns its sha256."""
+    path.write_text("".join(f"{line}\n" for line in [header, *(f"{a}\t{b}" for a, b in pairs)]), encoding="utf-8")
+    return _sha(path)
+
+
+def unused_pairs(p, written, n=50):
+    """n (later id, first id) pairs whose later ids are after p1536 and not in the shards."""
+    later = sorted(set(range(131072, p.rows)) - set(written))[:n]
+    return [(i, i - 131072) for i in later]
+
+
+def test_duplicate_rows_are_counted_apart(pins, tmp_path):
+    written = stand_in_set(pins, tmp_path / "s")
+    tsv = tmp_path / "duplicate_rows.tsv"
+    dup_sha = write_duplicates(tsv, unused_pairs(pins, written))
+    out = tmp_path / "c.json"
+    sha = uc.main(args(pins, tmp_path / "s", out, **{"--duplicate-rows": str(tsv), "--duplicate-rows-sha256": dup_sha}))
+    spec = json.loads(out.read_text())
+    zero = pins.rows - len(set(written))
+    assert spec["summary"]["ids_zero"] == zero
+    assert spec["summary"]["duplicate_ids"] == 50 and spec["summary"]["duplicate_ids_seen"] == 0
+    assert spec["summary"]["ids_zero_outside_duplicates"] == zero - 50
+    assert spec["duplicate_rows"] == {"sha256": dup_sha, "ids": 50}
+    load_counts(
+        out,
+        expected_sha256=sha,
+        expected_tokenizer_sha256=pins.dictionary,
+        expected_vocab_size=pins.rows,
+        checksum_mode="lf",
+    )  # Team 5's reader takes the added summary keys
+
+
+def test_a_counted_later_duplicate_id_is_refused(pins, tmp_path):
+    written = stand_in_set(pins, tmp_path / "s")
+    tsv = tmp_path / "duplicate_rows.tsv"
+    dup_sha = write_duplicates(tsv, [*unused_pairs(pins, written), (131072, 5)])  # 131072 is in the shards
+    over = {"--duplicate-rows": str(tsv), "--duplicate-rows-sha256": dup_sha}
+    with pytest.raises(ValueError, match=r"later ids of duplicate rows have counts \(first: id 131072, count 2,"):
+        uc.main(args(pins, tmp_path / "s", tmp_path / "c.json", **over))
+    assert not (tmp_path / "c.json").exists()
+
+
+def test_the_duplicate_rows_file_needs_its_sha256(pins, tmp_path):
+    written = stand_in_set(pins, tmp_path / "s")
+    tsv = tmp_path / "duplicate_rows.tsv"
+    write_duplicates(tsv, unused_pairs(pins, written))
+    with pytest.raises(ValueError, match="given together"):
+        uc.main(args(pins, tmp_path / "s", tmp_path / "c.json", **{"--duplicate-rows": str(tsv)}))
+    other = hashlib.sha256(b"another list").hexdigest()
+    with pytest.raises(ValueError, match="expected " + other):
+        uc.main(
+            args(
+                pins,
+                tmp_path / "s",
+                tmp_path / "c.json",
+                **{"--duplicate-rows": str(tsv), "--duplicate-rows-sha256": other},
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("pairs", "header", "message"),
+    [
+        ([(131080, 1)], "id\tfirst", "not a duplicate_rows.tsv"),
+        ([(131080, 131080)], None, "is not a new id after its first id"),
+        ([(131080, 1), (131080, 2)], None, "is not a new id after its first id"),
+        ([("rows", 1)], None, "is not a new id after its first id"),
+    ],
+    ids=["header", "first id not before", "listed twice", "past the vocab"],
+)
+def test_a_bad_duplicate_rows_file_is_refused(pins, tmp_path, pairs, header, message):
+    stand_in_set(pins, tmp_path / "s")
+    pairs = [(pins.rows if a == "rows" else a, b) for a, b in pairs]
+    tsv = tmp_path / "duplicate_rows.tsv"
+    dup_sha = write_duplicates(tsv, pairs, **({"header": header} if header else {}))
+    with pytest.raises(ValueError, match=message):
+        uc.main(
+            args(
+                pins,
+                tmp_path / "s",
+                tmp_path / "c.json",
+                **{"--duplicate-rows": str(tsv), "--duplicate-rows-sha256": dup_sha},
+            )
+        )

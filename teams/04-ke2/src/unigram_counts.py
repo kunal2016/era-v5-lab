@@ -23,9 +23,16 @@ check of the loader's ``verify: full``), and its ids are counted. An id at or ab
 The total follows the shard sizes, not the lane weights of a stage config. The trainer uses the raw total
 (``source_weighting: raw_total``), so a weighted prior would need another file.
 
+Duplicate rows (optional, Team 12 on #2012): a dictionary can hold rows that repeat an earlier row's bytes (the final
+dictionary has 85,488, listed in its ``duplicate_rows.tsv``). Its encoder writes only the first id of each such row,
+so a later id must count 0. With ``--duplicate-rows`` and ``--duplicate-rows-sha256``, the builder refuses shards in
+which a later id has a count, and ``summary`` adds ``duplicate_ids``, ``duplicate_ids_seen`` (0) and
+``ids_zero_outside_duplicates``, so a reader can tell those ids from ids the data did not use.
+
     python unigram_counts.py --roots <shard folder> [<shard folder> ...] --split train \\
         --dictionary-sha256 <sha256> --tokenizer <tokenizer.json> --tokenizer-sha256 <sha256> \\
-        --eos-id <id> --vocab-size <rows> --shard-list-sha256 <sha256> --out <counts.json>
+        --eos-id <id> --vocab-size <rows> --shard-list-sha256 <sha256> --out <counts.json> \\
+        [--duplicate-rows <duplicate_rows.tsv> --duplicate-rows-sha256 <sha256>]
 
 The last line printed is the ``model.kas_prior`` entry for the run config: the file's path, its sha256 and the
 dictionary's sha256.
@@ -69,6 +76,27 @@ def special_ids(tokenizer: Path, expected_sha256: str) -> list[int]:
     return sorted(a["id"] for a in json.loads(raw)["added_tokens"] if a["special"])
 
 
+def duplicate_ids(path: Path, expected_sha256: str, vocab_size: int) -> dict[int, int]:
+    """{later id: first id with the same bytes} from a duplicate_rows.tsv whose sha256 is ``expected_sha256``
+    (#1510's format: a header line ``id<TAB>first_id_with_same_bytes``, then two ids per line)."""
+    raw = Path(path).read_bytes()
+    found = hashlib.sha256(raw).hexdigest()
+    if found != expected_sha256:
+        raise ValueError(f"{path}: sha256 {found}, expected {expected_sha256}")
+    lines = raw.decode("utf-8").splitlines()
+    if not lines or lines[0].split("\t") != ["id", "first_id_with_same_bytes"]:
+        raise ValueError(f"{path}: not a duplicate_rows.tsv (header id, first_id_with_same_bytes)")
+    pairs = {}
+    for n, line in enumerate(lines[1:], start=2):
+        if not line:
+            continue
+        later, first = (int(x) for x in line.split("\t"))
+        if not 0 <= first < later < vocab_size or later in pairs:
+            raise ValueError(f"{path} line {n}: {later} {first} is not a new id after its first id, below {vocab_size}")
+        pairs[later] = first
+    return pairs
+
+
 def count_shard(shard, vocab_size: int) -> np.ndarray:
     """The count of each id in one shard's .bin, read once: the whole file is hashed and must equal the manifest's
     payload_sha256; the ids after the header are counted. Raises ValueError naming the shard."""
@@ -105,8 +133,11 @@ def build(
     eos_id: int,
     vocab_size: int,
     shard_list_sha256: str,
+    duplicate_rows: Path | None = None,
+    duplicate_rows_sha256: str | None = None,
 ) -> dict:
-    """The counts file as a dict (see the module docstring). Every argument is required."""
+    """The counts file as a dict (see the module docstring). Every argument is required, except the pair
+    ``duplicate_rows`` and ``duplicate_rows_sha256``, which are given together or not at all."""
     for value, what in (
         (dictionary_sha256, "--dictionary-sha256"),
         (tokenizer_sha256, "--tokenizer-sha256"),
@@ -120,6 +151,13 @@ def build(
         raise ValueError(f"--eos-id {eos_id} is not a special token of {tokenizer}")
     if specials[-1] >= vocab_size:
         raise ValueError(f"special id {specials[-1]} is not below the vocab size {vocab_size}")
+    if (duplicate_rows is None) != (duplicate_rows_sha256 is None):
+        raise ValueError("--duplicate-rows and --duplicate-rows-sha256 are given together or not at all")
+    duplicates = {}
+    if duplicate_rows is not None:
+        duplicates = duplicate_ids(
+            duplicate_rows, check_sha256(duplicate_rows_sha256, "--duplicate-rows-sha256"), vocab_size
+        )
 
     shards = read_shards(roots, tokenizer_sha256, eos_id, split, verify="size", dictionary_sha256=dictionary_sha256)
     found = manifest_sha256(shards)
@@ -146,6 +184,27 @@ def build(
         }
 
     seen = total > 0
+    summary = {
+        "tokens": int(total.sum()),
+        "ids_seen": int(seen.sum()),
+        "ids_zero": int(vocab_size - seen.sum()),
+        "special_ids_seen": int(seen[specials].sum()),
+        "docs": sum(s.doc_count for s in shards),
+    }
+    if duplicate_rows is not None:
+        later = np.array(sorted(duplicates), dtype=np.int64)
+        hit = later[seen[later]]
+        if len(hit):
+            i = int(hit[0])
+            raise ValueError(
+                f"{len(hit)} later ids of duplicate rows have counts (first: id {i}, count {int(total[i])}, a "
+                f"repeat of id {duplicates[i]}): the encoder of these shards writes ids other than the first of a row"
+            )
+        summary.update(
+            duplicate_ids=len(duplicates),
+            duplicate_ids_seen=0,
+            ids_zero_outside_duplicates=summary["ids_zero"] - len(duplicates),
+        )
     out = {
         "_comment": (
             "Token counts of a shard set, for the output head's unigram log-prior (#1989). Made by "
@@ -158,13 +217,10 @@ def build(
         "vocab_size": vocab_size,
         "special_ids": specials,
         "eos_id": eos_id,
-        "summary": {
-            "tokens": int(total.sum()),
-            "ids_seen": int(seen.sum()),
-            "ids_zero": int(vocab_size - seen.sum()),
-            "special_ids_seen": int(seen[specials].sum()),
-            "docs": sum(s.doc_count for s in shards),
-        },
+        "summary": summary,
+        "duplicate_rows": (
+            {"sha256": duplicate_rows_sha256, "ids": len(duplicates)} if duplicate_rows is not None else None
+        ),
         "shards": {
             "split": split,
             "count": len(shards),
@@ -184,6 +240,8 @@ def build(
         "sources": sources,
         "total": [int(n) for n in total],
     }
+    if duplicate_rows is None:
+        del out["duplicate_rows"]  # not checked: the file says nothing about duplicate rows
     return out
 
 
@@ -210,6 +268,8 @@ def parse_args(argv=None):
     ap.add_argument("--vocab-size", type=int, required=True, help="the dictionary's row count")
     ap.add_argument("--shard-list-sha256", required=True, help="sha256 of the shard list of the set to count")
     ap.add_argument("--out", type=Path, required=True, help="the counts file to write (must not exist)")
+    ap.add_argument("--duplicate-rows", type=Path, help="optional: the dictionary's duplicate_rows.tsv")
+    ap.add_argument("--duplicate-rows-sha256", help="its sha256 (required with --duplicate-rows)")
     return ap.parse_args(argv)
 
 
@@ -225,6 +285,8 @@ def main(argv=None) -> str:
         eos_id=a.eos_id,
         vocab_size=a.vocab_size,
         shard_list_sha256=a.shard_list_sha256,
+        duplicate_rows=a.duplicate_rows,
+        duplicate_rows_sha256=a.duplicate_rows_sha256,
     )
     sha = write(out, a.out)
     print(json.dumps(out["summary"]), f"{out['shards']['count']} shards, {time.time() - t0:.0f} s")
