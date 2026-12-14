@@ -56,6 +56,14 @@ in the background:
 **C. On a stop signal** (preemption, spot notice, health drain, time limit): the trainer finishes its step, saves
 (B), waits for the commit, exits **75**; Slurm restarts it and it continues at A.
 
+`wait()` blocks until the newest save is committed, unless one of its store calls has not returned for
+`upload_timeout_s` (300 s). Then the save is `checkpoint.failed` (`UploadTimeout`), `wait()` returns `False`, and that
+upload can no longer move `latest.json` (#1935). The store calls run on daemon threads, so a call that never returns
+does not keep the process alive after the trainer exits. A long upload whose calls keep returning is still waited for.
+`save()` waits for the previous upload by the same rule. When it gives that upload up, every rank skips the new save
+(`checkpoint.failed`, cause `previous_upload_stuck`) and `save()` returns `False`, so a final save exits 75. A skipped
+interval save lets training go on, and the next save starts a new upload.
+
 **D. Around the run**
 
 | When | What | Command / function |
@@ -353,6 +361,7 @@ tests skip without 2 CUDA GPUs; their run on 2 GPUs is in `results/r3_checkpoint
 | T40 | step 2's upload fails, step 4's commits, then `wait()`; later step 8 fails | `True` with `earlier_failed` and a `checkpoint.earlier_failed` event (the newest save decides, from rank 0); `False` when the newest save failed |
 | T41 | torch raises `KeyError` loading optimizer state (torch before 2.14, a never-updated parameter) | `StrictLoadError` (78), not a crash the supervisor retries |
 | T42 | every committed checkpoint is damaged | `CheckpointError` text names the last cause (step and error), visible without `V5_EVENTS_DIR` |
+| `test_ckpt_upload_deadline.py` | a store call of step 4's upload never returns; the same with step 4's `latest.json` write; slow uploads, each under `upload_timeout_s`; a process that exits after `wait()` gave up; a final save of step 6 behind step 4's stuck or slow upload; a process whose final save sits behind a stuck upload | `wait()` returns `False` after `upload_timeout_s` with `checkpoint.failed` (`UploadTimeout`); the upload that ends later does not commit and does not hold step 6's save; an already sent `latest.json` write is named in the event; slow uploads still commit; the process exits 75; behind a stuck upload, `save()` returns `False` in time (`UploadTimeout` for step 4, `previous_upload_stuck` for step 6), nothing commits and step 8's save does; behind a slow upload, both commit; that process exits 75; the stuck step is reported once, also after its upload ends; a `wait()` after a give-up returns `False` at once |
 
 Run them from `teams/07-infrastructure`:
 

@@ -196,6 +196,12 @@ CAUSES = {
         title="upload timeout", severity="medium",
         meaning="A rank did not finish its S3 upload in time.", auto="save not committed; training continues",
         you_do="check S3 errors and upload throughput (CK-11)", alert="CK-03"),
+    "previous_upload_stuck": dict(
+        title="save skipped: the previous upload is stuck", severity="medium",
+        meaning="A store call of the previous upload did not return for upload_timeout_s, so save() gave that upload "
+                "up (UploadTimeout) and every rank skipped this save (#1935).",
+        auto="save skipped: after an interval save training continues; after the final save the job exits 75",
+        you_do="check S3 errors and upload throughput (CK-11), as for UploadTimeout", alert="CK-03"),
     "FencedError": dict(
         title="another attempt owns the run: stopped", severity="medium",
         meaning="A newer attempt of this run claimed latest.json (a higher epoch), so this attempt may not commit. "
