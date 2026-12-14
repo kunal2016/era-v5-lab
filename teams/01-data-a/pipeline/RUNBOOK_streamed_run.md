@@ -222,7 +222,8 @@ applies):
 
 ```bash
 python3 teams/01-data-a/pipeline/frozen_store_view.py freeze --store "$STORE" --view "$RUN/train_view"
-python3 teams/01-data-a/pipeline/frozen_store_view.py check --view "$RUN/train_view"    # also after every later sync of the store
+python3 teams/01-data-a/pipeline/frozen_store_view.py check --view "$RUN/train_view"    # also after every later sync of the store;
+                                                                                         # without torch it says "loader pins not checked"
 ```
 
 `shards.roots` names `$RUN/train_view`, not the store. With `V5_PRODUCTION=1` (the main run, #1866) the loader also needs a pin of the

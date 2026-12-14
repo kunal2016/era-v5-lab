@@ -221,3 +221,17 @@ def test_a_view_made_by_the_first_version_still_checks(tmp_path, store):
     old.update(schema="frozen-store-view-v1", catalog_sha256=record["store_catalog_sha256"])
     (tmp_path / "view" / "FROZEN.json").write_text(json.dumps(old))
     assert fsv.check(tmp_path / "view") == []
+
+
+def test_check_says_when_it_could_not_compare_the_loader_pins(tmp_path, store, monkeypatch, capsys):
+    """Without the trainer environment, check still runs the store-level checks but says the pins were not compared."""
+    pytest.importorskip("torch")
+    fsv.freeze(store, tmp_path / "view")                                    # pins recorded
+    def no_loader(*a, **k):
+        raise ImportError("No module named 'torch'")
+    monkeypatch.setattr(fsv, "loader_pins", no_loader)
+    notes = []
+    assert fsv.check(tmp_path / "view", notes) == [] and "loader pins not checked" in notes[0]
+    assert fsv.main(["check", "--view", str(tmp_path / "view")]) == 0
+    out = capsys.readouterr().out
+    assert "NOTE: loader pins not checked" in out and "view OK (loader pins not checked)" in out

@@ -124,8 +124,9 @@ def freeze(store, view, now=None):
     return record
 
 
-def check(view):
-    """[] when the view reads as it did when it was made, else the problems."""
+def check(view, notes=None):
+    """[] when the view reads as it did when it was made, else the problems. `notes` (a list), when given, gets what was not checked:
+    the loader pins where Team 6's loader cannot be imported here, so "view OK" is never read as a pin check it was not."""
     view = Path(view)
     try:
         record = json.loads((view / "FROZEN.json").read_text(encoding="utf-8"))
@@ -151,8 +152,11 @@ def check(view):
     if record.get("loader_pins"):
         try:
             now_pins = loader_pins(view, record["loader_pins"].get("split", "train"))
-        except ImportError:
-            return problems       # no trainer environment here: the store-level checks above still ran
+        except ImportError as e:  # no trainer environment here: the store-level checks above still ran
+            if notes is not None:
+                notes.append(f"loader pins not checked here: Team 6's loader could not be imported ({e}); "
+                             "run check where the trainer environment is installed")
+            return problems
         except (ViewError, ValueError, FileNotFoundError) as e:
             return problems + [f"{view}: the loader cannot read the view's shards: {e}"]
         for key in ("shard_list_sha256", "catalog_sha256"):
@@ -198,10 +202,13 @@ def main(argv=None):
             print(f"PROBLEM: the pins differ from FROZEN.json's loader_pins {recorded}")
             return 1
         return 0
-    problems = check(a.view)
+    notes = []
+    problems = check(a.view, notes)
     for p in problems:
         print(f"PROBLEM: {p}")
-    print("view OK" if not problems else f"{len(problems)} problem(s)")
+    for n in notes:
+        print(f"NOTE: {n}")
+    print(("view OK" + (" (loader pins not checked)" if notes else "")) if not problems else f"{len(problems)} problem(s)")
     return 0 if not problems else 1
 
 
