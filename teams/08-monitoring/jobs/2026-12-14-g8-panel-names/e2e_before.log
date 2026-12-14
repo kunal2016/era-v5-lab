@@ -6,7 +6,7 @@ panel                                   trainer values  metrics_raw rows
 44 and 37: training bits per byte                 3663              1221
 45: validation BPB by slice                       1560                 0
 46: three groups                                   104                 0
-time: adapter 0.08 s, parse 0.02 s, total 0.11 s
+time: adapter 0.14 s, parse 0.02 s, total 0.16 s
 
 $ python3 -I teams/08-monitoring/jobs/2026-12-14-g8-panel-names/panels_on_clickhouse.py ../main-83af1b61 out/t08-g8-replay-main/g8/metrics.jsonl dryrun2-1234-g8-main dryrun2-1234
 run dryrun2-1234-g8-main: 16849 metric rows loaded
@@ -15,4 +15,4 @@ panel 44 'Training bits per byte': 1221 rows, 0 with a value; equal to dryrun2-1
 panel 45 'Validation bits per byte by slice': 0 rows, 0 with a value; equal to dryrun2-1234 at 0 of 390 (step, series) points
 panel 46 'Validation bits per byte: three groups': 0 rows, 0 with a value; equal to dryrun2-1234 at 0 of 104 (step, series) points
 public training loss: 308 points, first (step, value) = (0, 0.0000); against dryrun2-1234: same points False
-time: load 0.35 s, queries 0.10 s
+time: load 0.35 s, queries 0.09 s

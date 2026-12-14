@@ -35,6 +35,23 @@ the public chart already read correctly on main.
 
 The passing test on main checks that other `val/slices` and `val/groups` names are still skipped.
 
+### Team 05's trainer, and the live watcher
+
+`smoke_trainer_g8.py` runs `train_week2.py --smoke` on CPU with `--logger-factory g5_adapter:make_writer`, the tiny
+model of Team 05's own tests (`tests/test_week2_model.py` `fixture()`), and 15 made-up held-out documents, one per
+slice, with a `--heldout-sources` sidecar. 30 steps, with an evaluation at steps 0 and 30. The trainer writes its own
+`metrics.jsonl` and the G8 file at the same time.
+
+| | main `83af1b61` | this branch |
+|---|---|---|
+| Values of the names panels 37 and 44 to 46 read, in the G8 file at the same step with the same value (`e2e_smoke_before.log`, `e2e_smoke_watch.log`) | 30 of 218 | 218 of 218 |
+| `clickhouse/watch_jsonl.py`, started before the trainer, tailing the G8 file | | 3 batches (steps 0-10, 11-20, 21-30), 558 rows, 0 skipped |
+| Panels 37, 44, 45, 46 on the watcher's run, points equal to the trainer's own file | | 30 of 30, 30 of 30, 30 of 30, 8 of 8 |
+| Public training loss on the watcher's run | | 30 points, the first at step 1, the same points as the trainer's own file |
+| Dry run 2 replay loaded by the watcher: panels 37, 44, 45, 46 and the public chart | | 1,221, 1,221, 390 and 104 points and 307 chart points, all equal to `dryrun2-1234` |
+
+The 30 values on main are `train/scored_tokens`, which main already keeps.
+
 ## Tests (`tests.txt`)
 
 - `teams/08-monitoring`, with the ClickHouse server and `CLICKHOUSE_URL` set: 945 passed (main: 940 passed; the 5
@@ -50,7 +67,9 @@ The passing test on main checks that other `val/slices` and `val/groups` names a
 | Adapter replay into `g8/metrics.jsonl` | 0.09 s |
 | Parse with `clickhouse/load_jsonl.py` | 0.03 s |
 | Whole replay script, cold start | 0.18 s |
-| Load into ClickHouse (0.38 s), then panels 37 and 44 to 46 and the public chart, twice each (0.10 s) | 0.56 s |
+| Load into ClickHouse (0.40 s), then panels 37 and 44 to 46 and the public chart, twice each (0.09 s) | 0.57 s |
+| Trainer import and smoke run, 30 steps on CPU, with the adapter writing the G8 file | 1.76 s |
+| Whole smoke script, cold start | 2.29 s |
 
 - No Python loops over tokens, rows or documents were added. Per logged row, `MetricsWriter.write()` makes one regex
   match per metric name, as it already did for `ACT_LAYER`.
@@ -65,15 +84,25 @@ From the repo root, with a ClickHouse server on 127.0.0.1:8123:
 python3 -I teams/08-monitoring/clickhouse/load_jsonl.py --run-id dryrun2-1234 teams/05-architecture/results/dryrun2-1234/metrics.jsonl
 python3 -I teams/08-monitoring/jobs/2026-12-14-g8-panel-names/replay_dryrun2_g8.py . out/t08-g8-replay
 python3 -I teams/08-monitoring/jobs/2026-12-14-g8-panel-names/panels_on_clickhouse.py . out/t08-g8-replay/g8/metrics.jsonl dryrun2-1234-g8 dryrun2-1234
+python3 -I teams/08-monitoring/clickhouse/watch_jsonl.py out/t08-smoke30/run/g8/metrics.jsonl --run-id smoke30-g8-watch --poll 0.05 --idle-exit 20 &
+python3 -I teams/08-monitoring/jobs/2026-12-14-g8-panel-names/smoke_trainer_g8.py . out/t08-smoke30 30
+wait
+python3 -I teams/08-monitoring/clickhouse/load_jsonl.py --run-id smoke30-g5 out/t08-smoke30/run/metrics.jsonl
+python3 -I teams/08-monitoring/jobs/2026-12-14-g8-panel-names/panels_on_clickhouse.py . - smoke30-g8-watch smoke30-g5
 cd teams/08-monitoring && CLICKHOUSE_URL=http://127.0.0.1:8123 python3 -m pytest -q -p no:cacheprovider alarms cost data_run grafana metrics metrics_logger public-page clickhouse/tests
 ```
 
-Logs: `e2e_run.log` (this branch), `e2e_before.log` (main), `tests.txt`, `before.txt`, `grep_audit.txt`.
+Logs: `e2e_run.log` and `e2e_smoke_watch.log` (this branch), `e2e_before.log` and `e2e_smoke_before.log` (main),
+`tests.txt`, `before.txt`, `grep_audit.txt`.
 
 ## Not covered
 
-- No real training run was logged through the adapter; the input is dry run 2's record, replayed row by row as the
-  trainer's `log()` passes it.
-- Grafana itself was not opened; the panel SQL from `grafana/private_v1.json` was run on ClickHouse directly.
-- The live tail `clickhouse/watch_jsonl.py` was not run. It parses lines with the same `load_jsonl` parser used here.
+- No run on real data or a GPU. The trainer ran in `--smoke` mode on CPU with a tiny model and made-up held-out
+  documents; dry run 2's record (a GPU run) was replayed row by row, as the trainer's `log()` passes the same row to
+  its own writer and to the adapter (`harness/train_week2.py` 1330-1332).
+- Grafana itself was not opened; the panel SQL from `grafana/private_v1.json` was run on ClickHouse directly. Its only
+  variable is `$run`.
+
+## Not changed
+
 - `val/encoded_utf8_bytes` is still skipped with a warning: no panel reads it.
