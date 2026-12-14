@@ -2,14 +2,14 @@
  "tool": "finish_data_a.py",
  "code_sha256": "d46339782bf5cccb1bc1203a17d2f59016cd23bf84ab8e57035b1aa362d957d6",
  "config": {
-  "store": "out/ec2/e2e2/corpus/shared",
-  "queue": "out/ec2/e2e2/queue.jsonl",
-  "r2b_config": "out/ec2/e2e2/r2b.json",
+  "store": "out/rehearsal/e2e2/corpus/shared",
+  "queue": "out/rehearsal/e2e2/queue.jsonl",
+  "r2b_config": "out/rehearsal/e2e2/r2b.json",
   "run_of_record": "teams/01-data-a/jobs/2026-12-07-corpus-v1-stream-v14/run_of_record",
-  "expect_pins": "out/ec2/e2e2/pins.json",
+  "expect_pins": "out/rehearsal/e2e2/pins.json",
   "pack_table": "teams/01-data-a/shards/pack_table.json",
-  "verify_sample": "out/ec2/e2e2/verify_sample.json",
-  "out": "out/ec2/e2e2/checks",
+  "verify_sample": "out/rehearsal/e2e2/verify_sample.json",
+  "out": "out/rehearsal/e2e2/checks",
   "s3": null,
   "shards": {
    "tokenizer": null,
@@ -54,22 +54,22 @@
      "-I",
      "teams/01-data-a/pipeline/part_invariants.py",
      "--store",
-     "out/ec2/e2e2/corpus/shared",
+     "out/rehearsal/e2e2/corpus/shared",
      "--queue",
-     "out/ec2/e2e2/queue.jsonl",
+     "out/rehearsal/e2e2/queue.jsonl",
      "--run-of-record",
      "teams/01-data-a/jobs/2026-12-07-corpus-v1-stream-v14/run_of_record",
      "--expect-pins",
-     "out/ec2/e2e2/pins.json",
+     "out/rehearsal/e2e2/pins.json",
      "--out",
-     "out/ec2/e2e2/checks/store_check"
+     "out/rehearsal/e2e2/checks/store_check"
     ]
    ],
    "exit": [
     0
    ],
    "seconds": 3.8,
-   "log": "out/ec2/e2e2/checks/logs/store_check.log",
+   "log": "out/rehearsal/e2e2/checks/logs/store_check.log",
    "checked": {
     "report_sha256": "4980cb709e9089148f02c2f5aead2ac046364cdf2eedc961e8f225fe183de6aa",
     "parts": 12,
@@ -102,7 +102,7 @@
     0
    ],
    "seconds": 4.2,
-   "log": "out/ec2/e2e2/checks/logs/verify_shards.log",
+   "log": "out/rehearsal/e2e2/checks/logs/verify_shards.log",
    "exit_by_part": {
     "ind-or-fw2--data__ory_Orya__train__000_00000.parquet--rg0000-0119": 0,
     "ind-sa-fw2--data__san_Deva__train__000_00000.parquet": 0

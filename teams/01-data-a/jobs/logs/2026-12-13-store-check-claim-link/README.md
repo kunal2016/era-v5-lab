@@ -6,7 +6,7 @@ completes. Nothing else changed between the two runs: the same stores, configs a
 
 ## Stores
 
-Both were streamed on one 16-vCPU x86-64 worker with main `0863fad3`, the stage file `stages_top1m_v14.json`
+Both were streamed on one worker with main `0863fad3`, the stage file `stages_top1m_v14.json`
 (`hub_to_part_v1` part stage, cleaner 1.5, MinHash off, no F2), the indic3 dictionary (`12940dda…`), encoder v2
 (`f88045b1…`) and a local store (`"s3": null`).
 
@@ -53,8 +53,10 @@ piece. Both are covered by #1949's unit tests only.
 | `fix_part_invariants.json` | #1949's report: every balance, and `raw_link` per part |
 | `queue.jsonl`, `part_manifest.json` (whole-file store only) | the two sha256 values above |
 
-Paths: the absolute repository root was cut, so paths read from the repository root, and other home paths start with
-`~/`. So the `config_sha256` each receipt records is of the config as run, not of a copy with these paths.
+Paths in these copies were changed after the runs: the absolute repository root was cut, so paths read from the
+repository root; other home paths start with `~/`; and the run folders are named `rehearsal-e2e1-sa` and
+`out/rehearsal/e2e2`. Each receipt's `config_sha256` is the hash of the config as run, so a config rebuilt from the
+paths shown here does not match it. Only the locations changed: the stores, pins and results are the ones the runs used.
 
 ## Reproduce
 
@@ -63,10 +65,10 @@ From the repository root at the commit under test, with `DICT_DIR`, `ENCODER`, `
 
 ```bash
 # the whole-file store
-RUN_ID=ec2-e2e1-sa PACK=ind-sa-fw2 SOURCE_LIST=teams/02-data-b/supply/source_list_v1_files.csv \
+RUN_ID=rehearsal-e2e1-sa PACK=ind-sa-fw2 SOURCE_LIST=teams/02-data-b/supply/source_list_v1_files.csv \
   bash teams/02-data-b/pipeline/upload/run_second_pack.sh
 # the split store
-Q=out/ec2/e2e2
+Q=out/rehearsal/e2e2
 $PY -I teams/02-data-b/pipeline/stream_v1.py make-queue --source-list teams/02-data-b/supply/source_list_v1_files.csv \
   --registry teams/02-data-b/registry/source_registry_v1.csv --lanes teams/02-data-b/supply/source_list_v1_caps_1t.csv \
   --pack ind-sa-fw2 --pack ind-or-fw2 --split-bytes 134217728 --pilot-ledger $HOME/v5bench/queue/pilot_ledger.json --out $Q/queue.jsonl

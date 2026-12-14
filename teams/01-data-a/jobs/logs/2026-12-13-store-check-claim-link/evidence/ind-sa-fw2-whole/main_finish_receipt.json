@@ -2,14 +2,14 @@
  "tool": "finish_data_a.py",
  "code_sha256": "d46339782bf5cccb1bc1203a17d2f59016cd23bf84ab8e57035b1aa362d957d6",
  "config": {
-  "store": "out/second_pack/ec2-e2e1-sa/corpus/shared",
-  "queue": "out/second_pack/ec2-e2e1-sa/queue.jsonl",
-  "r2b_config": "out/second_pack/ec2-e2e1-sa/r2b.json",
+  "store": "out/second_pack/rehearsal-e2e1-sa/corpus/shared",
+  "queue": "out/second_pack/rehearsal-e2e1-sa/queue.jsonl",
+  "r2b_config": "out/second_pack/rehearsal-e2e1-sa/r2b.json",
   "run_of_record": "teams/01-data-a/jobs/2026-12-07-corpus-v1-stream-v14/run_of_record",
-  "expect_pins": "out/second_pack/ec2-e2e1-sa/pins.json",
+  "expect_pins": "out/second_pack/rehearsal-e2e1-sa/pins.json",
   "pack_table": "teams/01-data-a/shards/pack_table.json",
-  "verify_sample": "out/second_pack/ec2-e2e1-sa/verify_sample.json",
-  "out": "out/second_pack/ec2-e2e1-sa/checks",
+  "verify_sample": "out/second_pack/rehearsal-e2e1-sa/verify_sample.json",
+  "out": "out/second_pack/rehearsal-e2e1-sa/checks",
   "s3": null,
   "shards": {
    "tokenizer": null,
@@ -53,25 +53,25 @@
      "-I",
      "teams/01-data-a/pipeline/part_invariants.py",
      "--store",
-     "out/second_pack/ec2-e2e1-sa/corpus/shared",
+     "out/second_pack/rehearsal-e2e1-sa/corpus/shared",
      "--queue",
-     "out/second_pack/ec2-e2e1-sa/queue.jsonl",
+     "out/second_pack/rehearsal-e2e1-sa/queue.jsonl",
      "--run-of-record",
      "teams/01-data-a/jobs/2026-12-07-corpus-v1-stream-v14/run_of_record",
      "--expect-pins",
-     "out/second_pack/ec2-e2e1-sa/pins.json",
+     "out/second_pack/rehearsal-e2e1-sa/pins.json",
      "--out",
-     "out/second_pack/ec2-e2e1-sa/checks/store_check"
+     "out/second_pack/rehearsal-e2e1-sa/checks/store_check"
     ]
    ],
    "exit": [
     1
    ],
    "seconds": 1.9,
-   "log": "out/second_pack/ec2-e2e1-sa/checks/logs/store_check.log",
+   "log": "out/second_pack/rehearsal-e2e1-sa/checks/logs/store_check.log",
    "status": "failed"
   }
  },
  "failed_step": "store_check",
- "reason": "store_check: exit 1 (see out/second_pack/ec2-e2e1-sa/checks/logs/store_check.log)"
+ "reason": "store_check: exit 1 (see out/second_pack/rehearsal-e2e1-sa/checks/logs/store_check.log)"
 }
