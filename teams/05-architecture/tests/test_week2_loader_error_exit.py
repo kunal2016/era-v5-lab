@@ -95,7 +95,6 @@ class LoaderErrorExitTests(unittest.TestCase):
         if cls.calls < 2:
             raise AssertionError(f"setup: the step loop did not reach the second batch ({cls.calls} batches asked for)")
 
-    @unittest.expectedFailure
     def test_a_loader_cap_error_mid_run_is_held_with_a_known_cause(self):
         raised = self.raised
         self.assertIsInstance(
