@@ -1,3 +1,13 @@
+# Run report: Post-training (first draft)
+
+**Date:** 14 Dec 2026
+**Owner of this section:** Post-training
+**Outline:** `report/report_outline.md`
+
+The text between the horizontal lines below is the section. The review record after it is for the pull request only.
+
+---
+
 ## Post-training
 
 Post-training is the team that tunes the model after pre-training. This section describes the work that the team has finished.
