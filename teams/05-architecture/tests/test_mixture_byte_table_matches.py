@@ -134,7 +134,6 @@ class MixtureByteTableTests(unittest.TestCase):
         self.assertIsNone(raised)
         self.assertGreater(reads, 0)
 
-    @unittest.expectedFailure
     def test_a_loader_byte_table_that_is_not_the_trainers_is_refused_at_start(self):
         raised, _, reads = self.other
         self.assertIsInstance(

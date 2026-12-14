@@ -688,6 +688,14 @@ def main():
         if mixture.pad_id() is not None and mixture.pad_id() != artifacts.pad_id:
             p.error(f"--mixture-config: the loader pads rows with id {mixture.pad_id()} but the trainer's artifacts use pad id {artifacts.pad_id}; "
                     "the non-padding token count would be wrong. Make the stage config's pad_id equal to the tokenizer's")
+        # The pad id alone passes another dictionary's table of the same size (#1926). The loader's table gives the
+        # training byte counts, the trainer's the model's bytes and the held-out bytes: they must be one table.
+        loader_table = mixture.byte_table()
+        if loader_table is not None:
+            problems = mixture_source.check_byte_table(loader_table, getattr(artifacts, "table_file_sha", None),
+                                                       artifacts.lengths)
+            if problems:
+                p.error("--mixture-config: " + "; ".join(problems))
         # Held-out guard (TSAI's review of #1006): the exact-document overlap check below reads a JSONL file and
         # cannot see shards, so a leak check that covers the loader's shards is required instead.
         if args.leak_check is None:
@@ -955,7 +963,8 @@ def main():
         "train_documents": None if train is None else train.document_count,
         "batch_source": (
             {"mixture_config": str(args.mixture_config), "config_sha256": mixture.identity(),
-             "shard_manifest_sha256": mixture.shard_manifest(), "leak_check": leak_record}
+             "shard_manifest_sha256": mixture.shard_manifest(), "leak_check": leak_record,
+             "byte_table": {k: v for k, v in (mixture.byte_table() or {}).items() if k != "byte_len"} or None}
             if mixture is not None else "train_data"
         ),
         "heldout_documents": val.document_count,
