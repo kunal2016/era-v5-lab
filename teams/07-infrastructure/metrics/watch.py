@@ -114,7 +114,8 @@ def main():
                              "respond": cat["severity"][sev]["response"], "who": cat["severity"][sev]["who"],
                              "explain": f"python metrics/explain.py {x['id']}"}
                     delivered = post(hook, alert) if hook else None
-                    emit("alert.fired", **alert, page=sev == "high", delivered=delivered)
+                    # run_id is the --run name, not RUN_ID: a restart reads the alerts back by it (raised_before)
+                    emit("alert.fired", **alert, run_id=a.run, page=sev == "high", delivered=delivered)
                     print(json.dumps(alert), flush=True)
         if a.once:
             return 0

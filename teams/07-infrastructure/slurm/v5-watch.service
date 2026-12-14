@@ -1,8 +1,7 @@
 # Live alert watcher on the controller (ADR 0004): evaluates metrics/catalog.yaml every 30 s and pages on HIGH.
 # Started by launch.sh (step services). Copy to /etc/systemd/system/.
 # --interval-s 600 is mainrun.sbatch's --checkpoint-interval-s: CK-01, CK-02, CK-08 and CK-14 are measured in it
-# (docs/checkpoint_interval.md). Change both together. RUN_ID is the --run name: a restart reads back the alerts
-# already sent for it.
+# (docs/checkpoint_interval.md). Change both together.
 [Unit]
 Description=V5 alert watcher
 After=slurmctld.service

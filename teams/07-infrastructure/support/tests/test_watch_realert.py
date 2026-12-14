@@ -71,8 +71,8 @@ NAN_1 = [ev(8000, "train.nonfinite", step=900)]
 NAN_2 = [ev(9000, "train.nonfinite", step=1500)]
 
 
-def watcher(events, alerts, rounds=(), args=("--interval-s", "600"), once=False):
-    """watch.main() on the folder `events`; before round k + 1 it writes the k-th list of `rounds`.
+def watcher(events, alerts, rounds=(), args=("--interval-s", "600"), once=False, run_id=RUN):
+    """watch.main() on the folder `events`, RUN_ID `run_id`; before round k + 1 it writes the k-th list of `rounds`.
     Returns {round: [(metric id, severity), ...]} of the alerts it fired."""
     todo, n, got = list(rounds), [1], {}
     real_emit = watch.emit
@@ -89,7 +89,7 @@ def watcher(events, alerts, rounds=(), args=("--interval-s", "600"), once=False)
         return real_emit(event, **f)
 
     argv = ["watch.py", "--events", str(events), "--run", RUN, "--nodes", "2", "--every", "30", *args]
-    env = {"V5_EVENTS_DIR": str(alerts), "RUN_ID": RUN, "V5_ALERT_WEBHOOK": ""}
+    env = {"V5_EVENTS_DIR": str(alerts), "RUN_ID": run_id, "V5_ALERT_WEBHOOK": ""}
     with mock.patch.object(watch.time, "sleep", sleep), mock.patch.object(watch, "emit", emit), \
             mock.patch.object(sys, "argv", argv + (["--once"] if once else [])), mock.patch.dict(os.environ, env), \
             contextlib.redirect_stdout(io.StringIO()):
@@ -142,6 +142,19 @@ def test_a_restart_sends_no_past_alarm_again(folders, same_folder):
     assert again == {}, f"the restart sent past alarms again: {again}"
 
 
+@pytest.mark.parametrize("run_id", ["", "v5main-attempt-2"], ids=["RUN_ID empty", "RUN_ID another name"])
+def test_a_restart_sends_no_past_alarm_when_RUN_ID_is_not_the_run(folders, run_id):
+    """emit() takes run_id from RUN_ID; the alerts carry the --run name, which the read-back looks for."""
+    events, _ = folders
+    write(events, HOLD_1 + NAN_1)
+    first = watcher(events, events, once=True, run_id=run_id)
+    assert {"Q-02", "CK-07"} <= set(ids(first, 1)), first
+    fired = {e.get("run_id") for e in watch.read_all(str(events)) if e.get("event") == "alert.fired"}
+    assert fired == {RUN}, f"alert.fired run_id {fired}, --run {RUN}"
+    again = watcher(events, events, once=True, run_id=run_id)
+    assert again == {}, f"the restart sent past alarms again: {again}"
+
+
 def test_a_restart_still_alerts_a_new_hold(folders):
     events, alerts = folders
     write(events, HOLD_1)
@@ -167,8 +180,6 @@ def test_the_service_measures_in_the_main_runs_checkpoint_interval():
     args = service_args()
     assert flag(args, "--interval-s") == pinned.group(1), \
         f"v5-watch.service --interval-s {flag(args, '--interval-s')} (default 1800); the main run saves every {pinned.group(1)} s"
-    env = next(x for x in SERVICE.read_text(encoding="utf-8").splitlines() if x.startswith("Environment="))
-    assert f"RUN_ID={flag(args, '--run')}" in env.split("=", 1)[1].split(), "RUN_ID must be the --run name"
 
 
 def test_the_service_pages_two_main_run_intervals_after_the_last_commit(folders):
