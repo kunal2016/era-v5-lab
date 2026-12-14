@@ -12,15 +12,17 @@ How it resists cheating (see design_note.md):
 
 Two sandboxes:
   "process"  child process with resource limits, clean environment, own session, wall-clock kill of the process
-             group. For unit tests and quick runs. It does NOT hide the task folder or block the network.
+             group. For unit tests and quick runs. It does NOT hide the task folder or block the network, and it is
+             NOT a security boundary: the child runs as the same user and can read hidden_tests.json by path.
+             Use it only for code you trust (task references, unit tests).
   "docker"   `docker run --network=none --read-only --cap-drop ALL --pids-limit ... --ulimit fsize` with only the work
              folder mounted. Use this for training. Needs the image named by G10_RL_IMAGE (default python:3.12-slim).
 
 Task folder: task.json, prompt.md, visible_tests.json, hidden_tests.json, reference.py (see README.md).
 
 CLI:
-    python verifier.py --reward <task_dir> <completion.txt> [--sandbox docker]
-    python verifier.py --check-task <task_dir> [--sandbox docker]     # lint + the reference must score 1
+    python verifier.py --reward <task_dir> <completion.txt> [--sandbox process]   # docker unless told otherwise
+    python verifier.py --check-task <task_dir> [--sandbox docker]     # lint + the reference must score 1 (process)
 """
 from __future__ import annotations
 
@@ -340,14 +342,18 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--reward", nargs=2, metavar=("TASK_DIR", "COMPLETION_FILE"))
     ap.add_argument("--check-task", metavar="TASK_DIR")
-    ap.add_argument("--sandbox", choices=("process", "docker"), default="process")
+    # A completion is untrusted, so --reward defaults to docker. --check-task runs the task's own reference and a
+    # stub, which are trusted, so it keeps the process sandbox. reward() keeps "process" as its library default for
+    # the unit tests; reward.py's checkers and rl/pool.py pass docker.
+    ap.add_argument("--sandbox", choices=("process", "docker"), default=None,
+                    help="default: docker for --reward, process for --check-task")
     args = ap.parse_args(argv)
     if args.reward:
         task_dir, comp = args.reward
-        print(json.dumps(reward(task_dir, Path(comp).read_text(encoding="utf-8"), args.sandbox)))
+        print(json.dumps(reward(task_dir, Path(comp).read_text(encoding="utf-8"), args.sandbox or "docker")))
         return 0
     if args.check_task:
-        problems = check_task(args.check_task, args.sandbox)
+        problems = check_task(args.check_task, args.sandbox or "process")
         print("\n".join(problems) if problems else "task OK")
         return 1 if problems else 0
     ap.error("give --reward or --check-task")
