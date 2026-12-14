@@ -144,7 +144,8 @@ def compute(run: Run, nodes: int, sim: bool, price_node_h: float = None, now: fl
     is given at run time (the repo holds no price).
 
     `now` is the time the open-save check (CK-21) measures to: watch.py passes the clock, so a save that hangs
-    is seen while it hangs. Without it, the time of the last event (a report after the fact)."""
+    is seen while it hangs. It also ends the goodput window while a newer attempt is still running (#1985).
+    Without it, the time of the last event (a report after the fact)."""
     m, detail = {}, {}
     I = run.interval_s
     commits = run.of("checkpoint.committed")
