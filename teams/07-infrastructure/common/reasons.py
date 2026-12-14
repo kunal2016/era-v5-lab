@@ -65,7 +65,8 @@ CAUSES = {
     "hang_watchdog": dict(
         title="hang: watchdog restart", severity="medium",
         meaning="No training step finished within WATCHDOG_S: a frozen rank, a deadlock or a data wait.",
-        auto="all Python stacks dumped to the job log; exit 75; Slurm restarts from the last checkpoint",
+        auto="all Python stacks dumped to the job log; exit 75; Slurm restarts from the last checkpoint; the job "
+             "wrapper and the supervisor hold the job (78) after HANGLOOP_N in a row with no new commit (hang_loop)",
         you_do="read the stack dump in the job log (which rank, which call). Two in an hour pages (H-14)",
         alert="H-14"),
     "heartbeat_stale": dict(
@@ -73,7 +74,8 @@ CAUSES = {
         meaning="The trainer's heartbeat file was not touched within --heartbeat-s: a stopped process (SIGSTOP) or "
                 "native code holding the GIL, which the in-process watchdog cannot see.",
         auto="the supervisor sent SIGKILL to the trainer's process group and restarted it from the last checkpoint; "
-             "HANGLOOP_N in a row with no new commit hold the job (78)",
+             "HANGLOOP_N in a row with no new commit hold the job (78, hang_loop), in the supervisor and in the job "
+             "wrapper",
         you_do="look at the node (py-spy dump, dmesg, a stopped process); two in an hour pages (H-14)",
         alert="H-14"),
     "crash": dict(
@@ -87,6 +89,14 @@ CAUSES = {
         meaning="The job crashed 3 times within 30 minutes. It is not a one-off fault.",
         auto="job held so it stops burning GPU hours",
         you_do="read the last job log for the real error, fix it, then `scontrol release <id>`", alert="Q-04"),
+    "hang_loop": dict(
+        title="hang loop: held", severity="high",
+        meaning="The trainer hung HANGLOOP_N times in a row (3 by default; cause hang_watchdog or heartbeat_stale) "
+                "and no new checkpoint was committed in between. A requeue would only hang the same way.",
+        auto="job held (78) so it stops burning GPU hours; after a release the count starts again",
+        you_do="read the stack dumps in the last job logs (which rank, which call); if it hangs before the first "
+               "commit, compare the initial evaluation and step-0 save time with --watchdog-s; fix it, then "
+               "`scontrol release <id>`", alert="Q-02"),
     "unknown_fatal": dict(
         title="stopped as fatal, no reason given", severity="high",
         meaning="The trainer exited 78 but left no exit note (a trainer that does not call write_exit_note).",
@@ -214,6 +224,13 @@ CAUSES = {
         meaning="The crash was retried, but the crash count could not be written to the run's S3 folder, so "
                 "the 3-in-30-min crash-loop cap is not counting.",
         auto="job requeued as a normal crash",
+        you_do="check S3 access from the batch node (the same fault usually also fails checkpoint uploads)",
+        alert="CK-03"),
+    "hang_ledger_unavailable": dict(
+        title="hang count not stored", severity="medium",
+        meaning="The hang was retried, but the hang count in the run's S3 folder could not be read or written in "
+                "time (or another attempt wrote it at the same moment), so the hang-loop hold is not counting.",
+        auto="job requeued as a normal hang",
         you_do="check S3 access from the batch node (the same fault usually also fails checkpoint uploads)",
         alert="CK-03"),
 }
