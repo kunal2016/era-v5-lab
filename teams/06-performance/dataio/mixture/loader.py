@@ -228,6 +228,7 @@ class MixtureLoader:
         self.pool_size = self.packing["pool"]          # rest pool, windows (Team 5's run.pack_pool)
         self._capped_groups = set()                   # V2-LD-002: always-on groups whose sources are all at their caps (this batch)
         self._cap_hit = None                          # the cap a pull last skipped (LD-004), for the CapReached message
+        self._always_capped = set()                   # #1925: packs of an always-on entry already reported at their cap
         self._rest_wait_rows = self.pool_size         # rows a rest window may wait before it opens a row
         self.always_min, self.always_max = always_on_cfg["min_windows"], always_on_cfg["max_windows"]
         self.max_wait = always_on_cfg["max_wait_batches"]
@@ -360,6 +361,15 @@ class MixtureLoader:
             i = self.pack_ix[packs[0]]
             if cap < self._cap_of[i][0]:
                 self._cap_of[i] = (cap, name)
+        capped_always = [e["name"] for e, g in zip(self.always_on, self._group_ix)
+                         if any(self._cap_of[i][0] < math.inf for i in g)]
+        if capped_always and self._on_exhausted == "stop":
+            # #1925: caps.on_exhausted applies to the ordinary lanes only. Inside an always-on entry, a pack at its cap
+            # hands its share to the entry's other packs until every pack of the entry is at its cap. Say so at start.
+            note = (f"caps: inside always-on {', '.join(capped_always)}, a pack at its cap hands its share to the "
+                    "entry's other packs; on_exhausted: stop applies to the ordinary lanes only (#1925)")
+            self.notes.append(note)
+            warnings.warn(note, stacklevel=2)
 
         self.position, self.skip = 0, []
         self._mmaps, self._epochs = OrderedDict(), {}
@@ -671,6 +681,12 @@ class MixtureLoader:
             if x + m > cap:
                 capped.add(i)
                 self._cap_hit = self._cap_hit or f"batch {plan.n}: {name}"
+                if g >= 0 and i not in self._always_capped:   # #1925: the share moves inside the entry; say so once
+                    self._always_capped.add(i)
+                    warnings.warn(f"batch {plan.n}: {self.packs[i]} reached its cap ({name}) inside always-on "
+                                  f"{self.always_on[g]['name']}; its share now goes to the entry's other packs "
+                                  f"(on_exhausted: {self._on_exhausted} applies to the ordinary lanes only, #1925)",
+                                  stacklevel=2)
                 if g < 0 and self._on_exhausted == "stop":
                     return False                      # V2-LD-003: no other pack takes its place; buffered windows drain while a batch can still
                                                       # take one, then CapReached (a batch with no ordinary window raises, see layout)
