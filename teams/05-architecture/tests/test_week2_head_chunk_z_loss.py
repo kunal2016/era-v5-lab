@@ -94,7 +94,6 @@ class HeadChunkZLossTests(unittest.TestCase):
         self.assertGreater(len(sizes), STEPS, f"no row was longer than the chunk, so nothing was split: {sizes}")
         self.assertLessEqual(max(sizes), CHUNK, sizes)
 
-    @unittest.expectedFailure
     def test_z_loss_weight_zero_keeps_the_head_chunk(self):
         sizes = self.z_sizes
         self.assertLessEqual(
