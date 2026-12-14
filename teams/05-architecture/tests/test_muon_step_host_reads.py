@@ -163,11 +163,9 @@ class MuonStepHostReadTests(unittest.TestCase):
             f"({m1} matrices) and {two} times for two ({m2} matrices); dry run 2's T2 shape has 8 layers",
         )
 
-    @unittest.expectedFailure
     def test_dry_run_2s_muon_step_reads_the_host_a_fixed_number_of_times(self):
         self.check_fixed_reads(CANDIDATES[0])
 
-    @unittest.expectedFailure
     def test_the_main_run_candidates_muon_step_reads_the_host_a_fixed_number_of_times(self):
         self.check_fixed_reads(CANDIDATES[1])
 
