@@ -1101,6 +1101,9 @@ def main():
         cause = {"NonfiniteTrainingError": "nonfinite", "NonFiniteError": "nonfinite"}.get(cause, cause)
         print(detail, file=sys.stderr)
         write_exit_note(code, cause, completed, detail)
+        # Team 7's alerts see how a run ended only from train.exit: H-24 counts the loss_spike ones (#1873), and the
+        # goodput metrics need the last one (#1871).
+        train_event("train.exit", step=completed, code=code, cause=cause)
         raise SystemExit(code)
 
     if checkpoint is not None:
@@ -1794,6 +1797,7 @@ def main():
             ),
             encoding="utf8",
         )
+        train_event("train.exit", step=completed, code=0)   # Team 7's EXIT_DONE: the run finished
     except checkpoint_errors as error:
         if isinstance(error, NonfiniteTrainingError):
             # Team 8's non_finite stop alarm reads loss_ntp as the string "nan" from the metrics rows (alarms.py
