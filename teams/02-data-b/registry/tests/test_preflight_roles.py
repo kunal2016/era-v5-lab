@@ -274,8 +274,27 @@ def test_the_trainer_closure_reaches_the_harness_package():
     """The real trainer: train_week2.py imports week2.config (yaml) and week2.artifacts (tokenizers) at module level, so
     both are in the closure and in requirements-trainer.txt (they were missed while the closure did not follow packages)."""
     pkgs, problems = pf.role_closure("trainer")
-    assert problems == [] and {"yaml", "tokenizers"} <= set(pkgs)
+    assert problems == [] and {"yaml", "tokenizers", "pyarrow"} <= set(pkgs)
+    assert any(p.endswith("dataio/mixture/droplist.py") for p in pkgs["pyarrow"])     # the loader's drop list, via dataio/
     assert any(p.endswith("harness/week2/config.py") for p in pkgs["yaml"])
     assert any(p.endswith("harness/week2/artifacts.py") for p in pkgs["tokenizers"])
-    assert {"pyyaml", "tokenizers"} <= set(pf.requirement_names("trainer"))
+    assert {"pyyaml", "tokenizers", "pyarrow"} <= set(pf.requirement_names("trainer"))
+
+
+def test_an_entry_inside_a_package_is_rooted_where_the_launch_roots_it(monkeypatch, tmp_path):
+    """The loader entry (06-performance/dataio/mixture/loader.py) runs from the first folder that is not a package, as
+    ENTRY_IMPORT launches it, so `from dataio.x import y` is found there, not under dataio/mixture/ (Data B lead review of #1892)."""
+    teams = tmp_path / "teams"
+    perf = teams / "06-x"
+    (perf / "dataio" / "mixture").mkdir(parents=True)
+    (perf / "dataio" / "__init__.py").write_text("")
+    (perf / "dataio" / "mixture" / "__init__.py").write_text("")
+    (perf / "dataio" / "helper.py").write_text("def f():\n    import pyarrow\n")          # a function-level import counts
+    (perf / "dataio" / "mixture" / "loader.py").write_text("from dataio.helper import f\nimport numpy\n")
+    monkeypatch.setattr(pf, "TEAMS", teams)
+    monkeypatch.setitem(pf.ROLES, "trainer", {"entries": ["06-x/dataio/mixture/loader.py"], "artifacts": ()})
+    assert pf._entry_roots(perf / "dataio" / "mixture" / "loader.py") == (perf / "dataio" / "mixture", perf)
+    pkgs, problems = pf.role_closure("trainer")
+    assert problems == [] and {"numpy", "pyarrow"} <= set(pkgs)
+    assert "06-x/dataio/helper.py" in pkgs["pyarrow"]
 

@@ -5,3 +5,4 @@ torch
 safetensors
 pyyaml
 tokenizers
+pyarrow

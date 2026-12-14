@@ -118,9 +118,18 @@ def _import_specs(path):
     return specs
 
 
-def _package_files(path, root, spec):
+def _entry_roots(entry):
+    """The folders an entry file's absolute imports are looked up in, as ENTRY_IMPORT launches it: the entry's own folder and the
+    root of its package (the first parent folder without an __init__.py; the loader in dataio/mixture/ runs from 06-performance/)."""
+    root = entry.parent
+    while (root / "__init__.py").exists() and root.parent != root:
+        root = root.parent
+    return tuple(dict.fromkeys((entry.parent, root)))
+
+
+def _package_files(path, roots, spec):
     """The repo files an import of `path` loads from a package, found as Python would: a relative import from path's
-    package; an absolute one from path's folder or from the entry's folder (sys.path[0] of the launched script)."""
+    package; an absolute one from path's folder or from the entry's folders (sys.path of the launched entry)."""
     level, module, names = spec
     parts = [x for x in module.split(".") if x]
     if level:
@@ -131,7 +140,7 @@ def _package_files(path, root, spec):
     else:
         if len(parts) < 2 and not names:
             return []                                   # a plain "import x": the stem lookup handles it
-        bases = [d.joinpath(*parts) for d in dict.fromkeys((path.parent, root))]
+        bases = [d.joinpath(*parts) for d in dict.fromkeys((path.parent, *roots))]
     found = []
     for b in bases:
         if b != TEAMS and b.is_relative_to(TEAMS):
@@ -142,7 +151,8 @@ def _package_files(path, root, spec):
 
 def role_closure(role):
     """(packages, problems): the third-party packages imported at module level by the role's entry files and by every repo-local module they
-    import (the closure), and the entry files that are missing. Function-level and optional imports are not counted."""
+    import (the closure), and the entry files that are missing. Function-level imports ARE counted (V5-PK-003); only optional ones
+    (under a try that catches ImportError, or under TYPE_CHECKING) are not."""
     local = _local_modules()
     pkgs, out, seen, todo = {}, [], set(), []
     for rel in ROLES[role]["entries"]:
@@ -150,22 +160,22 @@ def role_closure(role):
         if not path.exists():
             out.append(f"{rel}: file missing")
         else:
-            todo.append((path, path.parent))
+            todo.append((path, _entry_roots(path)))
     while todo:
-        path, root = todo.pop()
+        path, roots = todo.pop()
         if path in seen:
             continue
         seen.add(path)
-        todo += [(f, root) for spec in _import_specs(path) for f in _package_files(path, root, spec)]
+        todo += [(f, roots) for spec in _import_specs(path) for f in _package_files(path, roots, spec)]
         for n in _module_level_imports(path):
             if n in THIRD_PARTY:
                 pkgs.setdefault(n, []).append(str(path.relative_to(TEAMS)))
             elif n in local:
                 same = [q for q in local[n] if q.parent == path.parent]
                 if same:
-                    todo += [(q, root) for q in same]       # the sibling file, as sys.path finds it first
+                    todo += [(q, roots) for q in same]       # the sibling file, as sys.path finds it first
                 elif len(local[n]) == 1:
-                    todo += [(q, root) for q in local[n]]   # a unique module elsewhere under teams/
+                    todo += [(q, roots) for q in local[n]]   # a unique module elsewhere under teams/
                 # several files share the name and none is a sibling: not guessed (a wrong guess would report a package of an unrelated file)
     return pkgs, out
 
