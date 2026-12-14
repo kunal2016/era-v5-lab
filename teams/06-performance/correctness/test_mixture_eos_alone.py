@@ -1,11 +1,11 @@
-"""A document of one token, its EOS alone, must not open as a training document.
+"""A document of one token, its EOS alone, must not open as a training document (#1948, fixed by #1953).
 
 Team 1's shard writer leaves an empty document out (shard_writer.LEFT_OUT "empty"), so every document it writes is at
 least one id and its EOS; Team 1's verify_shards.py and read_shards_strict.py refuse an index step of 1 (#1947).
-read_shard checks that the index starts at 0, ends at token_count and increases strictly, and that every document ends
-with EOS (shards.py:237-240). A step of 1, a document that is its EOS alone, passes both, and doc_tables keeps it
-(length.min() > 0, shards.py:394). The loader then trains it as one window: input BOS, target EOS (loader.py:917-926;
-in a FIM pack, the three markers and then EOS).
+On main 0863fad3 (the line numbers here are from it), read_shard checked that the index starts at 0, ends at
+token_count and increases strictly, and that every document ends with EOS (shards.py:237-240). A step of 1, a document
+that is its EOS alone, passed both, and doc_tables kept it (length.min() > 0, shards.py:394). The loader then trained
+it as one window: input BOS, target EOS (loader.py:917-926; in a FIM pack, the three markers and then EOS).
 
 The test builds Team 6's synthetic corpus (test_mixture_loader.Corpus) three times. In two copies it cuts the first
 middle document of 3 or more tokens of en-web-train-000000 down to its last tokens, with the .bin header, the index and
@@ -15,11 +15,10 @@ read_shard (verify full) or doc_tables refuses it with a ValueError, or doc_tabl
 passes, and the message is not checked. If the fix leaves the document out elsewhere, change tables() with it. The
 controls: the near miss and the uncut shard open with all their documents, none of one token. The setup checks (the cut
 index has one step of 1, the others none; each manifest's hashes are its files') are in setUpClass, so a broken setup
-is reported as an error, not as the expected failure.
+is reported as an error.
 
-Expected to fail on main 0863fad3: read_shard opens the shard and doc_tables keeps the document. Remove the xfail mark
-with the fix (for example a check that no step of the index is 1, beside the strict-increase check). The mark is
-strict and expects an AssertionError, so a pass, or any other error, fails the test until then.
+On main 0863fad3 read_shard opened the shard and doc_tables kept the document. Release's #1953 added the check to
+read_shard, and the test passes on main now.
 
   cd teams/06-performance/correctness && python -m pytest test_mixture_eos_alone.py -q
 """
@@ -33,7 +32,6 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
-import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]          # teams/06-performance (as conftest.py does) and this folder
@@ -86,7 +84,7 @@ class EosAloneTests(unittest.TestCase):
         base = Path(cls.temp.name)
         cls.alone, cls.short, cls.whole = (Corpus(base / name).root for name in ("alone", "short", "whole"))
         cls.doc = shorten(cls.alone, keep=1)
-        # The setup checks raise RuntimeError, not AssertionError, so the xfail mark cannot take a broken setup.
+        # The setup checks raise RuntimeError, so a broken setup is reported as an error.
         if shorten(cls.short, keep=2) != cls.doc:
             raise RuntimeError("setup: the two copies cut different documents")
         ones = {name: int((np.diff(np.load(root / f"{SID}.idx.npy")) == 1).sum())
@@ -108,8 +106,6 @@ class EosAloneTests(unittest.TestCase):
     def test_control_a_document_of_one_id_and_its_eos_opens(self):
         self.assertEqual(tables(self.short), (DOCS, 0))
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="#1948: read_shard opens a document that is its EOS alone, and doc_tables keeps it")
     def test_a_document_of_its_eos_alone_is_refused_or_left_out(self):
         try:
             docs, ones = tables(self.alone)

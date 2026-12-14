@@ -1,24 +1,21 @@
 """The stage config must be able to name the shard set the run trains on, so that a start on another one is refused.
 
-The loader works out the shard catalog at start (loader.py:256-257: catalog_sha256, LD-005: payload, index, counts,
-dictionary, encoder and labels of every shard) and compares it only on resume (loader.py:1139-1140). The shards keys
-(config.py:23-24) pin the tokenizer and the dictionary, not the shard set, and check_keys (config.py:309-315) refuses
-any other key. So at the first start, or a start without a saved state, shards.roots alone decides the data: another
-release made with the same dictionary (an older store, a store that is still committing parts, a sample folder) opens
-with no error.
+(#1950, fixed by #1939.) On main 0863fad3 (the line numbers here are from it), the loader worked out the shard catalog
+at start (loader.py:256-257: catalog_sha256, LD-005: payload, index, counts, dictionary, encoder and labels of every
+shard) and compared it only on resume (loader.py:1139-1140). The shards keys (config.py:23-24) pinned the tokenizer and
+the dictionary, not the shard set, and check_keys (config.py:309-315) refused any other key. So at the first start, or
+a start without a saved state, shards.roots alone decided the data: another release made with the same dictionary (an
+older store, a store that is still committing parts, a sample folder) opened with no error.
 
 The test makes two releases of Team 6's synthetic corpus (test_mixture_loader.Corpus, seeds 0 and 1: the same packs
 and pins, other documents). With shards.catalog_sha256 set to release A's catalog, the loader must open A and refuse B
 with a ValueError; the message is not checked. The key name and the digest (the loader's own catalog, as in its state)
-are this test's proposal: if the fix names the pin otherwise, or pins the store's committed catalog instead, change KEY
-and the value with it. Two controls pass on main: without a pin, B opens (today nothing stops the switch), and a resume
-of A's state on B is refused (only the start is open). The loader builds, the outcomes and the setup checks (the
-releases differ, with the same pins) are in setUpClass, so a broken setup is reported as an error, not as the expected
-failure.
+were this test's proposal, and #1939 takes both. Two controls: without a pin, B opens (only the pin stops the switch),
+and a resume of A's state on B is refused. The loader builds, the outcomes and the setup checks (the releases differ,
+with the same pins) are in setUpClass, so a broken setup is reported as an error.
 
-Expected to fail on main 0863fad3: shards.catalog_sha256 is an unknown key, so even release A is refused. Remove the
-xfail mark with the fix. The mark is strict and expects an AssertionError, so a pass, or any other error, fails the
-test until then.
+On main 0863fad3 shards.catalog_sha256 was an unknown key, so even release A was refused. Release's #1939 added the
+key, and the test passes on main now.
 
   cd teams/06-performance/correctness && python -m pytest test_mixture_catalog_pin.py -q
 """
@@ -29,7 +26,6 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]          # teams/06-performance (as conftest.py does) and this folder
@@ -70,7 +66,7 @@ class CatalogPinTests(unittest.TestCase):
             cls.pinned_b = build(b, cls.cat_a)
             cls.pinned_a = (cls.pinned_a[0], cls.pinned_a[1].catalog if cls.pinned_a[0] == "opened" else cls.pinned_a[1])
             cls.pinned_b = (cls.pinned_b[0], cls.pinned_b[1].catalog if cls.pinned_b[0] == "opened" else cls.pinned_b[1])
-        # The setup checks raise RuntimeError, not AssertionError, so the xfail mark cannot take a broken setup.
+        # The setup checks raise RuntimeError, so a broken setup is reported as an error.
         if cls.pins_a != cls.pins_b:
             raise RuntimeError(f"setup: the two releases have other pins: {cls.pins_a} and {cls.pins_b}")
         if cls.cat_a == cls.cat_b or len(cls.cat_a) != 64:
@@ -82,8 +78,6 @@ class CatalogPinTests(unittest.TestCase):
     def test_control_a_resume_on_another_release_is_refused(self):
         self.assertIn("is not this loader's", self.resume)
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError,
-                       reason="#1950: no shards key pins the shard set, so a first start on another release opens")
     def test_a_start_on_another_release_than_the_pinned_one_is_refused(self):
         self.assertEqual(
             (self.pinned_a[0], self.pinned_b[0]), ("opened", "refused"),
