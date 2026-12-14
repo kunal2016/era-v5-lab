@@ -1,12 +1,12 @@
 $ python3 -m pytest teams/01-data-a/tests/audit/test_check_dictionary_shard.py teams/01-data-a/tests/audit/test_check_dictionary_shard_writer.py -q -rfs --durations=8 -p no:cacheprovider
 .......................................                                  [100%]
 ============================= slowest 8 durations ==============================
-0.63s call     teams/01-data-a/tests/audit/test_check_dictionary_shard_writer.py::test_the_writers_dictionary_shard_passes_the_dictionary_checks
-0.39s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_a_tokenizer_shard_gets_check_shards_rows_unchanged[kw0-none]
-0.13s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_a_tokenizer_shard_audited_with_a_dictionary_fails_the_pin
-0.12s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_the_command_line[False]
-0.12s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_the_dictionary_given_must_be_the_shards
-0.12s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_a_dictionary_shard_passes_against_its_dictionary_folder
-0.11s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_the_command_line[True]
-0.05s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_a_tokenizer_folder_gets_check_shards_output_unchanged
-39 passed in 4.19s
+0.62s call     teams/01-data-a/tests/audit/test_check_dictionary_shard_writer.py::test_the_writers_dictionary_shard_passes_the_dictionary_checks
+0.47s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_a_tokenizer_shard_gets_check_shards_rows_unchanged[kw0-none]
+0.12s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_a_tokenizer_shard_audited_with_a_dictionary_fails_the_pin
+0.12s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_the_command_line[True]
+0.11s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_a_dictionary_shard_passes_against_its_dictionary_folder
+0.11s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_the_command_line[False]
+0.11s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_the_dictionary_given_must_be_the_shards
+0.06s call     teams/01-data-a/tests/audit/test_check_dictionary_shard.py::test_a_tokenizer_folder_gets_check_shards_output_unchanged
+39 passed in 4.21s

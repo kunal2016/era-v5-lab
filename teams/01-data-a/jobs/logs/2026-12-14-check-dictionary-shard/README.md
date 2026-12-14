@@ -35,9 +35,9 @@ torch 2.13.0), on this branch from main at `83af1b61`.
 | Run | Result | Time |
 |---|---|---:|
 | the new tests on main, without `check_dictionary_shard.py` ([`before.txt`](before.txt)) | 2 errors at collection: the script does not exist | 5.40 s |
-| the new tests ([`run.txt`](run.txt)) | 39 passed | 4.19 s |
+| the new tests ([`run.txt`](run.txt)) | 39 passed | 4.21 s |
 | main's audit tests, the new ones left out ([`tests_main.txt`](tests_main.txt)) | 201 passed, 2 failed | 14.27 s |
-| every audit test ([`tests.txt`](tests.txt)) | 240 passed, 2 failed (the same two) | 15.74 s |
+| every audit test ([`tests.txt`](tests.txt)) | 240 passed, 2 failed (the same two) | 16.69 s |
 | both scripts, twice each, on p1536 shards ([`compare_p1536.txt`](compare_p1536.txt)) | the same JSON and stdout on all 85 shards (corpus-v1 `en-fineweb-edu-train`, 5; the 1% sample, 80) | 4.85 to 5.15 s and 0.45 to 0.50 s, both scripts |
 | end to end, a new process per run, on a made-up indic3 shard of 67,104,583 tokens ([`e2e_run.log`](e2e_run.log)) | `check_dictionary_shard.py`: 53 PASS, 1 FAIL. `check_shard.py`: 49 PASS, 4 FAIL | 2.22 and 2.20 s (folder mode 2.21 s); 1.52 and 1.53 s |
 

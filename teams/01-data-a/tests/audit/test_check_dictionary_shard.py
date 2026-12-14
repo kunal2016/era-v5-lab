@@ -256,7 +256,8 @@ def test_a_streamed_dictionary_shards_record_does_not_stop_the_dictionary_rows(t
     """A streamed part's cleaning_pipeline.json gives dedup.overlap as a string (provenance.streaming_record)."""
     write_dictionary_shard(tmp_path)
     record = json.loads((tmp_path / "cleaning_pipeline.json").read_text())
-    record["dedup"]["overlap"] = "deferred to the global drop list"
+    state = "deferred to the global drop list"  # provenance.streaming_record(): "mode": "streaming", dedup deferred
+    record.update({"mode": "streaming", "dedup": {"overlap": state, "dedup": state, "apply": state, "drop_list_sha256": ""}})
     (tmp_path / "cleaning_pipeline.json").write_text(json.dumps(record))
     man = json.loads((tmp_path / f"{SID}.json").read_text())
     man["cleaning_pipeline_sha256"] = _sha(tmp_path / "cleaning_pipeline.json")
