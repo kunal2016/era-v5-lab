@@ -48,8 +48,12 @@ python teams/09-evaluation/harness_lab/run_lab_ckpt.py --run-dir <remote_root>/<
   rule of 6 Dec). The flags are in `table_args.py`; `minibench_lab.py` (and `minibench_gguf.py`), `rollout_scorer.py`
   (it passes them to `minibench_lab.py`) and `verify_bpb_scorer.py` take them too. A folder is named by Team 5's
   `table_file_sha256` (the sha256 of its `byte_table.sha256` text) and `duplicate_rows_sha256`; the run manifest's pins
-  are compared with both, and a run that records no `duplicate_rows_sha256` gets a "not checked" note. Tests:
-  `tests/test_scorers_plain_folder.py` (16, CPU, about 15 s), `tests/test_table_args.py`; log
+  are compared with both, and a run that records no `duplicate_rows_sha256` gets a "not checked" note. After those
+  checks, `lm_eval_lab.py` and `minibench_lab.py` (so also `minibench_gguf.py`, `rollout_scorer.py` and Team 12's
+  `minibench_vllm.py`) stop on a vocabulary above p1536's 131,072 ids, before any export: they encode benchmark text
+  with the tokenizer.json, which does not give the production encoder's ids there (the rule of `val_bpb.py` and
+  `verify_bpb_scorer.py`, #1563). Final-dictionary checkpoints are not scored until they encode with the production
+  encoder. Tests: `tests/test_scorers_plain_folder.py` (32, CPU, about 2 min), `tests/test_table_args.py`; log
   `../val_bpb/logs/scorers_plain_folder_cpu.log`.
 - **The run's manifest.json:** checked before the export.
   - With `--team5-run`, it is the folder's own `manifest.json`. The model map from `--model-config` must equal its
