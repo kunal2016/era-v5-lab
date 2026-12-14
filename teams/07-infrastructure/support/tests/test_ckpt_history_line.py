@@ -228,6 +228,24 @@ class HistoryTests(unittest.TestCase):
         self.assertIsInstance(line["time"], float)
         self.assertEqual([c["step"] for c in ck.commits()], [2, LOST])
 
+    def test_repeated_restarts_do_not_add_the_line_twice(self):
+        """A restart storm restores the same lost-line step again and again: the first adds its commits.jsonl
+        line, every later one finds it and adds nothing. Without the repair's check of the history first, each
+        restart would append the restore point once more, skewing retention's keep count and --from-step."""
+        saved(self.tmp, fail_tries=ckpt_mod.HISTORY_TRIES)
+        events = os.path.join(self.tmp, "events3")
+        for i in (2, 3):
+            with mock.patch.dict(os.environ, {"V5_EVENTS_DIR": events, "V5_ASYNC_SAVE": "0"}):
+                ck = Checkpointer("h", os.path.join(self.tmp, f"nvme{i}"), os.path.join(self.tmp, "store"),
+                                  seed=SEED)
+                model, optim, loader, probe = tiny_state()
+                info = ck.restore(model, optim, loader, probe)
+                self.assertEqual(info["step"], LOST)
+        self.assertEqual([c["step"] for c in ck.commits()], [2, LOST])
+        self.assertEqual(ck._history_pending, [])
+        repaired = [e for e in read_all(events) if e["event"] == "checkpoint.history_repaired"]
+        self.assertEqual([(e["step"], e["by"]) for e in repaired], [(LOST, "restore")])
+
     def test_a_repair_that_fails_does_not_stop_the_restore(self):
         saved(self.tmp, fail_tries=ckpt_mod.HISTORY_TRIES)
         events = os.path.join(self.tmp, "events2")
