@@ -52,6 +52,7 @@ import math
 import os
 import platform
 import sys
+import tempfile
 import time
 from contextlib import contextmanager, nullcontext
 from importlib import metadata
@@ -471,6 +472,20 @@ def text_bytes(path: Path) -> bytes:
     """A text file's bytes with LF line endings: what git stores, so a Windows checkout with core.autocrlf=true
     gives the same sha256 as Linux."""
     return path.read_bytes().replace(b"\r\n", b"\n")
+
+
+def atomic_write(path: Path, raw: bytes) -> None:
+    """Write through a temporary file in the same folder, then os.replace: a reader finds the old file or the whole new
+    one, never a part. minibench_lab imports it from here (minibench_gguf.py and Team 12's minibench_vllm.py import it
+    from minibench_lab)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        tmp = Path(stream.name)
+        stream.write(raw)
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 class Team5Scorer:
