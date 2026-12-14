@@ -18,7 +18,7 @@ import hashlib
 import json
 import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ADAPTERS = Path("teams/10-post-training/adapters")
 MANIFEST = "PACKAGE_MANIFEST.json"
@@ -62,7 +62,15 @@ def _operational(source) -> tuple[str, dict]:
 
 
 def _pre(checks_dir) -> str:
-    return f"{checks_dir.strip(chr(47))}/" if checks_dir else ""
+    """The checks folder as a path prefix inside the ONE package root. A relative folder only: assemble writes there, and verify takes the value from
+    the package's own manifest, so an absolute path or a `..` part would put the runner outside the package and let verify pass a package with none in it."""
+    if not checks_dir:
+        return ""
+    text = str(checks_dir)
+    p = PurePosixPath(text)
+    if "\\" in text or p.is_absolute() or not p.parts or ".." in p.parts:
+        raise SystemExit(f"checks_dir {text!r}: must be a relative folder inside the package (no absolute path, no '..' part)")
+    return f"{p.as_posix()}/"
 
 
 def assemble(source, out, table, sidecar, launcher: bool = False, checks_dir: str = "") -> dict:
@@ -110,7 +118,10 @@ def verify(source, package) -> list[dict]:
         return [{"file": MANIFEST, "kind": "missing", "problem": "missing: the package has no manifest, so it was not generated from a source snapshot"}]
     manifest = json.loads(mp.read_text(encoding="utf-8"))
     bad = []
-    pre = _pre(manifest.get("checks_dir", ""))
+    try:
+        pre = _pre(manifest.get("checks_dir", ""))
+    except SystemExit as e:
+        return [{"file": MANIFEST, "kind": "checks_dir", "problem": str(e)}]
     for rel0, name in GENERATED.items():
         rel = pre + rel0
         want_src = "launch_checks.py" if (manifest.get("runner") == "launcher" and name == "run_checks.py") else name

@@ -26,9 +26,10 @@ class AsyncFailure(unittest.TestCase):
     def run_failing_final(self, root, join_first=True):
         from ckpt.ckpt import Checkpointer
         real_save, real_upload = Checkpointer.save, Checkpointer._upload_and_commit
-        gate, seen = threading.Event(), {}
+        gate, seen, uploads = threading.Event(), {}, []
 
         def upload(self, step, *a, **kw):
+            uploads.append(threading.current_thread())     # the patch names the thread after `upload`, so it is kept here to be joined
             if step == 1:
                 gate.wait(30)
             return real_upload(self, step, *a, **kw)
@@ -51,9 +52,8 @@ class AsyncFailure(unittest.TestCase):
                 return error, seen
             finally:
                 gate.set()
-                for thread in threading.enumerate():       # let a held upload finish before the folder is removed
-                    if thread is not threading.current_thread() and "_upload_and_commit" in thread.name:
-                        thread.join(30)
+                for thread in uploads:                     # let a held upload finish before the folder is removed
+                    thread.join(30)
         return None, seen
 
     def events(self, root):
