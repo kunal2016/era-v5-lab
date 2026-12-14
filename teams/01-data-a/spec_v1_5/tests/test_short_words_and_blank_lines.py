@@ -4,8 +4,10 @@
   clean job then failed the whole part. Such a document has no long repeated word, so it is now kept. The count uses
   Counter, which reads the page once, where words.count(w) read it again for every distinct word.
 - DA-E1-001 (code-go): the marker pattern began ^\\s*(...)?\\s*. \\s also matches a newline, so in a run of n blank
-  lines the pattern tried about n**3 / 6 ways before it failed. [^\\S\\n]* stays on one line. It finds the same files: a
-  match across blank lines also matches from the marker's own line, and the rule only asks whether there is a match.
+  lines the pattern tried about n**3 / 6 ways before it failed. [^\\S\\n]* stays on one line, and the second one comes
+  only after a comment opener, so a long line of spaces is not split every way either (Team 1, review on #1974). It
+  finds the same files: a match across blank lines also matches from the marker's own line, and the rule only asks
+  whether there is a match.
 
 The references below are the two rules as they were at cleaner pin 89c44448 (#1849). The pinned cleaner must agree with
 them on hand-made edge cases and on random text, and must neither raise nor stall on the two cases. All text is made
@@ -172,3 +174,13 @@ def test_e1_a_long_run_of_blank_lines_is_cleaned_at_once(e1, blank):
     start = time.perf_counter()
     assert (e1(after), e1(before)) == ("keep", "keep")
     assert time.perf_counter() - start < 10   # at pin 89c44448 the first takes minutes
+
+
+@pytest.mark.parametrize("space", [" ", "\t"])
+def test_e1_a_long_line_of_spaces_is_cleaned_at_once(e1, space):
+    # Over 4,000 characters before the package clause, so the rule reads the first 40 lines, of any length. With no
+    # comment opener, two [^\S\n]* side by side would split the line every way: 16,000 spaces took about 17 s.
+    text = space * 16000 + "\n" + "x := 1\n" * 10 + "package main\nfunc main() {}\n"
+    start = time.perf_counter()
+    assert e1(text) == "keep"
+    assert time.perf_counter() - start < 5

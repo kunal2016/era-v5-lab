@@ -589,11 +589,11 @@ def _code_e1_001():
     SOURCE = "code-go"  # pack whose medicine this came from
     import re
 
-    # #1952: [^\S\n]* in place of \s*, so the pattern no longer splits a run of blank lines every way (about n**3 / 6
-    # steps). It finds the same files: a match across blank lines also matches from the marker's own line, and only
-    # whether _GEN.search() finds a match is used.
+    # #1952: [^\S\n]* in place of \s*, and the second one only after a comment opener. So the pattern no longer splits a
+    # run of blank lines (about n**3 / 6 steps), or a long line of spaces, every way. It finds the same files: a match
+    # across blank lines also matches from the marker's own line, and only whether _GEN.search() finds a match is used.
     _GEN = re.compile(
-        r"(?im)^[^\S\n]*(?://|/\*|\*)?[^\S\n]*(?:"
+        r"(?im)^[^\S\n]*(?:(?://|/\*|\*)[^\S\n]*)?(?:"
         r"code generated\b|"
         r"auto-?generated|"
         r"由\w*自动生成|"
