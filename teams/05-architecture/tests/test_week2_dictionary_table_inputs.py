@@ -8,7 +8,9 @@ separate change (the signed config_v1.yaml, TSAI's sign-off); this file tests on
 
     python -m pytest teams/05-architecture/tests/test_week2_dictionary_table_inputs.py -q
 """
+import hashlib
 import io
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -17,9 +19,12 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from tokenizers import Tokenizer, models
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "harness"))
 import train_week2  # noqa: E402
+from week2.artifacts import plain_table_listing, sha256  # noqa: E402
+from test_week2_artifacts_plain_table import PIECES, REPEATS, ROWS, write_duplicate_rows, write_plain_table  # noqa: E402
 from test_week2_model import fixture  # noqa: E402
 
 
@@ -86,6 +91,69 @@ class DictionaryTableInputsTests(unittest.TestCase):
                 self.run_trainer(root, folder)
         self.assertEqual(failure.exception.code, 2)
         self.assertIn("--duplicate-rows", err.getvalue())
+
+
+class DictionaryFilesReachTheLoaderTests(unittest.TestCase):
+    """The trainer's dictionary inputs end to end, on real files, with nothing of the loader replaced: the same flags
+    mainrun.sbatch forwards (#1866: --byte-table and --duplicate-rows, tested there) carry a tiny plain byte table
+    folder (#1510's three files), its duplicate_rows.tsv and a tokenizer.json through train_week2.py to Artifacts,
+    which reads them, and the run's manifest.json records the table it loaded (Team 5's ask on #1867).
+
+    The table is test_week2_artifacts_plain_table's ten rows, two of them repeats (5 -> 0, 9 -> 1). The only patches
+    are the config (a ten-id smoke model) and the tokenizer release pin, which has to name this stand-in file."""
+
+    def write_dictionary(self, root):
+        folder, tsv, tok = root / "byte_table", root / "duplicate_rows.tsv", root / "tokenizer.json"
+        write_plain_table(folder, list(ROWS))
+        write_duplicate_rows(tsv, REPEATS)
+        tokenizer = Tokenizer(models.WordLevel(dict(PIECES), unk_token="c"))
+        tokenizer.add_special_tokens(["<|begin_of_text|>", "<|pad|>"])
+        tokenizer.save(str(tok))
+        return folder, tsv, tok
+
+    def run_trainer(self, root, vocab_size, pos_dim, folder, tsv, tok):
+        cfg, _, _ = fixture()
+        cfg["model"]["vocab_size"] = vocab_size
+        cfg["model"]["ke_max_pos"] = pos_dim
+        train, heldout, out = root / "train.jsonl", root / "heldout.jsonl", root / "out"
+        # The stand-in tokenizer has no pre-tokenizer, so a document is one piece; the loader checks that the
+        # table's bytes rebuild each text exactly.
+        train.write_text('{"text":"ab"}\n{"text":"a"}\n{"text":"c"}\n{"text":"ab"}\n', encoding="utf8")
+        heldout.write_text('{"text":"b"}\n', encoding="utf8")   # no document in common with train (the overlap check)
+        argv = ["train_week2.py", "--config", "smoke.yaml", "--tokenizer", str(tok), "--byte-table", str(folder),
+                "--duplicate-rows", str(tsv), "--train-data", str(train), "--heldout-data", str(heldout),
+                "--eval-batch-tokens", "64", "--smoke", "--smoke-steps", "1", "--no-checkpoint", "--out", str(out)]
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(train_week2, "load_runtime", return_value=cfg),
+            patch.dict(train_week2.TOKENIZER_RELEASES, {"v0": sha256(tok)}),
+        ):
+            train_week2.main()
+        return json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+
+    def test_the_manifest_records_the_dictionary_table_the_trainer_loaded(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder, tsv, tok = self.write_dictionary(root)
+            manifest = self.run_trainer(root, len(ROWS), 32, folder, tsv, tok)
+            artifacts = manifest["artifacts"]
+            self.assertEqual(artifacts["vocab_size"], len(ROWS))
+            self.assertEqual(artifacts["pos_dim"], 32)
+            self.assertEqual(artifacts["duplicate_rows_sha256"], sha256(tsv))
+            self.assertEqual(artifacts["tokenizer_sha256"], sha256(tok))
+            listing = plain_table_listing(folder, len(ROWS)).encode("ascii")
+            self.assertEqual(artifacts["table_file_sha256"], hashlib.sha256(listing).hexdigest())
+            self.assertEqual(artifacts["bos_id"], PIECES["<|begin_of_text|>"])
+            self.assertEqual(artifacts["pad_id"], PIECES["<|pad|>"])
+
+    def test_a_config_vocabulary_that_is_not_the_tables_row_count_stops_the_run_by_id_count(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder, tsv, tok = self.write_dictionary(root)
+            with self.assertRaises(ValueError) as refused:
+                self.run_trainer(root, len(ROWS) + 1, 32, folder, tsv, tok)
+            self.assertIn("table shape", str(refused.exception))   # Artifacts refuses the row count before any step
+            self.assertFalse((root / "out" / "manifest.json").exists())
 
 
 if __name__ == "__main__":
