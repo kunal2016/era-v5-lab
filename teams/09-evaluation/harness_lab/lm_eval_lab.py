@@ -38,6 +38,10 @@ The tokenizer and table, and every Team 5 file this process loaded, must be the 
 scored. With no run manifest.json (an arm YAML or a model
 map), the scores are written with a note that this was not checked.
 
+Next to the result file, <result>.guard.json (written first) keeps what the log line GUARD prints (pooled freeze-set
+accuracy, the floor, complete) and LabLM's counts per task group: encode fallbacks, and truncated requests (longer than
+the model's block, so cut from the left). The v1 records do not carry them: Team 8's load_jsonl.py drops unknown fields.
+
 Firewall (firewall/eval_firewall.md, section 3): with --offline it needs no network, reads only its inputs, never logs
 samples or prompts, and writes scores only. Token ids are cached in memory for one process and never written.
 """
