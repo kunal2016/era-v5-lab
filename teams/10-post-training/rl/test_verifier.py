@@ -716,3 +716,18 @@ def test_js_invalid_completions_score_zero(completion):
 
     score, info = entry.reward(JS_ENV, completion, sandbox="process")
     assert score == 0.0 and info["reward"] == 0.0
+
+
+def test_cli_without_docker_says_what_to_do_and_scores_nothing(tmp_path, monkeypatch, capsys):
+    """A docker run with no docker on PATH exits 2 with a message, prints no reward and runs nothing (fails closed)."""
+    ran = []
+    monkeypatch.setattr(v.shutil, "which", lambda name: None)
+    monkeypatch.setattr(v, "reward", lambda *a, **k: ran.append("reward") or {"reward": 1})
+    monkeypatch.setattr(v, "check_task", lambda *a, **k: ran.append("check_task") or [])
+    f = tmp_path / "c.txt"
+    f.write_text(fence(CORRECT))
+    assert v.main(["--reward", str(TASK), str(f)]) == 2
+    assert v.main(["--check-task", str(TASK), "--sandbox", "docker"]) == 2
+    out = capsys.readouterr()
+    assert ran == [] and out.out == "" and out.err.count("docker not found on PATH") == 2 and "--sandbox process" in out.err
+    assert v.main(["--check-task", str(TASK)]) == 0 and ran == ["check_task"]     # process needs no docker

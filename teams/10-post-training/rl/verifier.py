@@ -338,6 +338,18 @@ def check_task(task_dir: Path | str, sandbox: str = "process") -> list[str]:
     return problems
 
 
+NO_DOCKER = ("docker not found on PATH, so nothing was scored. Install docker, or pass --sandbox process for trusted "
+             "code only (the process sandbox can read the task folder).")
+
+
+def docker_missing(sandbox) -> bool:
+    """The CLI's check before a docker run: say what to do instead of ending in a traceback. Fails closed."""
+    if sandbox == "docker" and shutil.which("docker") is None:
+        print(NO_DOCKER, file=sys.stderr)
+        return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--reward", nargs=2, metavar=("TASK_DIR", "COMPLETION_FILE"))
@@ -350,10 +362,16 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.reward:
         task_dir, comp = args.reward
-        print(json.dumps(reward(task_dir, Path(comp).read_text(encoding="utf-8"), args.sandbox or "docker")))
+        sandbox = args.sandbox or "docker"
+        if docker_missing(sandbox):
+            return 2
+        print(json.dumps(reward(task_dir, Path(comp).read_text(encoding="utf-8"), sandbox)))
         return 0
     if args.check_task:
-        problems = check_task(args.check_task, args.sandbox or "process")
+        sandbox = args.sandbox or "process"
+        if docker_missing(sandbox):
+            return 2
+        problems = check_task(args.check_task, sandbox)
         print("\n".join(problems) if problems else "task OK")
         return 1 if problems else 0
     ap.error("give --reward or --check-task")
