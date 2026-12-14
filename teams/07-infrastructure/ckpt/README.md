@@ -381,7 +381,7 @@ Result today: all pass on the folder store and against the S3 emulator.
 
 ## 11. Metrics to watch
 
-Full list with LOW / MEDIUM / HIGH thresholds: CK-01 … CK-20 in
+Full list with LOW / MEDIUM / HIGH thresholds: CK-01 … CK-21 in
 [metrics_catalog.md](../support/docs/metrics_catalog.md). These page someone immediately (HIGH):
 
 | ID | Metric | HIGH when | What to do |
@@ -395,6 +395,7 @@ Full list with LOW / MEDIUM / HIGH thresholds: CK-01 … CK-20 in
 | CK-08 | save stall | ≥ 5% of interval | Team 06: GPU-to-host copy too slow |
 | CK-13 | restore time | ≥ 30 min | S3 throughput or checkpoint size |
 | CK-15 | protected checkpoint missing | any | check retention and replication |
+| CK-21 | a save started, not committed or failed | ≥ 1200 s | the save hangs (after the last step, the final save): check the store; if the job does not end, `scancel` and submit again |
 
 ---
 

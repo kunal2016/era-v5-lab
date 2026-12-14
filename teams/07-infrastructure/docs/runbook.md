@@ -573,6 +573,7 @@ sleeps on purpose; rank 0 must stop about 20 s after the timeout and leave a tra
 | every commit fails | `CheckpointError` | 78, held | section 12.3 | CK-06 |
 | save cut before its commit (no `MANIFEST.json`, or no pointer names it) | the COMPLETE rule (section 2) | it is not a checkpoint, never a candidate | nothing | - |
 | a save that never finished (`UploadTimeout`, `nvme_full`) | the save path | not committed; training continues unprotected | fix the store or disk before the next save | CK-03 |
+| a save that hangs: `checkpoint.started` and neither a commit nor a failure (after the last step, the final save) | nothing in the save path; `metrics/watch.py` measures it to the clock | nothing is committed; the job keeps its nodes until it ends | check the store; if the job does not end, `scancel` it and submit it again with the same `RUN_ID` | CK-21 |
 
 A fallback costs one interval more of steps run again. It does **not** lose steps from the run, as long as the
 older commit is COMPLETE.

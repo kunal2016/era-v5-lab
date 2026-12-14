@@ -257,7 +257,7 @@ ids to the skip list, and continues on a new branch. The run can therefore be re
 
 ### 10. Metrics
 
-All checkpoint metrics, with LOW / MEDIUM / HIGH thresholds, are in `metrics/catalog.yaml` (CK-01 … CK-20)
+All checkpoint metrics, with LOW / MEDIUM / HIGH thresholds, are in `metrics/catalog.yaml` (CK-01 … CK-21)
 and in [metrics_catalog.md](../support/docs/metrics_catalog.md). The ones that page immediately (HIGH):
 
 | ID | Metric | HIGH when |
@@ -271,6 +271,7 @@ and in [metrics_catalog.md](../support/docs/metrics_catalog.md). The ones that p
 | CK-08 | Save stall | ≥ 5% of the interval |
 | CK-13 | Restore time | ≥ 30 min |
 | CK-15 | Protected checkpoint missing | any |
+| CK-21 | A save started and neither committed nor failed | ≥ 1200 s |
 
 Targets: mean work lost ≤ interval/2 + stall; RTO ≤ 15 min; commit latency ≤ 10 min; stall ≤ 2% of interval;
 0 restores from an uncommitted checkpoint; export probe bit-equal.
