@@ -15,6 +15,9 @@ shards:
   pad_id: 130726                     # input on padding positions: in the reserved block 130,725-131,071 (no shard id)
   verify: full                       # size | full (full also hashes every .bin; once per shard with index_cache_dir)
   missing: error                     # error | renormalise (renormalise only for partial sample sets; logged)
+  # Pins of the shard set (optional; the main run, V5_PRODUCTION=1, needs at least one). PLACEHOLDER until the release:
+  # shard_list_sha256: <sha256>     # #1928: Data A's leak_summary.json sets.train.shard_list_sha256 for the release
+  # catalog_sha256: <sha256>        # #1950: also each shard's index, counts and labels (the loader's catalog)
 
 stages:                              # one stage; seq_len from config (V4: 4096 x 32; 8k planned)
   - {from_batch: 0, seq_len: 4096, rows: 32, mtp_depths: 3}   # mtp_depths: the model's MTP depths D (Trainer batch

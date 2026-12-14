@@ -7,13 +7,18 @@ sees another shard list and is refused, but by then the run has trained on the p
 
 `shards.shard_list_sha256` (optional) pins the shard list (the loader's `manifest`, the same value as Data A's
 leak_summary.json `sets.train.shard_list_sha256`). The loader refuses at start when the committed shards give another.
-Without the key nothing changes. CPU only, no download.
+`shards.catalog_sha256` (optional, #1950) pins the loader's catalog: the shard list plus each shard's index, counts and
+labels, so the same payloads with other document boundaries are refused at the first start too. The main run
+(V5_PRODUCTION=1, Team 7's part of #1928) must set at least one. Without the keys and outside the main run nothing
+changes. CPU only, no download.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import shutil
+
+import numpy as np
 from pathlib import Path
 
 import pytest
@@ -121,3 +126,67 @@ def test_an_unknown_shards_key_is_still_refused(tmp_path):
     cfg["shards"]["shard_list"] = "x"
     with pytest.raises(ValueError, match="unknown \\['shard_list'\\]"):
         ml.MixtureLoader(cfg)
+
+
+def merge_two_documents(root):
+    """One train shard with its first two documents made one: the same payload, another index (other boundaries)."""
+    m_path = next(p for p in sorted(root.glob("*-train-*.json")) if json.loads(p.read_text())["doc_count"] >= 2)
+    m = json.loads(m_path.read_text())
+    idx_path = root / m["index_uri"]
+    idx = np.load(idx_path)
+    np.save(idx_path, np.delete(idx, 1))
+    m["index_sha256"] = hashlib.sha256(idx_path.read_bytes()).hexdigest()
+    m["doc_count"] -= 1
+    m_path.write_text(json.dumps(m, indent=1))
+
+
+def pinned(c, key, value):
+    cfg = c.config(rows=4, seq_len=64)
+    cfg["shards"][key] = value
+    return ml.MixtureLoader(cfg)
+
+
+def test_a_catalog_pin_opens_its_release_and_refuses_another(tmp_path):
+    """#1950: release B has the same packs and pins as A, other documents."""
+    a, b = Corpus(tmp_path / "a", seed=0), Corpus(tmp_path / "b", seed=1)
+    cat_a = ml.MixtureLoader(a.config(rows=4, seq_len=64)).catalog
+    assert pinned(a, "catalog_sha256", cat_a).catalog == cat_a
+    with pytest.raises(ValueError, match="shards.catalog_sha256 pins") as e:
+        pinned(b, "catalog_sha256", cat_a)
+    assert cat_a in str(e.value)
+
+
+def test_only_the_catalog_pin_refuses_the_same_payloads_with_another_index(tmp_path):
+    """#1950: what the catalog adds to the shard list. Both open on A; after two documents are made one, the shard
+    list (payloads only) still opens and the catalog refuses."""
+    a = Corpus(tmp_path / "a")
+    plain = ml.MixtureLoader(a.config(rows=4, seq_len=64))
+    shard_list, catalog = plain.manifest, plain.catalog
+    merge_two_documents(a.root)
+    assert pinned(a, "shard_list_sha256", shard_list).manifest == shard_list
+    with pytest.raises(ValueError, match="shards.catalog_sha256 pins"):
+        pinned(a, "catalog_sha256", catalog)
+
+
+def test_the_catalog_pin_does_not_change_the_batches_or_the_config_hash(tmp_path):
+    c = Corpus(tmp_path / "corpus")
+    plain = ml.MixtureLoader(c.config(rows=4, seq_len=64))
+    both = c.config(rows=4, seq_len=64)
+    both["shards"].update(shard_list_sha256=plain.manifest, catalog_sha256=plain.catalog)
+    pinned_loader = ml.MixtureLoader(both)
+    assert pinned_loader.config_sha256 == plain.config_sha256
+    assert all(bool((pinned_loader.next() == plain.next()).all()) for _ in range(3))
+
+
+def test_the_main_run_needs_a_pin(tmp_path, monkeypatch):
+    """#1928, Team 7's part: V5_PRODUCTION=1 (the main run, as for the checkpoint pins) refuses a stage config that
+    pins no shard set, before any shard is read. Either pin is enough. Outside the main run nothing changes."""
+    c = Corpus(tmp_path / "corpus")
+    plain = ml.MixtureLoader(c.config(rows=4, seq_len=64))
+    monkeypatch.setenv("V5_PRODUCTION", "1")
+    with pytest.raises(ValueError, match="V5_PRODUCTION=1 .*must pin the shard set"):
+        ml.MixtureLoader(c.config(rows=4, seq_len=64))
+    assert pinned(c, "shard_list_sha256", plain.manifest).manifest == plain.manifest
+    assert pinned(c, "catalog_sha256", plain.catalog).catalog == plain.catalog
+    monkeypatch.setenv("V5_PRODUCTION", "0")
+    assert ml.MixtureLoader(c.config(rows=4, seq_len=64)).manifest == plain.manifest

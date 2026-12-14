@@ -247,6 +247,12 @@ class MixtureLoader:
         self._stage_starts = [stage.from_batch for stage in self.stages]
 
         shard_cfg = check_keys(cfg["shards"], SHARD_KEYS, "shards", optional=SHARD_OPTIONAL)
+        if os.environ.get("V5_PRODUCTION") == "1" and not any(shard_cfg.get(k) for k in SHARD_OPTIONAL):
+            # #1928, Team 7's part: the main run (V5_PRODUCTION=1, as for the checkpoint pins) must name the shard set it
+            # trains on. Checked before any shard is read, so the hold costs nothing.
+            raise ValueError("V5_PRODUCTION=1 (the main run): the stage config must pin the shard set it trains on, with "
+                             "shards.shard_list_sha256 (Data A's leak_summary.json lists it as sets.train.shard_list_sha256) "
+                             "or shards.catalog_sha256 (the loader's catalog), or both")
         roots = [resolve_path(r, base, "shards.roots") for r in shard_cfg["roots"]]
         tok_sha, self.eos = str(shard_cfg["tokenizer_sha256"]), int(shard_cfg["eos_id"])
         self.dictionary_sha256 = str(shard_cfg["dictionary_sha256"])
@@ -263,6 +269,14 @@ class MixtureLoader:
                              "hold another release. Wait for the release's last part, or pin the shard list you mean to "
                              "train on (Data A's leak_summary.json lists it as sets.train.shard_list_sha256)")
         self.catalog = catalog_sha256(shards)     # LD-005: payload, index, counts, ids and labels of every shard
+        catalog_pin = shard_cfg.get("catalog_sha256")
+        if catalog_pin is not None and str(catalog_pin) != self.catalog:
+            # #1950: the catalog pins more than the shard list: each shard's index, counts and labels too, so the same
+            # payloads with other document boundaries or labels are refused at the first start, not only on a resume.
+            raise ValueError(f"shards.catalog_sha256 pins {catalog_pin}, but the {len(shards)} committed shards in "
+                             f"shards.roots give the catalog {self.catalog}: the roots hold another release, or a shard's "
+                             "index, counts or labels changed. Point shards.roots at the release you mean, or pin its "
+                             "catalog (the loader's catalog, in its composition log header and its saved state)")
         self.tables = doc_tables(shards, self.cache)
         self.drop_list, drop_sha, drop_notes = None, None, []
         if cfg.get("drop_list") is not None:          # per-document drop list (dedup remove list): docs left out
