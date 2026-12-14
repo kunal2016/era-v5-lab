@@ -42,6 +42,22 @@ def ntokens(tok, text):
     return len(tok.encode(text, add_special_tokens=False).ids)
 
 
+def _batch_ntokens(tok, texts):
+    """Count tokens per text in a batch, matching individual ntokens() even when dynamic padding is enabled."""
+    if not texts:
+        return []
+    pad = getattr(tok, "padding", None)
+    if pad is None:
+        return [len(enc.ids) for enc in tok.encode_batch(texts, add_special_tokens=False)]
+    if pad.get("length") is None and pad.get("pad_to_multiple_of") is None:
+        tok.no_padding()
+        try:
+            return [len(enc.ids) for enc in tok.encode_batch(texts, add_special_tokens=False)]
+        finally:
+            tok.enable_padding(**pad)
+    return [ntokens(tok, text) for text in texts]
+
+
 def _char_boundary(data, cut):
     """Move `cut` back to the start of a UTF-8 character."""
     while 0 < cut < len(data) and (data[cut] & 0xC0) == 0x80:
@@ -148,8 +164,8 @@ def measure(texts, slices, tokenizers, window, limit=4096, budget=None):
             norm = tok.normalizer.normalize_str(text) if tok.normalizer else text
             ids = tok.encode(text, add_special_tokens=False).ids
             windows = len(range(0, len(ids), window))  # as Team 5's DocumentWindows
-            fixed_tokens = [len(enc.ids) for enc in tok.encode_batch(fixed, add_special_tokens=False)]
-            fitted_tokens = [len(enc.ids) for enc in tok.encode_batch(fitted, add_special_tokens=False)]
+            fixed_tokens = _batch_ntokens(tok, fixed)
+            fitted_tokens = _batch_ntokens(tok, fitted)
             r.update(docs=1, raw_bytes=raw, normalized_bytes=len(norm.encode("utf-8")),
                      docs_changed_by_normalizer=int(norm != text), tokens=len(ids),
                      docs_over_window=int(len(ids) > window), context_resets=max(windows - 1, 0),
@@ -204,9 +220,9 @@ def check_segmentation(path, docs, tokenizers, eval_file_sha256=None):
             all_pieces.append(piece)
             piece_meta.append((row["id"], i))
     counts_by_label = {
-        label: [len(enc.ids) for enc in tok.encode_batch(all_pieces, add_special_tokens=False)]
+        label: _batch_ntokens(tok, all_pieces)
         for label, tok in tokenizers.items()
-    } if all_pieces else {label: [] for label in tokenizers}
+    }
     failures, warnings = [], []
     for idx, (doc_id, i) in enumerate(piece_meta):
         for label in tokenizers:
