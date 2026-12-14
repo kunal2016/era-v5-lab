@@ -501,3 +501,20 @@ def test_a_dictionary_shards_pins_are_sha256_hex(tmp_path, pins, fails):
 def test_a_tokenizer_shard_has_no_pin_form_check(tmp_path):
     write_shard(tmp_path)
     assert PIN_FORM_CHECK not in [r["check"] for r in cs.run_checks(tmp_path, SID)]
+
+
+TRANSLATED_ID_CHECK = "translation_provenance is translated for a translated pack id"
+
+
+@pytest.mark.parametrize("fields,fails", [({"pack_id": "ind-hi-sangraha-s", "translation_provenance": "native"}, True),
+                                          ({"pack_id": "en-translated-web", "translation_provenance": "native"}, True),
+                                          ({"pack_id": "ind-hi-sangraha-s", "translation_provenance": "translated"}, False)])
+def test_a_translated_pack_id_needs_translated(tmp_path, fields, fails):
+    """pack_table.translation_provenance: an id with "translated" or a Sangraha synthetic (-sangraha-s) is translated."""
+    assert (TRANSLATED_ID_CHECK in failed_checks(tmp_path, fields)) == fails
+
+
+def test_a_pack_id_that_says_nothing_has_no_translated_id_check(tmp_path):
+    """code-go: only the source list could make it translated, and the auditor does not read the source list."""
+    write_shard(tmp_path)
+    assert TRANSLATED_ID_CHECK not in [r["check"] for r in cs.run_checks(tmp_path, SID)]

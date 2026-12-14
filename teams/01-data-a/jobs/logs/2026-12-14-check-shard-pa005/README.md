@@ -23,32 +23,36 @@ What changed:
     - `programming_language` is the one value the writer writes from the manifest's own `capability_lane` and
       `language` (`programming_language_of`): the `language` of a code pack; null for a code pack in more than one
       language (`language` is `code`) and for a pack that is not code;
-    - `translation_provenance` is `native` or `translated`.
+    - `translation_provenance` is `native` or `translated`, and `translated` when the pack id says so (it holds
+      "translated" or ends in `-sangraha-s`, as `pack_table.translation_provenance` reads it). A pack the source list
+      marks translated is not checked: the auditor does not read the source list.
 - **`tests/audit/test_check_shard.py`:** the fixture's code-go shard sets `programming_language` to `go`, as the writer
-  does. 19 new cases:
+  does. 23 new cases:
   - the values the writer writes pass: a pack that is not code, a code pack in more than one language, a translated pack;
   - values it never writes fail: a language on a pack that is not code; another language, or null, on a code-go pack;
     a language on a code pack in more than one language; an empty `programming_language`; a null or unknown
     `translation_provenance`;
   - a manifest from before PA-005 fails only "all template fields present";
   - the dictionary pins pass as a pair and fail alone; a truncated, upper-case or non-string pin fails the form check;
-    a tokenizer shard has no form check.
+    a tokenizer shard has no form check;
+  - a translated pack id (`ind-hi-sangraha-s`, an id with "translated") fails with `native` and passes with
+    `translated`; a pack id that says neither (code-go) has no such check.
 
 The runs were on one laptop, CPU, Python 3.12.10 (pytest 9.1.1, numpy 2.4.3, pyarrow 23.0.1, torch 2.13.0), on this
 branch from main at `83af1b61`.
 
 | Run | Result | Time |
 |---|---|---:|
-| `test_check_shard.py` with main's `check_shard.py` and template ([`before.txt`](before.txt)) | 29 failed, 41 passed: the rollover test, 15 of the 19 new cases, and 13 tests whose shard now carries the two PA-005 fields, as the writer's do | 10.53 s |
-| `tests/audit` with the fix ([`tests.txt`](tests.txt)) | 221 passed, 1 failed | 15.82 s |
+| `test_check_shard.py` with main's `check_shard.py` and template ([`before.txt`](before.txt)) | 31 failed, 43 passed: the rollover test, 17 of the 23 new cases, and 13 tests whose shard now carries the two PA-005 fields, as the writer's do | 12.77 s |
+| `tests/audit` with the fix ([`tests.txt`](tests.txt)) | 225 passed, 1 failed | 18.55 s |
 | `shards/tests`, which use `verify_shards.py` and the template ([`tests_shards.txt`](tests_shards.txt)) | 724 passed, 4 skipped, 0 failed | 1255.92 s |
 | `pipeline/tests` ([`tests_pipeline.txt`](tests_pipeline.txt)) | 1107 passed, 11 skipped, 2 xfailed, 0 failed | 505.50 s |
-| end to end, cold start: `check_shard.py` folder mode on the rollover test's shards ([`e2e_run.log`](e2e_run.log)) | 6 shards: 336 PASS, 12 FAIL, 12 NOT CHECKED; the map: 30 PASS | real 0.67 s |
+| end to end, cold start: `check_shard.py` folder mode on the rollover test's shards ([`e2e_run.log`](e2e_run.log)) | 6 shards: 336 PASS, 12 FAIL, 12 NOT CHECKED; the map: 30 PASS | real 0.60 s |
 
 - The 1 failure in `tests/audit` is `test_medicine_replacement_check.py::test_the_real_report_and_the_real_sheet`. It
   fails the same way on main; this change does not touch it.
 - `shards/tests` and `pipeline/tests` give the same counts on main. They ran with this branch's template; the exact
-  `programming_language` check and the pin form check came after, and neither suite runs `check_shard.py`.
+  `programming_language`, pin form and translated pack id checks came after, and neither suite runs `check_shard.py`.
 - The end-to-end run's 12 FAIL are the two that a test run always has, on each of the 6 shards: G6's baseline tokenizer
   is not a frozen tokenizer, and the test's `clean.py` is not one in this checkout (the rollover test expects exactly
   these two). The 12 NOT CHECKED are the dedup code hashes (null: adopted) and the special ids below 130,725 (no
@@ -59,13 +63,13 @@ branch from main at `83af1b61`.
 
 | Stage | Time |
 |---|---:|
-| `check_shard.py` on 6 shards and their map, Python start included | real 0.67 s |
+| `check_shard.py` on 6 shards and their map, Python start included | real 0.60 s |
 
 - **No Python loops over rows, documents, tokens or pairs:** yes. The changed lines go over the manifest's fields, the
   two optional pairs and the two dictionary pins.
 - **Static audit** ([`grep_audit.txt`](grep_audit.txt)): no host-device sync calls. In the lines this branch changes,
-  the hits are line 55 (a comment), line 102 (the two optional pairs), line 107 (the manifest's fields) and lines
-  110-114 (the two dictionary pins).
+  the hits are line 55 (a comment), line 103 (the two optional pairs), line 108 (the manifest's fields) and lines
+  111-115 (the two dictionary pins).
 - **CUDA sync check:** TODO on CUDA (nothing here runs on a GPU).
 
 ## Commands

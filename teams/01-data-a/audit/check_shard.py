@@ -55,6 +55,7 @@ OPTIONAL_PAIRS = (LICENCE, DICTIONARY_PINS)  # each pair: both fields or neither
 NULLABLE = {"programming_language"}  # null for a pack that is not code, or code in more than one language (PA-005)
 CODE_LANGUAGE_NOT_ONE = ("code",)  # the language of a code pack in more than one language (pack_table.py)
 PROVENANCE = ("native", "translated")  # translation_provenance (PA-005)
+SANGRAHA_SYNTHETIC = "-sangraha-s"  # the pack id ending of a Sangraha synthetic (translated) pack (pack_table.py)
 
 
 def sha(path):
@@ -120,6 +121,10 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
     if "translation_provenance" in m:
         check("translation_provenance is native or translated", m["translation_provenance"] in PROVENANCE,
               " or ".join(PROVENANCE), m["translation_provenance"])
+        pack = str(m.get("pack_id"))
+        if "translated" in pack or pack.endswith(SANGRAHA_SYNTHETIC):  # the source list can mark other packs translated too
+            check("translation_provenance is translated for a translated pack id", m["translation_provenance"] == "translated",
+                  f"translated ({pack})", m["translation_provenance"])
     check("schema_version", m.get("schema_version") == "shard-v1", "shard-v1", m.get("schema_version"))
     check("format", m.get("format") == "brahmic_u32_v2+doc_index", "brahmic_u32_v2+doc_index", m.get("format"))
     check("token_dtype", m.get("token_dtype") == "uint32", "uint32", m.get("token_dtype"))
