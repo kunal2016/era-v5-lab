@@ -1667,10 +1667,10 @@ def main():
                 raise ValueError("Puzzle final token exposure or sampler differs from frozen budget")
         # Final checkpoint I/O has its own wall-time budget; the optimizer-step timer is disarmed above.
         # Arm before flushing or saving: a local DCP future can stall before any timed store call starts.
+        # External supervision stops watching training; the local final-checkpoint watchdog remains armed.
         if checkpointer is not None:
             final_watchdog = StepWatchdog(args.final_checkpoint_timeout_s, phase="final_checkpoint")
             final_watchdog.arm(completed, committed=checkpointer.last_commit_step)
-        # External supervision stops watching training; the local final-checkpoint watchdog remains armed.
         heartbeat(final=True)
         # Interrupted segments must not introduce extra validation events into resume history.
         writer.flush()
