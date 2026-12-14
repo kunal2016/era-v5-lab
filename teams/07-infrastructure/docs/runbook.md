@@ -157,6 +157,22 @@ RUN_ID=<run_id> V5_REMOTE_ROOT=<remote_root> \
   python ckpt/supervisor.py --log ./out/<run_id>/logs/supervisor.jsonl -- <trainer command>
 ```
 
+**Team 05's `train_week2.py` under the supervisor** (#1944). That trainer refuses the same command on a restart: an
+`--out` that is not empty exits 2, and `--checkpoint-at-start` exits 78 once a commit exists. Give the supervisor
+`--week2-out-root <dir>`, and leave `--out`, `--run-id`, `--checkpoint-store` and the start option out of the trainer
+command. Before each attempt the supervisor reads the start mode from the store (`job_queue.py start-mode`, as
+`mainrun.sbatch` does), adds `--checkpoint-at-start` or `--resume-committed`, `--run-id <run_id>` and
+`--checkpoint-store <remote_root>`, and gives the attempt a new `--out`: `<dir>/<run_id>/<supervisor start>.<attempt>/train`.
+A store it cannot read holds (78). A claim with no commit starts over on a restart, because the claim is the
+supervisor's own last attempt. On the first attempt it holds (78): do the check under "A claim with no commit" above,
+then start the supervisor again with `--claim-ended`.
+
+```bash
+RUN_ID=<run_id> V5_REMOTE_ROOT=<remote_root> \
+  python ckpt/supervisor.py --log ./out/<run_id>/logs/supervisor.jsonl --week2-out-root ./out -- \
+  python <path>/train_week2.py <Team 05 options>
+```
+
 | Child exits with | Supervisor does |
 |---|---|
 | `0` done | stops, exit 0 |
@@ -167,7 +183,8 @@ RUN_ID=<run_id> V5_REMOTE_ROOT=<remote_root> \
 | SIGTERM, SIGUSR1 or Ctrl-C to the supervisor | passes SIGTERM and SIGUSR1 on to the trainer (Ctrl-C as SIGTERM, because the trainer saves on SIGTERM), starts no new trainer, exits 75 |
 
 - **Log**: one JSON line per attempt in `--log` (in a job: `./out/<run_id>/logs/supervisor.jsonl`, queue rules R3)
-  with `attempt`, `rc`, `meaning`, `action`, `reason`, `seconds`, and `pointer_step` on a restart. `pointer_step`
+  with `attempt`, `rc`, `meaning`, `action`, `reason`, `seconds`, `pointer_step` on a restart, and `start_mode` and
+  `out` with `--week2-out-root`. `pointer_step`
   is what `latest.json` named when the restart was decided; the step really restored is in `restore.done`.
 - **If the supervisor itself is killed**, the child keeps running. That is safe: the next attempt claims
   `latest.json`, and the old child's next commit is refused (`FencedError`).
