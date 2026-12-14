@@ -82,12 +82,7 @@ def _is_letter_or_mark(ch):
 
 @lru_cache(maxsize=4096)
 def _is_latin_letter(ch):
-    return (
-        "A" <= ch <= "Z"
-        or "a" <= ch <= "z"
-        or "\u00c0" <= ch <= "\u024f"
-        or "\u1e00" <= ch <= "\u1eff"
-    )
+    return LATIN_LETTER.match(ch) is not None
 
 
 @lru_cache(maxsize=16384)
