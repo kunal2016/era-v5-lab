@@ -440,7 +440,9 @@ def check(clean_dir, ledger_dir, shards_dir, inventory=None, run_manifest=None, 
 
 PINS = ("tokenizer_sha256", "cleaning_pipeline_sha256", "cleaner_sha256", "cleaner_config_sha256", "f2", "f2_set_sha256")
 DICTIONARY_PINS = ("dictionary_sha256", "encoder_sha256")  # dictionary mode only (stream_v1.done_record): a p1536 part records neither
-RUN_PINS = PINS + DICTIONARY_PINS + ("script_commit",)  # one value each over every done marker of a run
+RUN_PINS = PINS + DICTIONARY_PINS  # one value each over every done marker of a run
+# script_commit is each worker's own HEAD (stream_v1.script_commit_of), so a worker restarted after a pull gives another one:
+# the report lists every commit, and it fails the run only against the approved pins (--expect-pins naming a script_commit)
 
 
 def _queue(queue):
@@ -551,7 +553,7 @@ def expected_pins(expect_file=None, run_of_record=None):
         want = {"cleaner_sha256": _read_json(cfg).get("clean_sha256"), "cleaner_config_sha256": _sha256(cfg)}
     if expect_file:
         given = _read_json(expect_file)
-        unknown = sorted(set(given) - set(RUN_PINS))
+        unknown = sorted(set(given) - set(RUN_PINS) - {"script_commit"})
         clash = sorted(k for k in given if k in want and want[k] != given[k])
         if unknown or clash:
             raise SystemExit(f"part_invariants: {expect_file}: unknown pin(s) {unknown}, or not the run of record's {clash}")
@@ -614,7 +616,8 @@ def check_store(store, queue, drop_list=None, hash_files=True, expect=None, stam
     LINKS  the part manifest's raw input is the queue entry's file (raw_link: its sha256, or a claim that names that file);
            the done marker's counts are the upload's;
            no shard id is in two uploads; every pin of the done markers is the same in every part (one mode per run),
-           the dictionary, the encoder and script_commit included.
+           the dictionary and the encoder included. script_commit may differ (each worker's own HEAD): run.pins lists
+           every commit, and with `expect` naming one, a part with another commit fails.
     COVERAGE every queued part is done and uploaded; nothing is uploaded that is not queued.
     PINS   every pin of the done marker is there and well formed, is what the part's uploaded part and shard manifests
            record, and, with `expect` (expected_pins), is the approved run's. One value per pin over the run. In dictionary
@@ -651,7 +654,7 @@ def check_store(store, queue, drop_list=None, hash_files=True, expect=None, stam
             problems.append(f"{pid}: {why}")
             continue
         done = _read_json(done_path)
-        for k in RUN_PINS:
+        for k in RUN_PINS + ("script_commit",):
             pins[k].add((done.get("pins") or {}).get(k))
         summary = _read_json(up / "shards_summary.json") if (up / "shards_summary.json").is_file() else {}
         settings = summary.get("settings") or {}

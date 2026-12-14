@@ -597,10 +597,16 @@ def test_a_dictionary_part_beside_a_p1536_part_fails(store):
     assert not r["ok"] and any("more than one dictionary_sha256" in p for p in r["problems"])
 
 
-def test_parts_from_two_code_commits_fail(store):
+def test_parts_from_two_code_commits_are_listed_and_fail_only_against_the_approved_commit(store, tmp_path):
     edit(done_path(store, "pk-b"), lambda d: d["pins"].update(script_commit="b" * 40))
-    r = check(store)
-    assert not r["ok"] and any("more than one script_commit" in p for p in r["problems"])
+    r = check(store)  # a worker restarted after a pull: its own HEAD, reported, not a failure by itself
+    assert r["ok"], r["problems"]
+    assert r["run"]["pins"]["script_commit"] == [COMMIT, "b" * 40]
+    pins = tmp_path / "pins.json"
+    pins.write_text(json.dumps({"script_commit": COMMIT}), encoding="utf-8")
+    r = check(store, expect=pi.expected_pins(pins))
+    assert not r["ok"] and [p for p in r["problems"] if "not the approved run's" in p] == \
+        [f"train/pk-b/part-00000.parquet: pin script_commit {'b' * 40!r} is not the approved run's {COMMIT!r}"]
 
 
 def test_a_dictionary_pin_the_manifests_do_not_record_fails(store):
