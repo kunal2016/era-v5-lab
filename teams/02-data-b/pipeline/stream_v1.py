@@ -1231,17 +1231,26 @@ DEFAULT_ALLOCATION_CATALOG = HERE.parent / "supply"
 DISK_BYTES_FACTOR = 9  # per part: raw + part + clean + text + tokens in the store, about 9 bytes per parquet byte (second pack estimate, 7 Dec)
 
 
+def disk_bytes(f):
+    """The bytes one queue file brings to local disk: a parquet sub-part its own row groups (`compressed_bytes`; its `bytes` is the
+    whole source file's, which the worker's Range reads need), a text piece at most its piece size, any other file its `bytes`."""
+    if f.get("row_groups") is not None and f.get("compressed_bytes") is not None:
+        return int(f["compressed_bytes"])
+    return min(int(f["bytes"]), int(f.get("piece_max_bytes", f["bytes"])))
+
+
 def select_parts(parts, free_kb=None, headroom_gb=10.0, max_parts=0, min_bytes=0, pick_smallest=False, factor=DISK_BYTES_FACTOR):
-    """The bounded queue: (kept parts, message). Parts below min_bytes are dropped; pick_smallest sorts by size first; parts are kept in order
-    while factor * bytes fits free space minus the headroom (a text piece counts as at most its piece size) and max_parts is not reached."""
-    size = lambda r: sum(f["bytes"] for f in r["files"])
+    """The bounded queue: (kept parts, message). A part's size is disk_bytes() of its files. Parts below min_bytes are dropped;
+    pick_smallest sorts by size first; parts are kept in order while factor * size fits free space minus the headroom and
+    max_parts is not reached."""
+    size = lambda r: sum(disk_bytes(f) for f in r["files"])
     rows = [r for r in parts if size(r) >= min_bytes]
     if pick_smallest:
         rows.sort(key=size)
     budget = None if free_kb is None else free_kb * 1024 - headroom_gb * 1024 ** 3
     keep, used = [], 0
     for r in rows:
-        need = factor * sum(min(f["bytes"], f.get("piece_max_bytes", f["bytes"])) for f in r["files"])
+        need = factor * size(r)
         if (budget is not None and used + need > budget) or (max_parts and len(keep) >= max_parts):
             break
         keep.append(r)
@@ -3061,10 +3070,10 @@ def main(argv=None):
     sq = sub.add_parser("select-queue", help="the bounded queue of a made queue, with its own sealed admission manifest (V3-PK-001)")
     sq.add_argument("--queue", required=True, help="a queue made with make-queue (its <queue>.admission.json is read)")
     sq.add_argument("--out", required=True)
-    sq.add_argument("--free-kb", type=int, help="free disk in KB: parts are kept while 9 x their bytes fit free space minus --headroom-gb")
+    sq.add_argument("--free-kb", type=int, help="free disk in KB: parts are kept while 9 x their bytes fit free space minus --headroom-gb (a sub-part: its own row groups' compressed bytes; a text piece: at most its piece size)")
     sq.add_argument("--headroom-gb", type=float, default=10.0)
     sq.add_argument("--max-parts", type=int, default=0)
-    sq.add_argument("--min-bytes", type=int, default=0)
+    sq.add_argument("--min-bytes", type=int, default=0, help="drop parts below this size (the same size as --free-kb counts)")
     sq.add_argument("--pick-smallest", action="store_true", help="a proof run: the smallest parts first")
     cq = sub.add_parser("check-queue", help="the worker's admission check alone (the queue against <queue>.admission.json), no store, no download")
     cq.add_argument("--queue", required=True)
