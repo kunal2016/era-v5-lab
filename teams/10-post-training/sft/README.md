@@ -153,11 +153,13 @@ Several sets hold the same task through different sources. `prompt_dedup.py` fin
 python prompt_dedup.py run --out-dir <out> --set sft-code-opencodereasoning=<rows folder or .jsonl[.gz]> --set sft-code-codeforces-cots=<rows> ...
 ```
 
-- Give the sets in priority order: the first set that holds a prompt owns it. Every row of a later set with the same prompt is written to `<out>/<set>.prompt_dup_ids.txt` (one id per line); `<out>/prompt_dedup_report.json` holds the counts per set, the shared prompts per pair of sets, and the sha256 of every input file and id list.
-- The prompt is the first user turn of the row's `text`. Two prompts are the same when `source_index.family_sha256` agrees (NFC, whitespace collapsed). No NFKC, no case folding, ZWJ and ZWNJ stay. Near duplicates are not found.
-- Several rows with one prompt inside the owning set stay (several solutions to one problem are useful); they are counted as `rows_in_set_repeats`. A row without a user turn has no prompt: it is counted and kept.
-- It reads the converted rows (`id`, `text`), one 64-bit key and one flag per row in memory, no text. Report and id lists hold no text and stay small enough for Git; the rows themselves do not.
-- Not done here: the choice of the priority order for the 18 sets (a team decision) and the run on the full converted sets. The tool has been run only on synthetic rows and on two partial slices of real sets, where it found no shared prompt (see the PR).
+- Give the sets in priority order: the first set that holds a prompt owns it. Every row of a later set with the same prompt is written to `<out>/<set>.prompt_dup_ids.txt` (one id per line); `<out>/prompt_dedup_report.json` holds the counts per set, the shared prompts per pair of sets (they do not depend on the order), and the sha256 of every input file and id list. The pair counts can be had from one run in any order; the order matters only for which side loses the rows.
+- Only a row with exactly one user turn and no tool list (a `Tools:` line) in its system turn is checked. Every other row is counted as `rows_not_checked` (`no_user_turn`, `multi_user_turn`, `tool_list`) and kept, because a tool list or a later turn can make the same first user turn a different task.
+- Two prompts are the same when `source_index.family_sha256` agrees (NFC, whitespace collapsed). No NFKC, no case folding, ZWJ and ZWNJ stay. Near duplicates are not found.
+- Several rows with one prompt inside the owning set stay (several solutions to one problem are useful); they are counted as `rows_in_set_repeats`.
+- It reads converted or clean rows (`id`, `text`) as `.jsonl` or `.jsonl.gz`, one 64-bit key and one status byte per row in memory, no text. A file ending in `.tmp` is an unfinished part and is refused. Report and id lists hold no text and are small enough for Git; the rows are not.
+- **Who applies the id lists:** nothing applies them yet. They name rows by `id` of the converted rows, so the one place that may apply them is the step that builds the mix from the clean files. That step is not chosen; it is decided together with the owner order for the 18 sets, and the lists are not applied before that.
+- Not done here: the owner order for the 18 sets and the run on the full v3.2 sets. The tool has been run only on synthetic rows and on two partial slices of real sets, where it found no shared prompt.
 
 ## Rules
 

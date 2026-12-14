@@ -10,13 +10,17 @@ finds the prompts that appear in more than one set and writes, for every set, th
 The sets are given in priority order: the FIRST set that holds a prompt owns it; every row of a later set with
 the same prompt is listed in `<set>.prompt_dup_ids.txt` (one id per line, in file order).
 
+Which rows are checked (lead decision on #2007, option 1)
+  * Only a row with exactly ONE `user` turn and NO tool list in its system turn is checked. Its prompt is the content of
+    that user turn in the rendered transcript (`text`).
+  * Every other row is counted as `rows_not_checked` (reason: `no_user_turn`, `multi_user_turn` or `tool_list`) and
+    kept, never dropped: a tool list or a later turn can make two rows with the same first user turn two different tasks.
+    A tool list is a line `Tools:` in the system turn, as `convert.py` writes it.
+
 What counts as the same prompt
-  * The prompt of a row is the content of its first `user` turn in the rendered transcript (`text`).
   * Two prompts are the same when `source_index.family_sha256` gives the same value: Unicode NFC, runs of
     whitespace collapsed, ends stripped. Nothing else is changed: no NFKC, no case folding, ZWJ and ZWNJ stay,
     so two Indic prompts that differ in a joiner are two prompts. Near duplicates are NOT found (they need a review).
-  * A row without a user turn, or whose text has no `<|im_start|>user` turn, has no prompt: it is counted
-    and kept, never dropped.
 
 What is NOT dropped
   * Rows of the owning set that share one prompt (several solutions or answers to one problem stay: more than one
@@ -52,11 +56,38 @@ KEY_BITS = 64
 REPORT_VERSION = 1
 
 
-def first_user_prompt(text: str) -> str | None:
-    """Content of the first user turn of a rendered transcript, or None when there is none.
+NOT_CHECKED_REASONS = ("no_user_turn", "multi_user_turn", "tool_list")
+IM_START_SYSTEM = "<|im_start|>system\n"
+TOOL_LIST_LINE = "\nTools:\n"
 
-    The system turn cannot hold special tokens (`render` refuses them), so the first `<|im_start|>user` in the text
-    is a real turn start. The check against `render.parse` is in the tests."""
+
+def checked_prompt(text) -> tuple[str | None, str | None]:
+    """(prompt, None) for a row that is checked, or (None, reason) for one that is not.
+
+    A checked row has exactly one user turn and no tool list in its system turn. The system turn cannot hold special
+    tokens (`render` refuses them), so the first `<|im_start|>user` in the text is a real turn start, and counting the
+    marker counts the user turns. The check against `render.parse` is in the tests."""
+    if not isinstance(text, str):
+        return None, "no_user_turn"
+    users = text.count(IM_START_USER)
+    if users == 0:
+        return None, "no_user_turn"
+    if users > 1:
+        return None, "multi_user_turn"
+    if text.startswith(IM_START_SYSTEM):
+        system_end = text.find(IM_END, len(IM_START_SYSTEM))
+        system = text[len(IM_START_SYSTEM):system_end if system_end >= 0 else len(text)]
+        if ("\n" + system).find(TOOL_LIST_LINE) >= 0:
+            return None, "tool_list"
+    start = text.find(IM_START_USER) + len(IM_START_USER)
+    end = text.find(IM_END, start)
+    if end < 0:
+        return None, "no_user_turn"
+    return text[start:end], None
+
+
+def first_user_prompt(text) -> str | None:
+    """Content of the first user turn of a rendered transcript, or None when there is none (no check on tools or turn count)."""
     if not isinstance(text, str):
         return None
     start = text.find(IM_START_USER)
@@ -64,9 +95,7 @@ def first_user_prompt(text: str) -> str | None:
         return None
     start += len(IM_START_USER)
     end = text.find(IM_END, start)
-    if end < 0:
-        return None
-    return text[start:end]
+    return None if end < 0 else text[start:end]
 
 
 def prompt_key(prompt: str) -> int:
@@ -78,6 +107,8 @@ def input_files(path: Path) -> list[Path]:
     """A file, or the `*.jsonl` and `*.jsonl.gz` files of a folder in name order (unfinished `.tmp` parts are not read)."""
     path = Path(path)
     if path.is_file():
+        if path.name.endswith(".tmp"):
+            raise SystemExit(f"{path} is an unfinished part (.tmp); give a finished .jsonl or .jsonl.gz file")
         return [path]
     if not path.is_dir():
         raise SystemExit(f"{path} is not a file or a folder")
@@ -111,20 +142,21 @@ def sha256_file(path: Path) -> str:
 
 
 def scan_set(files: list[Path]) -> tuple[np.ndarray, np.ndarray]:
-    """(keys, has_prompt) with one entry per row, in file order. A key is meaningful only where has_prompt is True."""
+    """(keys, status) with one entry per row, in file order. status 0: checked (the key is meaningful); otherwise
+    1 + the index of the reason in NOT_CHECKED_REASONS."""
     keys = array("Q")
-    has = bytearray()
+    status = bytearray()
     for path in files:
         for line in _lines(path):
             row = _row(line, path)
-            prompt = first_user_prompt(row.get("text"))
-            if prompt is None:
+            prompt, reason = checked_prompt(row.get("text"))
+            if reason is not None:
                 keys.append(0)
-                has.append(0)
+                status.append(1 + NOT_CHECKED_REASONS.index(reason))
             else:
                 keys.append(prompt_key(prompt))
-                has.append(1)
-    return np.frombuffer(keys, dtype=np.uint64).copy(), np.frombuffer(has, dtype=np.uint8).astype(bool)
+                status.append(0)
+    return np.frombuffer(keys, dtype=np.uint64).copy(), np.frombuffer(status, dtype=np.uint8).copy()
 
 
 def plan(scanned: list[tuple[str, np.ndarray, np.ndarray]]) -> tuple[list[np.ndarray], list[dict], list[dict]]:
@@ -133,7 +165,8 @@ def plan(scanned: list[tuple[str, np.ndarray, np.ndarray]]) -> tuple[list[np.nda
     masks: list[np.ndarray] = []
     stats: list[dict] = []
     uniques: list[np.ndarray] = []
-    for name, keys, has in scanned:
+    for name, keys, status in scanned:
+        has = status == 0
         valid = keys[has]
         unique = np.unique(valid)
         lost = unique[np.isin(unique, claimed)]
@@ -143,7 +176,8 @@ def plan(scanned: list[tuple[str, np.ndarray, np.ndarray]]) -> tuple[list[np.nda
         stats.append({
             "set": name,
             "rows": int(len(keys)),
-            "rows_without_prompt": int((~has).sum()),
+            "rows_not_checked": int((~has).sum()),
+            "rows_not_checked_by_reason": {r: int((status == 1 + i).sum()) for i, r in enumerate(NOT_CHECKED_REASONS)},
             "unique_prompts": int(len(unique)),
             "rows_in_set_repeats": int(len(valid) - len(unique)),
             "prompts_owned_elsewhere": int(len(lost)),
@@ -205,12 +239,13 @@ def run(sets: list[tuple[str, Path]], out_dir: Path) -> dict:
         stat["input_files"] = [{"name": p.name, "bytes": p.stat().st_size, "sha256": sha256_file(p)} for p in files[name]]
     report = {
         "report_version": REPORT_VERSION,
-        "rule": "first user turn; source_index.family_sha256 (NFC, whitespace collapsed); 64-bit key; first set listed owns a prompt",
+        "rule": "rows with one user turn and no tool list in the system turn; that user turn; source_index.family_sha256 (NFC, whitespace collapsed); 64-bit key; first set listed owns a prompt",
         "key_bits": KEY_BITS,
         "expected_accidental_key_collisions": (total_unique ** 2) / 2.0 ** (KEY_BITS + 1),
         "source_index_sha256": sha256_file(HERE / "source_index.py"),
         "set_order": names,
-        "totals": {k: sum(s[k] for s in stats) for k in ("rows", "rows_without_prompt", "rows_dropped", "rows_kept", "rows_in_set_repeats")},
+        "totals": {**{k: sum(s[k] for s in stats) for k in ("rows", "rows_not_checked", "rows_dropped", "rows_kept", "rows_in_set_repeats")},
+                   "rows_not_checked_by_reason": {r: sum(s["rows_not_checked_by_reason"][r] for s in stats) for r in NOT_CHECKED_REASONS}},
         "sets": stats,
         "shared_prompt_pairs": pairs,
     }
@@ -234,7 +269,7 @@ def main(argv=None) -> int:
         sets.append((name, Path(path)))
     report = run(sets, Path(args.out_dir))
     t = report["totals"]
-    print(f"rows {t['rows']}, dropped {t['rows_dropped']}, kept {t['rows_kept']}, without prompt {t['rows_without_prompt']}, "
+    print(f"rows {t['rows']}, dropped {t['rows_dropped']}, kept {t['rows_kept']}, not checked {t['rows_not_checked']} {t['rows_not_checked_by_reason']}, "
           f"in-set repeats kept {t['rows_in_set_repeats']}")
     for s in report["sets"]:
         print(f"  {s['set']}: rows {s['rows']} dropped {s['rows_dropped']} (prompts owned elsewhere {s['prompts_owned_elsewhere']})")
