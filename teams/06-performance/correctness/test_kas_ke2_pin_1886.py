@@ -59,3 +59,23 @@ def test_legacy_kas_only_and_ke2_only_still_ok():
     ke2 = GPT(ModelConfig(**{**SMALL, "embedding": "ke2", "head_mode": "dense"}),
               token_bytes=(rows, lengths))
     assert ke2.cfg.embedding == "ke2"
+
+
+def test_two_different_custom_tables_are_refused():
+    cfg = ModelConfig(**SMALL)
+    rows, lengths = _table()
+    other, other_lengths = _table(seed=1887)
+    with pytest.raises(ValueError, match=r"different byte tables"):
+        GPT(cfg, token_bytes=(rows, lengths), head_bytes=(other, other_lengths))
+    changed = rows.clone()
+    changed[5, 0] ^= 1      # one byte of one token
+    with pytest.raises(ValueError, match=r"different byte tables"):
+        GPT(cfg, token_bytes=(rows, lengths), head_bytes=(changed, lengths))
+
+
+def test_same_table_with_other_padding_or_width_constructs():
+    rows, lengths = _table()
+    lengths = lengths.clamp(max=16)
+    padded = torch.where(torch.arange(32) < lengths.unsqueeze(1), rows, 0).to(torch.uint8)
+    GPT(ModelConfig(**SMALL), token_bytes=(rows, lengths), head_bytes=(padded, lengths.int()))
+    GPT(ModelConfig(**{**SMALL, "ke_max_pos": 16}), token_bytes=(rows[:, :16], lengths), head_bytes=(padded, lengths))

@@ -316,6 +316,18 @@ class Block(nn.Module):
         return x + self.f(x)
 
 
+def same_byte_table(a, b) -> bool:
+    """True when two (rows, lengths) tables hold the same bytes per token. Padding and table width do not count."""
+    (rows_a, len_a), (rows_b, len_b) = [[torch.as_tensor(x).cpu() for x in t] for t in (a, b)]
+    if not torch.equal(len_a.long(), len_b.long()):
+        return False
+    width = min(rows_a.size(1), rows_b.size(1))
+    if int(len_a.max()) > width:
+        return False
+    used = torch.arange(width) < len_a.long().unsqueeze(1)
+    return torch.equal(rows_a[:, :width][used], rows_b[:, :width][used])
+
+
 class GPT(nn.Module):
     def __init__(self, cfg: ModelConfig, token_bytes=None, head_bytes=None):
         """token_bytes: (bytes [V, P] uint8, lens [V]) from models.ke1, only when cfg.embedding == 'ke1'.
@@ -338,6 +350,9 @@ class GPT(nn.Module):
                     "Pass matching token_bytes and head_bytes, or do not pair these defaults. "
                     "Legacy ke2-only and kas_v2-only benches are unchanged (#1886)."
                 )
+            if token_bytes is not None and not same_byte_table(token_bytes, head_bytes):
+                raise ValueError("embedding=ke2 + head_mode=kas_v2: token_bytes and head_bytes are "
+                                 "different byte tables (#1886)")
         d = cfg.n_embd
         if cfg.embedding == "ke1":
             if token_bytes is None:
