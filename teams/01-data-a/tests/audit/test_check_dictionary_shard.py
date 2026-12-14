@@ -4,6 +4,7 @@ and run fixtures are test_check_shard.py's.
 
     python -m pytest teams/01-data-a/tests/audit -q
 """
+import functools
 import hashlib
 import importlib.util
 import json
@@ -37,6 +38,8 @@ VOCAB, FORCED_START = 1_287_967, 1_131_072  # indic3: p1536 ids unchanged, units
 DOCS = [[11, 131_072, FORCED_START, EOS], [VOCAB - 1, EOS], [500_000, 32, EOS]]  # ids past p1536's vocab
 DICT_ROWS = (cds.PIN_ROW, cds.TOKENIZER_ROW, cds.EOS_ROW, cds.ID_ROW, "every document ends with EOS", cds.SPECIAL_ROW)
 OUTSIDE = "no fields outside the template"  # dictionary_sha256 and encoder_sha256: template fields only with #2002 (task 3)
+PINS_V1 = TEAM.parent / "02-data-b" / "pipeline" / "pins_v1.json"  # Team 2's pins: the dictionary_sha256 of indic3
+DELETE = object()
 
 
 def _sha(p):
@@ -53,6 +56,22 @@ def write_dictionary_shard(d, docs=DOCS, pin=cds.INDIC3_SHA256):
     man.update({"dictionary_sha256": pin, "encoder_sha256": "e" * 64})
     (d / f"{SID}.json").write_text(json.dumps(man))
     return d
+
+
+def edit_manifest(d, **fields):
+    """Set (or, with DELETE, remove) fields of the shard's manifest."""
+    man = json.loads((d / f"{SID}.json").read_text())
+    for k, v in fields.items():
+        if v is DELETE:
+            del man[k]
+        else:
+            man[k] = v
+    (d / f"{SID}.json").write_text(json.dumps(man))
+
+
+def one_bit(sha):
+    """sha with its last bit flipped: the first 63 characters are the same."""
+    return sha[:-1] + format(int(sha[-1], 16) ^ 1, "x")
 
 
 def write_dictionary(d, vocab=VOCAB):
@@ -216,8 +235,12 @@ def test_a_dictionary_folder_that_is_not_its_own_pin_is_refused(tmp_path, dictio
     else:  # a tokenizer_p1536.json that is not the file MANIFEST.json lists
         (d / "tokenizer_p1536.json").write_bytes((d / "tokenizer_p1536.json").read_bytes() + b" ")
     (d / "MANIFEST.json").write_text(json.dumps(man))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as e:
         cds.dictionary_from(d)
+    if change != "vocab":  # both sha256 values in full
+        want, got = ((man["dictionary_sha256"], tokenize_stage.manifest_digest(man)) if change == "manifest" else
+                     (man["files"]["tokenizer_p1536.json"]["sha256"], _sha(d / "tokenizer_p1536.json")))
+        assert want in str(e.value) and got in str(e.value), str(e.value)
     write_dictionary_shard(tmp_path / "shard")
     with pytest.raises(SystemExit) as e:
         cds.main([str(tmp_path / "shard"), SID, "--dictionary", str(d)])
@@ -265,3 +288,95 @@ def test_a_streamed_dictionary_shards_record_does_not_stop_the_dictionary_rows(t
     rows = cds.run_checks(tmp_path, SID, special_ids=LOW_SPECIALS)
     assert set(by_status(rows, cs.FAIL)) <= {OUTSIDE, cds.STOPPED_ROW}
     assert set(DICT_ROWS) | {cds.PIN_FROZEN} <= set(by_status(rows, cs.PASS))
+
+
+def test_the_frozen_indic3_entry_is_the_dictionary_pin_of_pins_v1():
+    pins = json.loads(PINS_V1.read_text(encoding="utf-8"))["pins"]
+    assert cds.INDIC3_SHA256 == pins["dictionary_sha256"]
+    assert list(cds.FROZEN_DICTIONARIES) == [pins["dictionary_sha256"]]
+    assert cds.FROZEN_DICTIONARIES[cds.INDIC3_SHA256]["tokenizer_sha256"] == pins["tokenizer_sha256"]
+
+
+@pytest.mark.parametrize("given", [False, True], ids=["frozen indic3", "--dictionary"])
+@pytest.mark.parametrize("field,value,check", [
+    ("tokenizer_sha256", cs.C3_SHA256, cds.TOKENIZER_ROW),  # the other frozen tokenizer: check_shard.py's own row passes
+    ("eos_token_id", EOS + 1, cds.EOS_ROW)], ids=["tokenizer_sha256", "eos_token_id"])
+def test_the_manifests_tokenizer_sha256_and_eos_token_id_are_the_dictionarys(tmp_path, request, given, field, value, check):
+    folder, pin = request.getfixturevalue("dictionary") if given else (None, cds.INDIC3_SHA256)
+    kw = {"special_ids": LOW_SPECIALS, "expect_dataset_version": "test",
+          "dictionary": cds.dictionary_from(folder) if given else None}
+    write_dictionary_shard(tmp_path, pin=pin)
+    assert set(by_status(cds.run_checks(tmp_path, SID, **kw), cs.FAIL)) <= {OUTSIDE}
+    edit_manifest(tmp_path, **{field: value})
+    rows = {r["check"]: r for r in cds.run_checks(tmp_path, SID, **kw)}
+    assert {k for k, r in rows.items() if r["status"] == cs.FAIL} - {OUTSIDE} == {check}
+    assert rows[check]["observed"] == str(value)
+
+
+def test_a_one_bit_change_in_a_pin_is_printed_in_full(tmp_path):
+    write_dictionary_shard(tmp_path)
+    row = {r["check"]: r for r in cds.run_checks(tmp_path, SID)}[cds.PIN_ROW]
+    assert (row["status"], row["expected"], row["observed"]) == (cs.PASS, cds.INDIC3_SHA256[:16], cds.INDIC3_SHA256[:16])
+    fx.set_header_slots(tmp_path, bytes.fromhex(one_bit(cds.INDIC3_SHA256)))
+    edit_manifest(tmp_path, tokenizer_sha256=one_bit(cs.P1536_SHA256))
+    rows = {r["check"]: r for r in cds.run_checks(tmp_path, SID)}
+    for check, want in ((cds.PIN_ROW, cds.INDIC3_SHA256), (cds.TOKENIZER_ROW, cs.P1536_SHA256)):
+        assert rows[check] == {"check": check, "status": cs.FAIL, "expected": want, "observed": one_bit(want)}
+
+
+@pytest.mark.parametrize("field,value,check,status,observed", [
+    ("payload_uri", DELETE, cds.PIN_ROW, cs.FAIL, "no .bin to read: the manifest has no payload_uri"),
+    ("payload_uri", 5, cds.PIN_ROW, cs.FAIL, "no .bin to read: payload_uri 5"),
+    ("index_uri", DELETE, "every document ends with EOS", cs.NOT_CHECKED, "no index to read: the manifest has no index_uri"),
+    ("dictionary_sha256", [cds.INDIC3_SHA256], cds.PIN_FROZEN, cs.FAIL, "unknown: a list, not a sha256 string"),
+    ("dictionary_sha256", {"sha256": cds.INDIC3_SHA256}, cds.PIN_FROZEN, cs.FAIL, "unknown: a dict, not a sha256 string")],
+    ids=["no payload_uri", "payload_uri a number", "no index_uri", "dictionary_sha256 a list", "dictionary_sha256 a dict"])
+def test_a_malformed_dictionary_manifest_gives_rows_not_an_error(tmp_path, capsys, field, value, check, status, observed):
+    write_dictionary_shard(tmp_path)
+    edit_manifest(tmp_path, **{field: value})
+    rows = cds.run_checks(tmp_path, SID, special_ids=LOW_SPECIALS)
+    assert {r["check"]: (r["status"], r["observed"]) for r in rows}[check] == (status, observed)
+    assert set(by_status(rows, cs.FAIL)) - {OUTSIDE}  # this row, or check_shard.py's stop (no index_uri)
+    for argv in ([str(tmp_path), SID], [str(tmp_path)]):  # one shard, and folder mode
+        assert cds.main(argv) == 1
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("size,header", [(40, "40 bytes, no header"), (1024, None)],
+                         ids=["no header", "header, no tokens"])
+def test_a_bin_with_no_header_or_no_tokens(tmp_path, size, header):
+    write_dictionary_shard(tmp_path)
+    b = tmp_path / f"{SID}.bin"
+    b.write_bytes(b.read_bytes()[:size])
+    rows = cds.run_checks(tmp_path, SID, special_ids=LOW_SPECIALS)
+    rows = {r["check"]: (r["status"], r["observed"]) for r in rows}
+    assert rows[cds.PIN_ROW] == ((cs.FAIL, header) if header else (cs.PASS, cds.INDIC3_SHA256[:16]))
+    assert rows[cds.ID_ROW] == (cs.NOT_CHECKED, "no tokens")
+    for check in ("every document ends with EOS", cds.SPECIAL_ROW):  # the index runs past the end of the .bin
+        assert rows[check] == (cs.NOT_CHECKED, "the index and the .bin do not line up (see the index checks)")
+
+
+@pytest.fixture
+def template_with_the_pins(tmp_path, monkeypatch):
+    """check_shard.py's template with the two pins of a dictionary shard (as #2002 adds them), so a good dictionary
+    shard has no FAIL on main."""
+    template = json.loads(cs.TEMPLATE.read_text())
+    template.update({"dictionary_sha256": "<sha256>", "encoder_sha256": "<sha256>"})
+    path = tmp_path / "template.json"
+    path.write_text(json.dumps(template))
+    monkeypatch.setattr(cs, "run_checks", functools.partial(cs.run_checks, template=path))
+
+
+@pytest.mark.parametrize("single", [True, False], ids=["one shard", "folder"])
+def test_the_exit_code_is_0_with_no_fail_and_1_with_a_fail(tmp_path, capsys, template_with_the_pins, single):
+    if not P1536_FILE.is_file():
+        pytest.skip("G3's frozen p1536 tokenizer.json is not in this checkout")
+    for name, docs, code in (("good", DOCS, 0), ("bad", [[11, VOCAB, EOS]], 1)):  # bad: an id past the vocab
+        write_dictionary_shard(tmp_path / name, docs=docs)
+        report = tmp_path / f"{name}.json"
+        assert cds.main([str(tmp_path / name), *([SID] if single else []), "--specials-from", str(P1536_FILE),
+                         "--expect-dataset-version", "test", "--json", str(report)]) == code, name
+        counts = json.loads(report.read_text())["counts"]
+        assert counts[cs.FAIL] == code  # one FAIL row: every id < the dictionary's vocab_size
+        assert counts[cs.NOT_CHECKED] == (0 if single else 1)  # the map: the folder has no shards_summary.json
+    capsys.readouterr()

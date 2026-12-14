@@ -27,7 +27,11 @@ A tokenizer shard (no dictionary_sha256) gets check_shard.py's rows unchanged. W
 
 If check_shard.py stops on a dictionary shard (it raises on a streamed shard's cleaning_pipeline.json, whose dedup
 overlap is a string), its checks are one FAIL row, "check_shard.py's checks ran to the end", and the dictionary rows
-still run. On a tokenizer shard the error is raised, as check_shard.py raises it.
+still run. On a tokenizer shard the error is raised, as check_shard.py raises it. On a dictionary shard, a manifest
+with no payload_uri, or a dictionary_sha256 that is not a string, is a FAIL row, not an error; with no index_uri, the
+EOS and special-id rows are NOT CHECKED.
+
+A sha256 compared with another is printed in full when the two differ, and as its first 16 characters when they match.
 
 Like check_shard.py it imports nothing from shards/ or pipeline/, reads the .bin in fixed-size chunks, and prints IDs,
 counts and hashes only. It does not re-hash the dictionary's tables (tokenize_stage.Dictionary does). Exit code 1 when a
@@ -73,6 +77,18 @@ def short(v):
     return str(v)[:16]
 
 
+def shown(expected, observed):
+    """expected and observed as a row prints them: in full when they differ (a one-bit change can be past the 16th
+    character), else their first 16 characters, as check_shard.py prints them."""
+    return (short(expected), short(observed)) if expected == observed else (str(expected), str(observed))
+
+
+def named_file(folder, m, key):
+    """folder / the file name the manifest's key gives, or None when it gives none."""
+    uri = m.get(key)
+    return folder / Path(uri).name if isinstance(uri, str) and Path(uri).name else None
+
+
 def dictionary_from(folder):
     """vocab_size, EOS, tokenizer sha256 and special ids of a dictionary folder (make_dictionary_manifest.py), or a
     ValueError. Its MANIFEST.json must carry its own sha256 (dictionary_sha256) and the sha256 of tokenizer_p1536.json."""
@@ -84,14 +100,14 @@ def dictionary_from(folder):
         raise ValueError(f"{man_path.name}: {type(e).__name__}: {e}") from None
     digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     if man.get("dictionary_sha256") != digest:
-        raise ValueError(f"{man_path.name}: dictionary_sha256 {short(man.get('dictionary_sha256'))}, its fields give {short(digest)}")
+        raise ValueError(f"{man_path.name}: dictionary_sha256 {man.get('dictionary_sha256')}, its fields give {digest}")
     vocab, eos = man.get("vocab_size"), man.get("eos_token_id")
     if type(vocab) is not int or type(eos) is not int or not 0 <= eos < vocab:
         raise ValueError(f"{man_path.name}: vocab_size {vocab!r}, eos_token_id {eos!r}")
     want = ((man.get("files") or {}).get(DICTIONARY_FILES[1]) or {}).get("sha256")
     got = cs.sha(tok_path) if tok_path.is_file() else None
     if got is None or got != want:
-        raise ValueError(f"{DICTIONARY_FILES[1]}: sha256 {short(got)}, {man_path.name} has {short(want)}")
+        raise ValueError(f"{DICTIONARY_FILES[1]}: sha256 {got}, {man_path.name} has {want}")
     specials = sorted(set(cs.special_ids_from(tok_path)) | {eos})
     if specials[0] < 0 or specials[-1] >= vocab:
         raise ValueError(f"{DICTIONARY_FILES[1]}: special ids {specials[0]}..{specials[-1]}, outside the vocab {vocab}")
@@ -134,44 +150,54 @@ def dictionary_rows(folder, m, dictionary, special_ids, allow_no_header_sha):
         out[where].append({"check": name, "status": status, "expected": str(expected), "observed": str(observed)})
 
     pin = m.get("dictionary_sha256")
-    known = frozen(pin, special_ids)
+    named = isinstance(pin, str)  # a list or a dict names no dictionary (and is no key of FROZEN_DICTIONARIES)
+    seen = pin if named else f"a {type(pin).__name__}, not a sha256 string"
+    known = frozen(pin, special_ids) if named else None
     if dictionary is not None:
-        check("manifest", PIN_GIVEN, pin == dictionary["sha256"], f"{dictionary['name']} {short(dictionary['sha256'])}",
-              short(pin))
+        want, got = shown(dictionary["sha256"], seen)
+        check("manifest", PIN_GIVEN, pin == dictionary["sha256"], f"{dictionary['name']} {want}", got)
         if pin == dictionary["sha256"]:
             low = {int(i) for i in special_ids if int(i) < SPECIAL_LO}
             known = dict(dictionary, special_ids=sorted(set(dictionary["special_ids"]) | low), low_known=True)
     else:
-        check("manifest", PIN_FROZEN, known is not None, "indic3", f"{known['name'] if known else 'unknown'} {short(pin)}")
+        check("manifest", PIN_FROZEN, known is not None, "indic3",
+              f"{known['name']} {short(pin)}" if known else f"unknown: {seen}")
     eos = known["eos_id"] if known else m.get("eos_token_id")
     if known:
         check("manifest", TOKENIZER_ROW, m.get("tokenizer_sha256") == known["tokenizer_sha256"],
-              short(known["tokenizer_sha256"]), short(m.get("tokenizer_sha256")))
+              *shown(known["tokenizer_sha256"], m.get("tokenizer_sha256")))
         check("manifest", EOS_ROW, m.get("eos_token_id") == eos, eos, m.get("eos_token_id"))
     else:
         check("manifest", TOKENIZER_ROW, None, "", f"no dictionary to check against: {short(m.get('tokenizer_sha256'))}")
         check("manifest", EOS_ROW, None, "", f"no dictionary to check against: {m.get('eos_token_id')}")
 
-    bp = folder / Path(m["payload_uri"]).name
-    if not bp.exists():
+    def no_file(key):
+        return f"the manifest has no {key}" if key not in m else f"{key} {m[key]!r}"
+
+    bp = named_file(folder, m, "payload_uri")
+    if bp is None:  # check_shard.py stops on it too (its FAIL row above)
+        check("header", PIN_ROW, False, seen, f"no .bin to read: {no_file('payload_uri')}")
+        return out, known
+    if not bp.is_file():
         return out, known
     head = np.fromfile(bp, dtype="<i4", count=cs.HEADER_BYTES // 4)
     in_header = head[3:11].tobytes().hex() if len(head) >= 11 and head[3:11].any() else None
     if len(head) < 11:
-        check("header", PIN_ROW, False, short(pin), f"{bp.stat().st_size} bytes, no header")
+        check("header", PIN_ROW, False, seen, f"{bp.stat().st_size} bytes, no header")
     elif in_header is None:
         note = "; --allow-no-header-sha does not cover a dictionary shard" if allow_no_header_sha else ""
-        check("header", PIN_ROW, False, short(pin), f"zeros (no pin){note}")
+        check("header", PIN_ROW, False, seen, f"zeros (no pin){note}")
     else:
         also = " (the manifest's tokenizer_sha256)" if in_header == m.get("tokenizer_sha256") else ""
-        check("header", PIN_ROW, in_header == pin, short(pin), short(in_header) + also)
+        want, got = shown(seen, in_header)
+        check("header", PIN_ROW, in_header == pin, want, got + also)
     n_toks = max(bp.stat().st_size - cs.HEADER_BYTES, 0) // 4  # a ragged tail fails check_shard.py's size check
     toks = np.memmap(bp, dtype="<u4", mode="r", offset=cs.HEADER_BYTES, shape=(n_toks,)) if n_toks \
         else np.zeros(0, dtype="<u4")
 
     idx, tc = None, m.get("token_count")
-    ip = folder / Path(m["index_uri"]).name
-    if ip.exists():
+    ip = named_file(folder, m, "index_uri")
+    if ip is not None and ip.is_file():
         try:
             idx = np.load(ip, allow_pickle=False)
         except (ValueError, EOFError, OSError):
@@ -179,7 +205,8 @@ def dictionary_rows(folder, m, dictionary, special_ids, allow_no_header_sha):
     usable = (isinstance(idx, np.ndarray) and idx.ndim == 1 and idx.dtype == np.int64 and len(idx) > 1
               and len(toks) == tc and int(idx[-1]) == tc and bool((idx[1:] > 0).all()) and bool((idx[1:] <= len(toks)).all()))
     last = np.asarray(toks[idx[1:] - 1]) if usable else None
-    misaligned = "the index and the .bin do not line up (see the index checks)"
+    misaligned = "the index and the .bin do not line up (see the index checks)" if ip is not None \
+        else f"no index to read: {no_file('index_uri')}"
     vocab = known["vocab_size"] if known else None
     if known is None:
         check("ids", ID_ROW, None, "", "no dictionary to check against")
@@ -220,7 +247,7 @@ def run_checks(folder, shard_id, dictionary=None, special_ids=(), allow_no_heade
     if "dictionary_sha256" not in m:  # a tokenizer shard: check_shard.py's rows, unchanged
         rows = cs.run_checks(folder, shard_id, **kw)
         if dictionary is not None:
-            rows.append({"check": PIN_GIVEN, "status": FAIL, "expected": f"{dictionary['name']} {short(dictionary['sha256'])}",
+            rows.append({"check": PIN_GIVEN, "status": FAIL, "expected": f"{dictionary['name']} {dictionary['sha256']}",
                          "observed": "none: a tokenizer shard"})
         return rows
     try:

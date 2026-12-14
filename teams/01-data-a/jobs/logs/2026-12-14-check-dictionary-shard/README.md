@@ -25,9 +25,45 @@ What is added (new files only; `check_shard.py` and its tests are unchanged):
     entry, they are the reserved block, the EOS and, with `--specials-from`, the special ids below 130,725.
 - On a tokenizer shard (no `dictionary_sha256`) it gives `check_shard.py`'s rows unchanged. With `--dictionary` it also
   FAILs "dictionary_sha256 is the dictionary given (--dictionary)".
-- `teams/01-data-a/tests/audit/test_check_dictionary_shard.py` (38 tests, on made-up shards from
+- A sha256 compared with another is printed in full when the two differ (a one-bit change shows), and as its first 16
+  characters when they match, as `check_shard.py` prints it.
+- A dictionary shard's manifest with no `payload_uri`, no `index_uri`, or a `dictionary_sha256` that is not a string
+  gives rows, not an error. The header row (no `payload_uri`) or the `dictionary_sha256` row (not a string) FAILs and
+  says why. No `index_uri` leaves the EOS and special-id rows NOT CHECKED, with the reason. `check_shard.py` stops on a
+  missing uri, which is its FAIL row "check_shard.py's checks ran to the end".
+- `teams/01-data-a/tests/audit/test_check_dictionary_shard.py` (53 tests, on made-up shards from
   `test_check_shard.py`'s fixtures) and `test_check_dictionary_shard_writer.py` (1 test: the real `shard_writer.py
   --dictionary` with the stand-in dictionary of `shards/tests/dictionary_stand_in.py`).
+
+### Second change, after the Team 1 member check of `3693a56f`
+
+The check found no defect, and listed three test gaps and two small points. All five are done, and seven more test
+gaps of the same kind are closed:
+- Tests for three mutants that no test caught: the manifest's `tokenizer_sha256` row and `eos_token_id` row (a changed
+  value FAILs that row, against the frozen entry and against `--dictionary`), and the `INDIC3_SHA256` value (it equals
+  the `dictionary_sha256` of `teams/02-data-b/pipeline/pins_v1.json`, read from the file). With `3693a56f`'s tests all
+  three survive; with these, all are killed ([`mutants.txt`](mutants.txt)).
+- A mismatch row printed 16 characters of each sha256, so a one-bit change past them showed expected = observed. Such
+  rows now print both values in full; a test flips the last bit of the header pin and of the manifest's
+  `tokenizer_sha256`. The two `--dictionary` refusals print their sha256 values in full too.
+- A manifest with no `payload_uri` raised `KeyError`, and a list for `dictionary_sha256` raised `TypeError`. Both
+  exited non-zero, so no bad shard passed. They, and a number for `payload_uri`, no `index_uri` and a dict for
+  `dictionary_sha256`, now give rows (above); one test each, in one-shard and folder mode (exit 1).
+- The check ran 36 mutants and 10 survived. The same kinds of mutant on `3693a56f` (a row's result set to PASS; the
+  pin string changed; PASS, FAIL or NOT CHECKED swapped) give 36 mutants, and 10 survive: the three above, and seven
+  in rare cases. In those seven, a row becomes PASS for a `.bin` with no header, for one with no tokens, and (two rows)
+  for an index that does not line up; and `main()` counts the map's NOT CHECKED as PASS, or sets the exit code from
+  the PASS rows (one shard, folder). One is caught by the no-`index_uri` test above. Two new tests catch the other six:
+  a `.bin` cut to 40 bytes and to its 1,024-byte header, and the exit code, 0 for a good shard and 1 for one with an id
+  past the vocab, in both modes. On main a dictionary shard always FAILs "no fields outside the template", so that test
+  gives `check_shard.py` the template with the two pins, as #2002 adds them. `mutants.txt` has all eleven.
+
+This test file on `3693a56f`'s script: 10 failed, 44 passed ([`new_tests_on_3693a56f.txt`](new_tests_on_3693a56f.txt)).
+The 10 are 8 of the 15 new tests and the 2 `--dictionary` refusal tests, which now look for the full sha256 values. The
+other 7 new tests (the `eos_token_id` pair, the pin, the short `.bin` pair and the exit-code pair) pass there, as a
+test written against a mutant does on the code it guards. Every run below but `before.txt` and `tests_main.txt` (main,
+without this script) was re-run with this change. The made-up shard's audit gives the same rows as before; only the
+times differ.
 
 The runs were on one laptop, CPU, Python 3.12.10 (pytest 9.1.1, numpy 2.4.3, pyarrow 23.0.1, tokenizers 0.23.1,
 torch 2.13.0), on this branch from main at `83af1b61`.
@@ -35,11 +71,14 @@ torch 2.13.0), on this branch from main at `83af1b61`.
 | Run | Result | Time |
 |---|---|---:|
 | the new tests on main, without `check_dictionary_shard.py` ([`before.txt`](before.txt)) | 2 errors at collection: the script does not exist | 5.40 s |
-| the new tests ([`run.txt`](run.txt)) | 39 passed | 4.21 s |
+| the second change's tests on `3693a56f`'s script ([`new_tests_on_3693a56f.txt`](new_tests_on_3693a56f.txt)) | 10 failed, 44 passed | 4.70 s |
+| the new tests ([`run.txt`](run.txt)) | 54 passed | 4.71 s |
 | main's audit tests, the new ones left out ([`tests_main.txt`](tests_main.txt)) | 201 passed, 2 failed | 14.27 s |
-| every audit test ([`tests.txt`](tests.txt)) | 240 passed, 2 failed (the same two) | 16.69 s |
-| both scripts, twice each, on p1536 shards ([`compare_p1536.txt`](compare_p1536.txt)) | the same JSON and stdout on all 85 shards (corpus-v1 `en-fineweb-edu-train`, 5; the 1% sample, 80) | 4.85 to 5.15 s and 0.45 to 0.50 s, both scripts |
-| end to end, a new process per run, on a made-up indic3 shard of 67,104,583 tokens ([`e2e_run.log`](e2e_run.log)) | `check_dictionary_shard.py`: 53 PASS, 1 FAIL. `check_shard.py`: 49 PASS, 4 FAIL | 2.22 and 2.20 s (folder mode 2.21 s); 1.52 and 1.53 s |
+| every audit test ([`tests.txt`](tests.txt)) | 255 passed, 2 failed (the same two) | 16.66 s |
+| the new tests on a copy of #2002's head `413798a2` ([`on_2002.txt`](on_2002.txt)) | 54 passed; a good dictionary shard from the tests gets 57 PASS, 0 FAIL | 4.56 s |
+| eleven mutants of `check_dictionary_shard.py` ([`mutants.txt`](mutants.txt)) | all killed; with `3693a56f`'s tests all survive | 3.32 to 4.56 s a run |
+| both scripts, twice each, on p1536 shards ([`compare_p1536.txt`](compare_p1536.txt)) | the same JSON and stdout on all 85 shards (corpus-v1 `en-fineweb-edu-train`, 5; the 1% sample, 80) | 4.71 to 5.13 s and 0.54 to 0.57 s, both scripts |
+| end to end, a new process per run, on a made-up indic3 shard of 67,104,583 tokens ([`e2e_run.log`](e2e_run.log)) | `check_dictionary_shard.py`: 53 PASS, 1 FAIL. `check_shard.py`: 49 PASS, 4 FAIL | 2.26 and 2.21 s (folder mode 2.23 s); 1.54 and 1.55 s |
 
 The two tests that fail on main, with or without this change:
 - `test_check_shard.py::test_a_real_rollover_run_passes`: the writer's manifests have `programming_language` and
@@ -61,9 +100,9 @@ every document ends with EOS 130,822. Its header holds the indic3 pin, and the m
 
 | Stage, on the made-up shard, in one process: median of 5 after one untimed call ([`stage_times.txt`](stage_times.txt)) | Time |
 |---|---:|
-| `check_shard.py`'s checks (its own pass over the ids included) | 0.87 s (0.85 to 0.92) |
-| the dictionary rows: manifest, header, and one pass over the 67,104,583 ids | 0.64 s (0.62 to 0.69) |
-| `run_checks`: both, and the merge of the rows | 1.56 s (1.48 to 1.59) |
+| `check_shard.py`'s checks (its own pass over the ids included) | 0.91 s (0.85 to 0.93) |
+| the dictionary rows: manifest, header, and one pass over the 67,104,583 ids | 0.68 s (0.65 to 0.70) |
+| `run_checks`: both, and the merge of the rows | 1.54 s (1.48 to 1.58) |
 
 - On a dictionary shard the `.bin` is read twice: by `check_shard.py`, unchanged, whose id rows are then replaced, and
   by the dictionary pass. On a tokenizer shard it is read once, as before.
@@ -73,7 +112,7 @@ every document ends with EOS 130,822. Its header holds the indic3 pin, and the m
 - **No Python loops over rows, documents, tokens or pairs:** yes. The loops are over 4,194,304-token chunks, check
   rows, shard ids and the few hundred special ids.
 - **Static audit** ([`grep_audit.txt`](grep_audit.txt), [`scripts/grep_audit.sh`](scripts/grep_audit.sh)): no host-device
-  sync calls, no torch. The speed rule's loop pattern has one hit, line 119: the id pass's loop over 4,194,304-token chunks.
+  sync calls, no torch. The speed rule's loop pattern has one hit, line 135: the id pass's loop over 4,194,304-token chunks.
 - **CUDA sync check:** TODO on CUDA (nothing here runs on a GPU).
 
 ## Commands
@@ -87,6 +126,8 @@ From the repository root:
     python3 -I teams/01-data-a/jobs/logs/2026-12-14-check-dictionary-shard/scripts/make_dictionary_shard.py . <shard folder>
     teams/01-data-a/jobs/logs/2026-12-14-check-dictionary-shard/scripts/time_e2e.sh <shard folder> <out folder>
     python3 -I teams/01-data-a/jobs/logs/2026-12-14-check-dictionary-shard/scripts/stage_times.py . <shard folder> ind-hi-test-train-000000 5
+    teams/01-data-a/jobs/logs/2026-12-14-check-dictionary-shard/scripts/mutants.sh <empty copy folder> [3693a56f]
+    python3 -I teams/01-data-a/jobs/logs/2026-12-14-check-dictionary-shard/scripts/good_shard.py      (in a copy of #2002's head, on_2002.txt)
 
 One dictionary shard, or a folder of them:
 

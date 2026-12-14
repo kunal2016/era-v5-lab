@@ -1,8 +1,8 @@
 $ python3 -I teams/01-data-a/jobs/logs/2026-12-14-check-dictionary-shard/scripts/make_dictionary_shard.py . <shard folder>
 ind-hi-test-train-000000: 33,503 docs, 67,104,583 tokens, 268,419,356 bytes, top id 1,287,966
-real 3.24
-user 2.41
-sys 0.67
+real 3.35
+user 2.45
+sys 0.76
 
 $ teams/01-data-a/jobs/logs/2026-12-14-check-dictionary-shard/scripts/time_e2e.sh <shard folder> <out folder>
 == check_dictionary_shard, one shard, run 1
@@ -62,8 +62,8 @@ PASS         docs.parquet n_tokens = index lengths                              
 PASS         docs.parquet rows come from one input part                            expected=train/ind-hi-test/part-00000.parquet  observed=train/ind-hi-test/part-00000.parquet
 PASS         docs.parquet input_row increasing, inside first_row..rows_read-1      expected=0..33502  observed=0..33502
 {'PASS': 53, 'FAIL': 1, 'NOT CHECKED': 0}
-real 2.22
-user 1.93
+real 2.26
+user 1.94
 sys 0.26
 exit 1
 == check_shard, one shard, run 1
@@ -122,9 +122,9 @@ PASS         docs.parquet n_tokens = index lengths                              
 PASS         docs.parquet rows come from one input part                            expected=train/ind-hi-test/part-00000.parquet  observed=train/ind-hi-test/part-00000.parquet
 PASS         docs.parquet input_row increasing, inside first_row..rows_read-1      expected=0..33502  observed=0..33502
 {'PASS': 49, 'FAIL': 4, 'NOT CHECKED': 0}
-real 1.52
-user 1.32
-sys 0.18
+real 1.54
+user 1.33
+sys 0.20
 exit 1
 == check_dictionary_shard, one shard, run 2
 $ python3 -I teams/01-data-a/audit/check_dictionary_shard.py <shard folder> ind-hi-test-train-000000 --specials-from teams/03-tokenizer/release/tokenizer.json --expect-dataset-version test --json <out folder>/check_dictionary_shard.2.json
@@ -183,7 +183,7 @@ PASS         docs.parquet n_tokens = index lengths                              
 PASS         docs.parquet rows come from one input part                            expected=train/ind-hi-test/part-00000.parquet  observed=train/ind-hi-test/part-00000.parquet
 PASS         docs.parquet input_row increasing, inside first_row..rows_read-1      expected=0..33502  observed=0..33502
 {'PASS': 53, 'FAIL': 1, 'NOT CHECKED': 0}
-real 2.20
+real 2.21
 user 1.93
 sys 0.25
 exit 1
@@ -243,9 +243,9 @@ PASS         docs.parquet n_tokens = index lengths                              
 PASS         docs.parquet rows come from one input part                            expected=train/ind-hi-test/part-00000.parquet  observed=train/ind-hi-test/part-00000.parquet
 PASS         docs.parquet input_row increasing, inside first_row..rows_read-1      expected=0..33502  observed=0..33502
 {'PASS': 49, 'FAIL': 4, 'NOT CHECKED': 0}
-real 1.53
-user 1.32
-sys 0.19
+real 1.55
+user 1.33
+sys 0.20
 exit 1
 == check_dictionary_shard, folder mode
 $ python3 -I teams/01-data-a/audit/check_dictionary_shard.py <shard folder> --specials-from teams/03-tokenizer/release/tokenizer.json --expect-dataset-version test --json <out folder>/folder.json
@@ -253,7 +253,7 @@ ind-hi-test-train-000000: 53 PASS, 1 FAIL, 0 NOT CHECKED
 FAIL         no fields outside the template                                        expected=none extra  observed=['dictionary_sha256', 'encoder_sha256']
 map: NOT CHECKED, no shards_summary.json (give --summary)
 1 shard(s): {'PASS': 53, 'FAIL': 1, 'NOT CHECKED': 1}
-real 2.21
+real 2.23
 user 1.94
-sys 0.25
+sys 0.27
 exit 1

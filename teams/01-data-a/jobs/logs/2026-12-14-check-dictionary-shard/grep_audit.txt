@@ -3,7 +3,7 @@ $ grep -nE '\.item\(\)|\.cpu\(\)|\.tolist\(\)|\.numpy\(\)|nonzero|torch\.unique|
 (no hits)
 
 $ grep -nE 'for .* in range\(.*(expert|n_exp|num_exp|seq|T\b|tok|batch|B\b)' teams/01-data-a/audit/check_dictionary_shard.py teams/01-data-a/tests/audit/test_check_dictionary_shard.py teams/01-data-a/tests/audit/test_check_dictionary_shard_writer.py
-teams/01-data-a/audit/check_dictionary_shard.py:119:    for start in range(0, len(toks), CHUNK):
+teams/01-data-a/audit/check_dictionary_shard.py:135:    for start in range(0, len(toks), CHUNK):
 
 $ grep -nE 'for .* in .*(experts|tokens)' teams/01-data-a/audit/check_dictionary_shard.py teams/01-data-a/tests/audit/test_check_dictionary_shard.py teams/01-data-a/tests/audit/test_check_dictionary_shard_writer.py
 (no hits)
@@ -12,14 +12,14 @@ $ grep -nE 'import torch|from torch' teams/01-data-a/audit/check_dictionary_shar
 (no hits)
 
 $ grep -nE '^\s*for |\bfor .* in ' teams/01-data-a/audit/check_dictionary_shard.py
-79:    man_path, tok_path = (Path(folder) / name for name in DICTIONARY_FILES)
-82:        body = {k: v for k, v in man.items() if k not in DIGEST_SKIPS}
-108:    low = {int(i) for i in special_ids if int(i) < f["block"][0]}
-119:    for start in range(0, len(toks), CHUNK):
-142:            low = {int(i) for i in special_ids if int(i) < SPECIAL_LO}
-233:    for r in base:
-241:    for where in ("manifest", "header", "ids"):  # check_shard.py stopped before its row, or had none (no .bin)
-270:    expect = {v: k for k, v in cs.FROZEN_TOKENIZERS.items()}.get(a.expect_tokenizer)
-289:    for sid in ids:
-295:        for k in total:
-304:        for k in total:
+95:    man_path, tok_path = (Path(folder) / name for name in DICTIONARY_FILES)
+98:        body = {k: v for k, v in man.items() if k not in DIGEST_SKIPS}
+124:    low = {int(i) for i in special_ids if int(i) < f["block"][0]}
+135:    for start in range(0, len(toks), CHUNK):
+160:            low = {int(i) for i in special_ids if int(i) < SPECIAL_LO}
+260:    for r in base:
+268:    for where in ("manifest", "header", "ids"):  # check_shard.py stopped before its row, or had none (no .bin)
+297:    expect = {v: k for k, v in cs.FROZEN_TOKENIZERS.items()}.get(a.expect_tokenizer)
+316:    for sid in ids:
+322:        for k in total:
+331:        for k in total:
