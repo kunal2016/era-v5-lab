@@ -53,6 +53,7 @@ LICENCE = ("license", "license_source")  # in the template; a pack table row may
 DICTIONARY_PINS = ("dictionary_sha256", "encoder_sha256")  # a dictionary shard's pins (shard_writer.py), not in the template
 OPTIONAL_PAIRS = (LICENCE, DICTIONARY_PINS)  # each pair: both fields or neither
 NULLABLE = {"programming_language"}  # null for a pack that is not code, or code in more than one language (PA-005)
+CODE_LANGUAGE_NOT_ONE = ("code",)  # the language of a code pack in more than one language (pack_table.py)
 PROVENANCE = ("native", "translated")  # translation_provenance (PA-005)
 
 
@@ -107,9 +108,10 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
              if (v is None and k not in NULLABLE) or v == "" or (isinstance(v, str) and v.startswith("<"))]
     check("no empty or placeholder values", not empty, "none", empty or "none")
     if "programming_language" in m:  # a manifest without it fails "all template fields present"
-        lang = m["programming_language"]
-        check("programming_language is null for a pack that is not code", m.get("capability_lane") == "code" or lang is None,
-              "null unless capability_lane is code", f"{m.get('capability_lane')}: {lang}")
+        lane, language = m.get("capability_lane"), m.get("language")
+        want = language if lane == "code" and language not in CODE_LANGUAGE_NOT_ONE else None  # shard_writer.programming_language_of
+        check("programming_language matches capability_lane and language", m["programming_language"] == want,
+              f"{json.dumps(want)} ({lane}, {language})", json.dumps(m["programming_language"]))
     if "translation_provenance" in m:
         check("translation_provenance is native or translated", m["translation_provenance"] in PROVENANCE,
               " or ".join(PROVENANCE), m["translation_provenance"])

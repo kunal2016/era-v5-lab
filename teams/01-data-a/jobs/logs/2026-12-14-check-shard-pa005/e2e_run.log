@@ -1,4 +1,4 @@
-# 14 Dec 2026 14:35:39 IST, 83af1b61 + working tree, Python 3.12.10, one laptop CPU
+# 14 Dec 2026 16:03:25 IST, 6da98c97 + working tree, Python 3.12.10, one laptop CPU
 python3 -I teams/01-data-a/audit/check_shard.py <rollover test run>/shards --expect-dataset-version test --json e2e_checks.json
 pk-a-train-000000: 51 PASS, 2 FAIL, 2 NOT CHECKED
 FAIL         tokenizer_sha256 is a frozen tokenizer (p1536 or C3)              expected=p1536 or C3  observed=unknown 01d968a7970b029c
@@ -32,7 +32,7 @@ FAIL         cleaning_pipeline clean.py is a clean.py in this checkout         e
 NOT CHECKED  special ids below 130725 inside a document                        expected=  observed=no --specials-from tokenizer given
 map (shards_summary.json): 30 PASS, 0 FAIL, 0 NOT CHECKED
 6 shard(s): {'PASS': 336, 'FAIL': 12, 'NOT CHECKED': 12}
-real 0.72
-user 0.52
-sys 0.11
+real 0.57
+user 0.47
+sys 0.08
 exit 1

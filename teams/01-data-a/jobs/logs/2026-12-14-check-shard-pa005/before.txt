@@ -1,6 +1,6 @@
 # main's check_shard.py and shard_manifest_v1.template.json (83af1b61) with this branch's test_check_shard.py
 python3 -m pytest teams/01-data-a/tests/audit/test_check_shard.py -q --tb=line -p no:cacheprovider
-FF....F....F.....F.F.FF...F........FFF.........FF..FFFF..FFFFF           [100%]
+FF....F....F.....F.F.FF...F........FFF.........FF..FFFFFFF..FFFFF        [100%]
 =================================== FAILURES ===================================
 E   AssertionError: assert ['no fields o...the template'] == []
       
@@ -86,8 +86,8 @@ E   AssertionError: assert ['no fields o...e input part'] == ['docs.parque...e i
       Use -v to get more diff
 teams/01-data-a/tests/audit/test_check_shard.py:305: AssertionError: assert ['no fields o...e input part'] == ['docs.parque...e input part']
 E   AssertionError: assert 1 == 0
-     +  where 1 = <function main at 0x104ad18a0>((['<tmp>/test_folder_mode_exit_codes0', '--expect-tokenizer', 'p1536', '--expect-dataset-version', 'test', '--specials-from'] + ['<tmp>/test_folder_mode_exit_codes0/tokenizer.json']))
-     +    where <function main at 0x104ad18a0> = cs.main
+     +  where 1 = <function main at 0x104c418a0>((['<tmp>/test_folder_mode_exit_codes0', '--expect-tokenizer', 'p1536', '--expect-dataset-version', 'test', '--specials-from'] + ['<tmp>/test_folder_mode_exit_codes0/tokenizer.json']))
+     +    where <function main at 0x104c418a0> = cs.main
 ----------------------------- Captured stdout call -----------------------------
 code-go-train-000000: 52 PASS, 1 FAIL, 0 NOT CHECKED
 FAIL         no fields outside the template                                    expected=none extra  observed=['programming_language']
@@ -107,8 +107,8 @@ E   AssertionError: assert {'cleaning_pi...p1536 or C3)'} == {'cleaning_pi...p15
       Use -v to get more diff
 ----------------------------- Captured stdout call -----------------------------
 not_sharded heldout/pk-a/part-00000.parquet: heldout parts are not sharded with --split train
-written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 2.7 s, 399.4 MiB peak
-written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 2.7 s, 400.8 MiB peak
+written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 2.4 s, 388.9 MiB peak
+written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 2.5 s, 397.0 MiB peak
 {"written": 2, "empty": 0, "all_left_out": 0, "failed": 0, "skipped": 0, "not_sharded": 1, "truncated": 0, "shards": 6}
 ----------------------------- Captured stderr call -----------------------------
 clean: {"rows": 9, "by_split": {"train": 6, "heldout": 3}}
@@ -138,20 +138,29 @@ E   AssertionError: assert ['no fields o...the template'] == []
       Left contains one more item: 'no fields outside the template'
       Use -v to get more diff
 teams/01-data-a/tests/audit/test_check_shard.py:459: AssertionError: assert ['no fields o...the template'] == []
-E   AssertionError: assert 'programming_language is null for a pack that is not code' in ['no fields outside the template']
+E   AssertionError: assert 'programming_language matches capability_lane and language' in ['no fields outside the template']
      +  where ['no fields outside the template'] = failed_checks(PosixPath('<tmp>/test_pa005_values_the_writer_n0'), {'capability_lane': 'english', 'programming_language': 'go'})
-teams/01-data-a/tests/audit/test_check_shard.py:468: AssertionError: assert 'programming_language is null for a pack that is not code' in ['no fields outside the template']
+teams/01-data-a/tests/audit/test_check_shard.py:474: AssertionError: assert 'programming_language matches capability_lane and language' in ['no fields outside the template']
+E   AssertionError: assert 'programming_language matches capability_lane and language' in ['no fields outside the template']
+     +  where ['no fields outside the template'] = failed_checks(PosixPath('<tmp>/test_pa005_values_the_writer_n1'), {'programming_language': 'python'})
+teams/01-data-a/tests/audit/test_check_shard.py:474: AssertionError: assert 'programming_language matches capability_lane and language' in ['no fields outside the template']
+E   AssertionError: assert 'programming_language matches capability_lane and language' in ['no fields outside the template', 'no empty or placeholder values']
+     +  where ['no fields outside the template', 'no empty or placeholder values'] = failed_checks(PosixPath('<tmp>/test_pa005_values_the_writer_n2'), {'programming_language': None})
+teams/01-data-a/tests/audit/test_check_shard.py:474: AssertionError: assert 'programming_language matches capability_lane and language' in ['no fields outside the template', 'no empty or placeholder values']
+E   AssertionError: assert 'programming_language matches capability_lane and language' in ['no fields outside the template']
+     +  where ['no fields outside the template'] = failed_checks(PosixPath('<tmp>/test_pa005_values_the_writer_n3'), {'language': 'code', 'programming_language': 'go'})
+teams/01-data-a/tests/audit/test_check_shard.py:474: AssertionError: assert 'programming_language matches capability_lane and language' in ['no fields outside the template']
 E   AssertionError: assert 'translation_provenance is native or translated' in ['no fields outside the template']
-     +  where ['no fields outside the template'] = failed_checks(PosixPath('<tmp>/test_pa005_values_the_writer_n3'), {'translation_provenance': 'machine'})
-teams/01-data-a/tests/audit/test_check_shard.py:468: AssertionError: assert 'translation_provenance is native or translated' in ['no fields outside the template']
+     +  where ['no fields outside the template'] = failed_checks(PosixPath('<tmp>/test_pa005_values_the_writer_n6'), {'translation_provenance': 'machine'})
+teams/01-data-a/tests/audit/test_check_shard.py:474: AssertionError: assert 'translation_provenance is native or translated' in ['no fields outside the template']
 E   KeyError: 'translation_provenance'
 teams/01-data-a/tests/audit/test_check_shard.py:449: KeyError: 'translation_provenance'
 E   AssertionError: assert 'no fields outside the template' not in ['no fields outside the template']
-teams/01-data-a/tests/audit/test_check_shard.py:481: AssertionError: assert 'no fields outside the template' not in ['no fields outside the template']
+teams/01-data-a/tests/audit/test_check_shard.py:487: AssertionError: assert 'no fields outside the template' not in ['no fields outside the template']
 E   AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
-teams/01-data-a/tests/audit/test_check_shard.py:480: AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
+teams/01-data-a/tests/audit/test_check_shard.py:486: AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
 E   AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
-teams/01-data-a/tests/audit/test_check_shard.py:480: AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
+teams/01-data-a/tests/audit/test_check_shard.py:486: AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
 =========================== short test summary info ============================
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_good_shard_passes_every_check
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_truncated_index_fails_and_folder_audit_continues
@@ -170,11 +179,14 @@ FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_real_rollover_run
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_writes_pass[fields0]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_writes_pass[fields1]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_writes_pass[fields2]
-FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_never_writes_fail[fields0-programming_language is null for a pack that is not code]
-FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_never_writes_fail[fields3-translation_provenance is native or translated]
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_never_writes_fail[fields0-programming_language matches capability_lane and language]
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_never_writes_fail[fields1-programming_language matches capability_lane and language]
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_never_writes_fail[fields2-programming_language matches capability_lane and language]
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_never_writes_fail[fields3-programming_language matches capability_lane and language]
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_pa005_values_the_writer_never_writes_fail[fields6-translation_provenance is native or translated]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_manifest_from_before_pa005_lacks_two_template_fields
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_both_or_neither[pins0-False]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_both_or_neither[pins1-True]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_both_or_neither[pins2-True]
-23 failed, 39 passed in 11.03s
+26 failed, 39 passed in 10.11s
 exit 1

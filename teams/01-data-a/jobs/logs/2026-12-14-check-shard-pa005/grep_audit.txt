@@ -1,44 +1,44 @@
-grep -nE '\.item\(\)|\.cpu\(\)|\.tolist\(\)|\.numpy\(\)|nonzero|torch\.unique|masked_select|synchronize|empty_cache|for .* in ' teams/01-data-a/audit/check_shard.py (this branch adds or changes lines 52-56 and 100-115)
+grep -nE '\.item\(\)|\.cpu\(\)|\.tolist\(\)|\.numpy\(\)|nonzero|torch\.unique|masked_select|synchronize|empty_cache|for .* in ' teams/01-data-a/audit/check_shard.py (this branch adds or changes lines 52-57 and 101-117)
 55:NULLABLE = {"programming_language"}  # null for a pack that is not code, or code in more than one language (PA-005)
-62:        for block in iter(lambda: f.read(1 << 20), b""):
-70:    return sorted(t["id"] for t in data.get("added_tokens", []) if t.get("special"))
-101:        absent = {f for pair in OPTIONAL_PAIRS if not set(pair) & set(m) for f in pair}  # a pair given as neither
-106:    empty = [k for k, v in m.items()
-145:    for uri_key, sha_key in [("payload_uri", "payload_sha256"), ("index_uri", "index_sha256"),
-164:            gaps = [k for k in DEDUP_FIELDS if d.get(k) is None]
-167:            nulls = [k for k, v in codes.items() if v is None]
-170:        known = {sha(p): p.relative_to(REPO).as_posix() for p in clean_pys if Path(p).exists()}
-208:        lists = {k: len(v) for k, v in q.get("left_out_docs", {}).items()}
-239:        low = sorted({int(i) for i in special_ids if i < SPECIAL_LO})
-245:        for start in range(0, len(toks), CHUNK):
-274:        t = pq.read_table(mp, columns=[c for c in ("doc_id", "n_tokens", "input_part", "input_row") if c in cols]).to_pydict()
-279:            same = [int(x) for x in np.diff(idx)] == [int(x) for x in t["n_tokens"]]
-299:    for p in sorted(Path(folder).glob("*.json")):
-330:    for name, e in parts.items():
-332:    bad = {k: v for k, v in statuses.items() if k in ("failed", "skipped")}
-335:    listed_counts = {k: statuses.get(k, 0) for k in ("written", "empty", "all_left_out", "failed", "skipped", "not_sharded")}
-336:    check("run: summary counts = its parts", all(counts.get(k) == v for k, v in listed_counts.items()), listed_counts,
-337:          {k: counts.get(k) for k in listed_counts})
-348:    for name in sorted(parts):
-354:        by_pack.setdefault((split, pack), []).extend(x["shard_id"] for x in shards)
-355:        for x in shards:
-360:        chain = [(x["first_row"], x["rows_read"]) for x in shards]
-361:        gaps = [i for i in range(1, len(chain)) if chain[i][0] != chain[i - 1][1]]
-362:        ok = chain[0][0] == 0 and not gaps and all(a < b for a, b in chain)
-369:              e.get("docs") == sum(x["docs"] for x in shards) and e.get("tokens") == sum(x["tokens"] for x in shards),
-370:              f"{sum(x['docs'] for x in shards)} docs, {sum(x['tokens'] for x in shards)} tokens",
-373:        mine = [x for x in shards if x["shard_id"] in present]
-375:            missing = [x["shard_id"] for x in shards if x["shard_id"] not in present]
-378:        for x in mine:
-387:            for k, v in q.get("left_out", {}).items():
-390:            want = {k: v for k, v in e.get("left_out", {}).items()}
-397:    for (split, pack), ids in sorted(by_pack.items()):
-398:        want = [f"{pack}-{split}-{k:06d}" for k in range(len(ids))]
-403:        for sid in ids:
-414:    w = max((len(r["check"]) for r in rows), default=0)
-415:    for r in rows:
-421:    return {s: sum(r["status"] == s for r in rows) for s in (PASS, FAIL, NOT_CHECKED)}
-440:    expect = {v: k for k, v in FROZEN_TOKENIZERS.items()}.get(a.expect_tokenizer)
-459:    for sid in ids:
-465:        for k in total:
-474:        for k in total:
+63:        for block in iter(lambda: f.read(1 << 20), b""):
+71:    return sorted(t["id"] for t in data.get("added_tokens", []) if t.get("special"))
+102:        absent = {f for pair in OPTIONAL_PAIRS if not set(pair) & set(m) for f in pair}  # a pair given as neither
+107:    empty = [k for k, v in m.items()
+147:    for uri_key, sha_key in [("payload_uri", "payload_sha256"), ("index_uri", "index_sha256"),
+166:            gaps = [k for k in DEDUP_FIELDS if d.get(k) is None]
+169:            nulls = [k for k, v in codes.items() if v is None]
+172:        known = {sha(p): p.relative_to(REPO).as_posix() for p in clean_pys if Path(p).exists()}
+210:        lists = {k: len(v) for k, v in q.get("left_out_docs", {}).items()}
+241:        low = sorted({int(i) for i in special_ids if i < SPECIAL_LO})
+247:        for start in range(0, len(toks), CHUNK):
+276:        t = pq.read_table(mp, columns=[c for c in ("doc_id", "n_tokens", "input_part", "input_row") if c in cols]).to_pydict()
+281:            same = [int(x) for x in np.diff(idx)] == [int(x) for x in t["n_tokens"]]
+301:    for p in sorted(Path(folder).glob("*.json")):
+332:    for name, e in parts.items():
+334:    bad = {k: v for k, v in statuses.items() if k in ("failed", "skipped")}
+337:    listed_counts = {k: statuses.get(k, 0) for k in ("written", "empty", "all_left_out", "failed", "skipped", "not_sharded")}
+338:    check("run: summary counts = its parts", all(counts.get(k) == v for k, v in listed_counts.items()), listed_counts,
+339:          {k: counts.get(k) for k in listed_counts})
+350:    for name in sorted(parts):
+356:        by_pack.setdefault((split, pack), []).extend(x["shard_id"] for x in shards)
+357:        for x in shards:
+362:        chain = [(x["first_row"], x["rows_read"]) for x in shards]
+363:        gaps = [i for i in range(1, len(chain)) if chain[i][0] != chain[i - 1][1]]
+364:        ok = chain[0][0] == 0 and not gaps and all(a < b for a, b in chain)
+371:              e.get("docs") == sum(x["docs"] for x in shards) and e.get("tokens") == sum(x["tokens"] for x in shards),
+372:              f"{sum(x['docs'] for x in shards)} docs, {sum(x['tokens'] for x in shards)} tokens",
+375:        mine = [x for x in shards if x["shard_id"] in present]
+377:            missing = [x["shard_id"] for x in shards if x["shard_id"] not in present]
+380:        for x in mine:
+389:            for k, v in q.get("left_out", {}).items():
+392:            want = {k: v for k, v in e.get("left_out", {}).items()}
+399:    for (split, pack), ids in sorted(by_pack.items()):
+400:        want = [f"{pack}-{split}-{k:06d}" for k in range(len(ids))]
+405:        for sid in ids:
+416:    w = max((len(r["check"]) for r in rows), default=0)
+417:    for r in rows:
+423:    return {s: sum(r["status"] == s for r in rows) for s in (PASS, FAIL, NOT_CHECKED)}
+442:    expect = {v: k for k, v in FROZEN_TOKENIZERS.items()}.get(a.expect_tokenizer)
+461:    for sid in ids:
+467:        for k in total:
+476:        for k in total:

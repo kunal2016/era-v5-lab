@@ -459,8 +459,14 @@ def test_pa005_values_the_writer_writes_pass(tmp_path, fields):
     assert failed_checks(tmp_path, fields) == []
 
 
+LANGUAGE_CHECK = "programming_language matches capability_lane and language"
+
+
 @pytest.mark.parametrize("fields,check", [
-    ({"capability_lane": "english", "programming_language": "go"}, "programming_language is null for a pack that is not code"),
+    ({"capability_lane": "english", "programming_language": "go"}, LANGUAGE_CHECK),  # not code
+    ({"programming_language": "python"}, LANGUAGE_CHECK),  # code-go
+    ({"programming_language": None}, LANGUAGE_CHECK),  # code-go: only a pack in more than one language has none
+    ({"language": "code", "programming_language": "go"}, LANGUAGE_CHECK),  # code in more than one language
     ({"programming_language": ""}, "no empty or placeholder values"),
     ({"translation_provenance": None}, "no empty or placeholder values"),
     ({"translation_provenance": "machine"}, "translation_provenance is native or translated")])

@@ -18,13 +18,17 @@ What changed:
   - `dictionary_sha256` and `encoder_sha256` are known fields, both or neither, as the licence pair is. They stay out of
     the template, so `verify_shards.py` does not require them of a tokenizer shard.
   - `programming_language` may be null.
-  - Two value checks, run when the field is there: `programming_language` is null unless `capability_lane` is `code`;
-    `translation_provenance` is `native` or `translated`.
+  - Two value checks, run when the field is there:
+    - `programming_language` is the one value the writer writes from the manifest's own `capability_lane` and
+      `language` (`programming_language_of`): the `language` of a code pack; null for a code pack in more than one
+      language (`language` is `code`) and for a pack that is not code;
+    - `translation_provenance` is `native` or `translated`.
 - **`tests/audit/test_check_shard.py`:** the fixture's code-go shard sets `programming_language` to `go`, as the writer
-  does. 11 new cases:
+  does. 14 new cases:
   - the values the writer writes pass: a pack that is not code, a code pack in more than one language, a translated pack;
-  - values it never writes fail: a language on a pack that is not code, an empty `programming_language`, a null or
-    unknown `translation_provenance`;
+  - values it never writes fail: a language on a pack that is not code; another language, or null, on a code-go pack;
+    a language on a code pack in more than one language; an empty `programming_language`; a null or unknown
+    `translation_provenance`;
   - a manifest from before PA-005 fails only "all template fields present";
   - the dictionary pins pass as a pair and fail alone.
 
@@ -33,31 +37,32 @@ branch from main at `83af1b61`.
 
 | Run | Result | Time |
 |---|---|---:|
-| `test_check_shard.py` with main's `check_shard.py` and template ([`before.txt`](before.txt)) | 23 failed, 39 passed: the rollover test, 9 of the 11 new cases, and 13 tests whose shard now carries the two PA-005 fields, as the writer's do | 11.03 s |
-| `tests/audit` with the fix ([`tests.txt`](tests.txt)) | 213 passed, 1 failed | 14.71 s |
+| `test_check_shard.py` with main's `check_shard.py` and template ([`before.txt`](before.txt)) | 26 failed, 39 passed: the rollover test, 12 of the 14 new cases, and 13 tests whose shard now carries the two PA-005 fields, as the writer's do | 10.11 s |
+| `tests/audit` with the fix ([`tests.txt`](tests.txt)) | 216 passed, 1 failed | 16.87 s |
 | `shards/tests`, which use `verify_shards.py` and the template ([`tests_shards.txt`](tests_shards.txt)) | 724 passed, 4 skipped, 0 failed | 1255.92 s |
 | `pipeline/tests` ([`tests_pipeline.txt`](tests_pipeline.txt)) | 1107 passed, 11 skipped, 2 xfailed, 0 failed | 505.50 s |
-| end to end, cold start: `check_shard.py` folder mode on the rollover test's shards ([`e2e_run.log`](e2e_run.log)) | 6 shards: 336 PASS, 12 FAIL, 12 NOT CHECKED; the map: 30 PASS | real 0.72 s |
+| end to end, cold start: `check_shard.py` folder mode on the rollover test's shards ([`e2e_run.log`](e2e_run.log)) | 6 shards: 336 PASS, 12 FAIL, 12 NOT CHECKED; the map: 30 PASS | real 0.57 s |
 
 - The 1 failure in `tests/audit` is `test_medicine_replacement_check.py::test_the_real_report_and_the_real_sheet`. It
   fails the same way on main; this change does not touch it.
-- `shards/tests` and `pipeline/tests` give the same counts on main.
+- `shards/tests` and `pipeline/tests` give the same counts on main. They ran with this branch's template; the exact
+  `programming_language` check came after, and neither suite runs `check_shard.py`.
 - The end-to-end run's 12 FAIL are the two that a test run always has, on each of the 6 shards: G6's baseline tokenizer
   is not a frozen tokenizer, and the test's `clean.py` is not one in this checkout (the rollover test expects exactly
   these two). The 12 NOT CHECKED are the dedup code hashes (null: adopted) and the special ids below 130,725 (no
   `--specials-from`). Every field check passes on all 6 shards: template fields, no empty values,
-  `programming_language` (`go`, a code pack) and `translation_provenance` (`native`).
+  `programming_language` (`go` for code-go) and `translation_provenance` (`native`).
 
 ## Speed
 
 | Stage | Time |
 |---|---:|
-| `check_shard.py` on 6 shards and their map, Python start included | real 0.72 s |
+| `check_shard.py` on 6 shards and their map, Python start included | real 0.57 s |
 
 - **No Python loops over rows, documents, tokens or pairs:** yes. The changed lines go over the manifest's fields and
   the two optional pairs.
 - **Static audit** ([`grep_audit.txt`](grep_audit.txt)): no host-device sync calls. In the lines this branch changes,
-  the hits are line 55 (a comment), line 101 (the two optional pairs) and line 106 (the manifest's fields).
+  the hits are line 55 (a comment), line 102 (the two optional pairs) and line 107 (the manifest's fields).
 - **CUDA sync check:** TODO on CUDA (nothing here runs on a GPU).
 
 ## Commands
@@ -77,6 +82,7 @@ From the repository root:
 ## Not covered
 
 - No real shard: TSAI's hold of 8 Dec stops shard runs. The end-to-end run reads the rollover test's shards (made-up
-  rows, G6's baseline tokenizer).
+  rows, G6's baseline tokenizer, a code-go pack). A pack that is not code, a code pack in more than one language and a
+  translated pack are tested on edited manifests only.
 - A dictionary shard's header slots 3-10, vocab and special ids: the auditor still checks them against p1536's.
 - No store written before PA-005 was checked again with `verify_shards.py`.
