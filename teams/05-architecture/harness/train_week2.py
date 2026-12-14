@@ -1031,7 +1031,8 @@ def main():
             write_exit_note(EXIT_FATAL, type(error).__name__, 0, str(error))
             raise SystemExit(EXIT_FATAL) from error
         optimizers = tuple(o for _, o in optimizer.named) if isinstance(optimizer, Optimizers) else optimizer
-        progress = CheckpointProgress(stream, identity_hash, run_id, allow_change=args.resume_allow_change)
+        progress = CheckpointProgress(stream, identity_hash, run_id, allow_change=args.resume_allow_change,
+                                      train_sha256=train_hash if mixture is None else None)
         manifest["team7_checkpoint"] = {
             "store": args.checkpoint_store,
             "run_id": run_id,
@@ -1057,6 +1058,8 @@ def main():
     rollback_attempt_id = None
 
     def checkpoint_exit(code, cause, detail):
+        # A NaN found by the trainer or by Team 7's save: both are "nonfinite" in Team 7's common/reasons.py.
+        cause = {"NonfiniteTrainingError": "nonfinite", "NonFiniteError": "nonfinite"}.get(cause, cause)
         print(detail, file=sys.stderr)
         write_exit_note(code, cause, completed, detail)
         raise SystemExit(code)
