@@ -70,6 +70,16 @@ def test_a_case_and_spacing_variant_is_an_h1_leak(tmp_path):
     assert code == 1 and rows == [["h1", "1", "pk-a-train-000000", "0"]]
 
 
+def test_a_shard_without_a_token_does_not_stop_the_check(tmp_path):
+    empty = T.write_shard(tmp_path / "tr", "pk-a-train-000000", [])
+    T.write_shard(tmp_path / "tr", "pk-b-train-000000", [("b0", T.GO)])
+    assert (empty["token_count"], empty["doc_count"]) == (0, 0)
+    code, s, rows = run(tmp_path, heldout(tmp_path / "h.jsonl", [T.GO]))
+    assert code == 1 and rows == [["tokens+h1", "1", "pk-b-train-000000", "0"]]
+    code, s, rows = run(tmp_path, heldout(tmp_path / "h.jsonl", [T.STARS]))
+    assert code == 0 and s["passed"] and s["sets"]["train"]["shards"] == 2 and rows == []
+
+
 def test_refused_without_train_shards_or_with_another_tokenizer(tmp_path, capsys):
     held = heldout(tmp_path / "h.jsonl", [T.STARS])
     (tmp_path / "tr").mkdir()

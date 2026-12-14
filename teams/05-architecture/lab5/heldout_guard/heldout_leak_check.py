@@ -126,7 +126,7 @@ def key_train_shard(folder, m, tokenizer_path, table):
         raise L.Refused(f"{sid}: {e}")
     if problem:
         raise L.Refused(f"{sid}: {problem}")
-    if table is None:
+    if table is None and m["token_count"]:                               # a shard without a token has no id to check
         ids = np.memmap(L.shard_files(folder, m)["payload"], dtype="<u4", mode="r", offset=L.HEADER_BYTES)
         if int(ids.max()) >= L.tokenizer(reader).get_vocab_size():
             raise L.Refused(f"{sid}: id {int(ids.max())} is not in the tokenizer, which would decode it as nothing")
