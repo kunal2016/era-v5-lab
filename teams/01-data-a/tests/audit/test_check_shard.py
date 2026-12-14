@@ -318,7 +318,18 @@ def test_a_streamed_record_of_another_shape_fails(tmp_path, changes):
 
 def test_a_batch_record_whose_overlap_is_not_a_record_fails_without_stopping(tmp_path):
     write_shard(tmp_path, dedup={**DEDUP, "overlap": "deferred to the global drop list"})
-    assert by_status(cs.run_checks(tmp_path, SID), cs.FAIL) == ["dedup record has remove list, overlap and settings"]
+    rows = cs.run_checks(tmp_path, SID)
+    assert by_status(rows, cs.FAIL) == ["dedup record has remove list, overlap and settings"]
+    code_row = next(r for r in rows if r["check"] == "dedup and overlap code_sha256 recorded")
+    assert (code_row["status"], code_row["observed"]) == (cs.NOT_CHECKED, "null for ['overlap']: no overlap record (the row above)")
+
+
+def test_the_streamed_states_are_provenances():
+    """check_shard.py keeps its own copy (it imports nothing from shards/): it must be provenance.py's two states."""
+    spec = importlib.util.spec_from_file_location("provenance", TEAM / "shards" / "provenance.py")
+    prov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prov)
+    assert cs.STREAMED_STATES == (prov.DEFERRED, prov.MINHASH_DISABLED)
 
 
 def test_expected_dataset_version(tmp_path):

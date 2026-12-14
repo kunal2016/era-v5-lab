@@ -69,7 +69,7 @@ PASS         folder: every shard is listed in the summary                       
 PASS         train/en-fineweb-edu: shards numbered from 000000 across its parts, in part order                  expected=en-fineweb-edu-train-000000..en-fineweb-edu-train-000000  observed=en-fineweb-edu-train-000000..en-fineweb-edu-train-000000
 PASS         train/en-fineweb-edu: no doc_id in two of its shards                                               expected=0  observed=0
 1 shard(s): {'PASS': 63, 'FAIL': 3, 'NOT CHECKED': 1}
-real 0.81
-user 0.55
-sys 0.12
+real 0.85
+user 0.63
+sys 0.13
 exit 1

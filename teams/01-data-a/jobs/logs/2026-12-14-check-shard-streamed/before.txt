@@ -1,5 +1,5 @@
 $ python3 -m pytest teams/01-data-a/tests/audit/test_check_shard.py -q -rfs -p no:cacheprovider -k 'streamed or overlap_is_not_a_record'
-FFFFFFFF                                                                 [100%]
+FFFFFFFFF                                                                [100%]
 =================================== FAILURES ===================================
 __ test_a_streamed_runs_dedup_record_passes[deferred to the global drop list] __
 
@@ -703,8 +703,8 @@ tmp_path = PosixPath('<tmp>')
 
     def test_a_batch_record_whose_overlap_is_not_a_record_fails_without_stopping(tmp_path):
         write_shard(tmp_path, dedup={**DEDUP, "overlap": "deferred to the global drop list"})
->       assert by_status(cs.run_checks(tmp_path, SID), cs.FAIL) == ["dedup record has remove list, overlap and settings"]
-                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+>       rows = cs.run_checks(tmp_path, SID)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 teams/01-data-a/tests/audit/test_check_shard.py:321: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
@@ -806,6 +806,18 @@ require_files = False, allow_no_header_sha = False
 E               AttributeError: 'str' object has no attribute 'get'
 
 teams/01-data-a/audit/check_shard.py:153: AttributeError
+___________________ test_the_streamed_states_are_provenances ___________________
+
+    def test_the_streamed_states_are_provenances():
+        """check_shard.py keeps its own copy (it imports nothing from shards/): it must be provenance.py's two states."""
+        spec = importlib.util.spec_from_file_location("provenance", TEAM / "shards" / "provenance.py")
+        prov = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prov)
+>       assert cs.STREAMED_STATES == (prov.DEFERRED, prov.MINHASH_DISABLED)
+               ^^^^^^^^^^^^^^^^^^
+E       AttributeError: module 'check_shard' has no attribute 'STREAMED_STATES'
+
+teams/01-data-a/tests/audit/test_check_shard.py:332: AttributeError
 =========================== short test summary info ============================
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_streamed_runs_dedup_record_passes[deferred to the global drop list]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_streamed_runs_dedup_record_passes[minhash_disabled]
@@ -815,4 +827,5 @@ FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_streamed_record_o
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_streamed_record_of_another_shape_fails[no apply]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_streamed_record_of_another_shape_fails[an overlap record]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_batch_record_whose_overlap_is_not_a_record_fails_without_stopping
-8 failed, 51 deselected in 0.94s
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_the_streamed_states_are_provenances
+9 failed, 51 deselected in 0.90s

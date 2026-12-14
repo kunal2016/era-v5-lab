@@ -1,10 +1,10 @@
 $ python3 -m pytest teams/01-data-a/tests/audit/test_check_shard.py -q -rfs -p no:cacheprovider
-........................................................F..              [100%]
+.........................................................F..             [100%]
 =================================== FAILURES ===================================
 _______________________ test_a_real_rollover_run_passes ________________________
 
 tmp_path = PosixPath('<tmp>')
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x11dd509e0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a547170>
 
     def test_a_real_rollover_run_passes(tmp_path, monkeypatch):
         """The real run_shards.py with a forced rollover (as in shards/tests/test_run_shards.py): the map passes, and so does
@@ -31,11 +31,11 @@ E             Extra items in the left set:
 E             'no fields outside the template'
 E             Use -v to get more diff
 
-teams/01-data-a/tests/audit/test_check_shard.py:472: AssertionError
+teams/01-data-a/tests/audit/test_check_shard.py:483: AssertionError
 ----------------------------- Captured stdout call -----------------------------
 not_sharded heldout/pk-a/part-00000.parquet: heldout parts are not sharded with --split train
-written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 3.2 s, 405.9 MiB peak
-written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 2.8 s, 404.2 MiB peak
+written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 2.7 s, 391.1 MiB peak
+written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 2.3 s, 395.7 MiB peak
 {"written": 2, "empty": 0, "all_left_out": 0, "failed": 0, "skipped": 0, "not_sharded": 1, "truncated": 0, "shards": 6}
 ----------------------------- Captured stderr call -----------------------------
 clean: {"rows": 9, "by_split": {"train": 6, "heldout": 3}}
@@ -51,4 +51,4 @@ pk-a   heldout        3       0    0      3
 total                 9       0    0      9
 =========================== short test summary info ============================
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_real_rollover_run_passes
-1 failed, 58 passed in 12.15s
+1 failed, 59 passed in 10.49s

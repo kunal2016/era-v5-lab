@@ -161,8 +161,9 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
             check("dedup record has remove list, overlap and settings", not gaps, "none missing", gaps or "none missing")
             codes = {"dedup": d.get("code_sha256"), "overlap": (overlap or {}).get("code_sha256")}
             nulls = [k for k, v in codes.items() if v is None]
+            why = "adopted, not run by the pipeline" if overlap is not None else "no overlap record (the row above)"
             check("dedup and overlap code_sha256 recorded", None if nulls else True, "both",
-                  f"null for {nulls}: adopted, not run by the pipeline" if nulls else "both")
+                  f"null for {nulls}: {why}" if nulls else "both")
         known = {sha(p): p.relative_to(REPO).as_posix() for p in clean_pys if Path(p).exists()}
         if known:
             got = c.get("clean_py_sha256")
