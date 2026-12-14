@@ -140,6 +140,7 @@ class LabLM(LM):
         self.max_batch_tokens = int(max_batch_tokens)
         self.head_rows = int(head_rows or max(1, HEAD_CHUNK_BYTES // (4 * model.head.out_features)))
         self.encode_fallbacks = 0      # distinct texts whose ids do not rebuild the exact UTF-8 (Team 5's strict check)
+        self.truncated_requests = 0    # requests whose oldest tokens did not fit the block (the left cut below)
         self.requests_scored = 0
         self.rows_scored = 0
         self._ids: dict[str, np.ndarray] = {"": np.zeros(0, dtype=np.int64)}
@@ -175,11 +176,14 @@ class LabLM(LM):
     def loglikelihood_tokens(self, pairs, *, allow_truncation=True):
         """Score explicit context and continuation token IDs with the same batched forward pass."""
         rows, row_of, members, targets = [], {}, [], []
+        cut = 0
         for i, (ctx, cont) in enumerate(pairs):
             if not len(cont):
                 raise ValueError("a continuation produced no tokens")
-            if not allow_truncation and len(ctx) + len(cont) > self.block:
+            too_long = len(ctx) + len(cont) > self.block       # the slice below then drops the oldest tokens
+            if too_long and not allow_truncation:
                 raise ValueError("context and continuation exceed the model context window")
+            cut += too_long
             toks = np.concatenate(([self.bos], ctx, cont))[-(self.block + 1):]      # left-truncate, as HFLM does
             n = min(len(cont), len(toks) - 1)
             inputs = toks[:-1]
@@ -199,6 +203,7 @@ class LabLM(LM):
             batch.append(j)
         if batch:
             self._score_rows(batch, rows, lens, members, targets, out)
+        self.truncated_requests += cut
         self.requests_scored += len(targets)
         self.rows_scored += len(rows)
         return out
@@ -621,8 +626,8 @@ class Team5Scorer:
                 records += records_for(entry, res, g, self.spec_sha, self.label, a.limit, test_note, common)
         score_s = time.perf_counter() - t0 - index_s
         print(f"lm-eval ({hardware}, {common['format']}): {lm.requests_scored} requests in {lm.rows_scored} forward "
-              f"rows, encode fallbacks {lm.encode_fallbacks}; setup {self.setup_s:.1f} s, task index {index_s:.1f} s, "
-              f"scoring {score_s:.1f} s", flush=True)
+              f"rows, encode fallbacks {lm.encode_fallbacks}, truncated requests {lm.truncated_requests}; "
+              f"setup {self.setup_s:.1f} s, task index {index_s:.1f} s, scoring {score_s:.1f} s", flush=True)
         self.print_guard(records)
         return records
 
