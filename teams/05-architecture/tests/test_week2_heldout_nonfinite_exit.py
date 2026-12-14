@@ -107,7 +107,6 @@ class HeldoutNonfiniteExitTests(unittest.TestCase):
             raise AssertionError(
                 f"setup: the step {EVAL_EVERY} evaluation was not reached ({cls.evaluations} evaluations)")
 
-    @unittest.expectedFailure
     def test_a_nonfinite_heldout_nll_is_held_as_nan(self):
         raised = self.raised
         self.assertIsInstance(
