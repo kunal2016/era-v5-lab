@@ -1429,6 +1429,7 @@ def main():
             sample_expert_load = args.expert_load_every and step % args.expert_load_every == 0
             if sample_expert_load:
                 model.start_expert_load()
+                model.start_activation_stats()  # Team 8 dashboard (M6): same steps as the routing picks
             sample_drift = args.router_drift_every and step % args.router_drift_every == 0
             drift_before = model.start_router_drift() if sample_drift else None
             micro = cfg["run"]["micro_batch_size"]
@@ -1561,6 +1562,8 @@ def main():
                 "train/input_positions": x.numel(),
                 "train/utf8_bytes": int(lengths.sum()),
                 "perf/step_ms": ms,
+                # Team 8 dashboard (M6): the wait for this step's batch, on every row (it was only in growth rows).
+                "perf/batch_fetch_ms": batch_fetch_ms,
                 "tokens_per_second": x.numel() / (ms / 1000),
                 "gpu_alloc_gb": (
                     torch.cuda.memory_allocated() / 1024**3
@@ -1579,7 +1582,6 @@ def main():
                 row.update({
                     "perf/optimizer_ms": optimizer_ms,
                     "perf/optimizer_fraction": optimizer_ms / ms if ms else 0.0,
-                    "perf/batch_fetch_ms": batch_fetch_ms,
                     "perf/useful_tokens_per_second": count / (ms / 1000),
                     "train/stage_scored_tokens": tokens,
                     "train/cumulative_scored_tokens": growth_lineage.get("source_cumulative_tokens", 0) + tokens,
@@ -1605,6 +1607,9 @@ def main():
                 row["train/z_loss"] = z_loss_value
             if sample_expert_load:
                 row["expert_load"] = model.finish_expert_load()
+                for i, (peak, rms) in enumerate(model.finish_activation_stats()):
+                    row[f"act/absmax_layer_{i}"] = peak
+                    row[f"act/rms_layer_{i}"] = rms
                 families=[]
                 for layer, block in enumerate(model.blocks):
                     stats=getattr(block.moe, "_growth_family_stats", None)
