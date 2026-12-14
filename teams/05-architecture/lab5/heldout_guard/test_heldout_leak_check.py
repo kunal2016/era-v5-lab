@@ -1,6 +1,7 @@
 """heldout_leak_check.py: the loader's train shards against the held-out file a run scores (#1006 follow-up).
 
-Shards are written with Data A's test helper (G6's baseline tokenizer), so a leak can be planted.
+Shards are written with Data A's test helper (G6's baseline tokenizer), so a leak can be planted. Dictionary shards are in
+test_heldout_leak_check_dictionary.py.
 
   python -m pytest teams/05-architecture/lab5/heldout_guard/test_heldout_leak_check.py
 """
@@ -76,3 +77,11 @@ def test_refused_without_train_shards_or_with_another_tokenizer(tmp_path, capsys
     T.write_shard(tmp_path / "tr", "pk-a-train-000000", [("a0", T.WATER)], tokenizer_sha="f" * 64)
     assert run(tmp_path, held)[0] == 2
     assert "tokenizer_sha256" in capsys.readouterr().out
+
+
+def test_an_id_outside_the_tokenizer_is_refused(tmp_path, capsys, monkeypatch):
+    """The tokenizer decodes an id it does not have as nothing, with no error, so such a shard cannot be checked with it."""
+    monkeypatch.setattr(T, "EOS_ID", 131_072)                             # the first id after G6's baseline tokenizer
+    T.write_shard(tmp_path / "tr", "pk-a-train-000000", [("a0", T.WATER)])
+    assert run(tmp_path, heldout(tmp_path / "h.jsonl", [T.STARS])) == (2, None, None)
+    assert "id 131072 is not in the tokenizer" in capsys.readouterr().out

@@ -38,13 +38,13 @@ def shard_list_sha256(shards):
     return hashlib.sha256("".join(f"{sha}  {sid}\n" for sid, sha in sorted(shards.items())).encode()).hexdigest()
 
 
-def leak_summary(train=SHARDS, passed=True, pairs=0, validation_shards=2, list_hash=True, heldout=None):
+def leak_summary(train=SHARDS, passed=True, pairs=0, validation_shards=2, list_hash=True, heldout=None, dictionary=None):
     """Data A's leak_summary.json, cut to the fields the trainer reads; `heldout`: the bytes of a held-out file the
     check covered (heldout_leak_check.py's heldout_sets)."""
     return {
         "heldout_sets": [] if heldout is None else [{"sha256": hashlib.sha256(heldout).hexdigest(), "docs": 1}],
         "passed": passed,
-        "settings": {"code_sha256": "c" * 64},
+        "settings": {"code_sha256": "c" * 64, "dictionary_sha256": dictionary},
         "sets": {"train": {"shard_list_sha256": shard_list_sha256(train) if list_hash else "x" * 64, "shards": len(train)},
                  "validation": {"shard_list_sha256": "v" * 64, "shards": validation_shards}},
         "leaks": {"pairs": pairs},
@@ -315,6 +315,10 @@ class LeakCheckTests(unittest.TestCase):
         for summary in (leak_summary(), leak_summary(heldout=b"another file\n")):
             problems = mixture_source.check_leak_summary(summary, SHARDS, manifest, heldout_sha256=sha)
             self.assertTrue(any("does not cover the held-out file" in p for p in problems), problems)
+        for dictionary, refused in (("d" * 64, False), ("e" * 64, True), (None, True)):      # #2009: the shards' dictionary
+            summary = leak_summary(heldout=scored, dictionary=dictionary)
+            problems = mixture_source.check_leak_summary(summary, SHARDS, manifest, heldout_sha256=sha, dictionary_sha256="d" * 64)
+            self.assertEqual(any("did not read the shards with their dictionary" in p for p in problems), refused, problems)
         leaking = leak_summary(heldout=scored, passed=False, pairs=1)
         self.assertTrue(mixture_source.check_leak_summary(leaking, SHARDS, manifest, heldout_sha256=sha))
 

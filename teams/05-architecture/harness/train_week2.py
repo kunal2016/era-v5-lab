@@ -740,7 +740,8 @@ def main():
         except OSError as error:
             p.error(f"--heldout-data: {error}")
         problems = mixture_source.check_leak_summary(summary, mixture.shards(), mixture.shard_manifest(),
-                                                     heldout_sha256=scored_sha256)
+                                                     heldout_sha256=scored_sha256,
+                                                     dictionary_sha256=mixture.dictionary_sha256())
         if problems:
             p.error("--leak-check: " + "; ".join(problems))
         sets = summary.get("sets") or {}
