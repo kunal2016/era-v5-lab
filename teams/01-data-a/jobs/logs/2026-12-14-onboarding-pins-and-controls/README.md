@@ -46,6 +46,31 @@ A local machine, CPU, Python 3.13.18, pytest 9.1.1, `jsonschema` 4.26.0.
 723 = 712 + 5 + 4 + the 2 new tests. No other Team 1 test folder imports the onboarding code (checked with a search of
 `teams/`; `mix/first_1t_supply_gap.py` only names a CSV under `onboarding/results/`), so none was run.
 
+## The folder's own requirements file (added after review)
+
+`onboarding/requirements.txt` listed `pyarrow`, `huggingface_hub` and `jsonschema`, but not what the frozen cleaners and the
+synthetic handoff import. In a clean environment built from that file plus `pytest` (a fresh venv, a local machine, Python 3.13.18,
+pytest 9.2.0, `jsonschema` 4.26.0) the change itself fails too, for missing modules only ([`tests.txt`](tests.txt), second part):
+
+| Environment | Result | Missing module |
+|---|---|---|
+| `requirements.txt` as it was, plus `pytest` | 40 failed, 665 passed, 18 errors | `ftfy` (`spec_v1_1/clean.py:1963`), then `tree_sitter_language_pack` (`:13449`) |
+| the same plus `ftfy==6.3.1` | 24 failed, 695 passed, 4 errors | `tree_sitter_language_pack`; the 4 errors: `tokenizers` |
+| `requirements.txt` with the four pins below, plus `pytest` | 723 passed, 43 subtests passed | none |
+
+The four lines added to `onboarding/requirements.txt`, with the pin each already has elsewhere in the repo:
+
+| Package | Pin | Same pin in | Imported by |
+|---|---|---|---|
+| `ftfy` | `==6.3.1` | `spec_v1/requirements.txt`, `jobs/2026-11-19-first-training/requirements_pipeline.txt`, `pipeline/requirements_worker_top1m.txt` | every `spec_v1*/clean.py` (the mojibake rule) |
+| `tree-sitter` | `==0.26.0` | the same three files | what `tree-sitter-language-pack` runs on |
+| `tree-sitter-language-pack` | `==1.22.1` | the same three files | every `spec_v1*/clean.py` (`get_parser`, code comments and strings) |
+| `tokenizers` | `==0.23.3` | `requirements_pipeline.txt`, `pipeline/requirements_worker_top1m.txt` | `jobs/logs/2026-12-05-special-tags-reasoning-packs/sample_special.py`, reached by `synthetic_handoff.py` (4 errors) |
+
+All four install from wheels on Python 3.13. No test is skipped for a missing module: the only skips in the folder are
+`pytest.importorskip("pyarrow")` in `test_onboarding.py` (installed) and a packaging-checkout skip in `test_cleaning_trial.py`; the run shows no skipped test.
+Only the requirements file changes; no code and no test.
+
 ## Failing first, and made stale on purpose ([`mutations.txt`](mutations.txt))
 
 | Edit | Result |
