@@ -238,7 +238,7 @@ def test_rollout_scorer_passes_the_flags_on_only_when_given(tmp_path):
     import rollout_scorer as rs
 
     base = ["--check-dir", str(tmp_path), "--tokenizer", "t.json", "--tokenizer-sha256", "ab" * 32, "--cache", "c",
-            "--max-batch-tokens", "64"]
+            "--max-batch-tokens", "64", "--slot-lock", str(tmp_path / "gpu_slot.lock")]
     job = rs.Job(check_dir=tmp_path, order=0, step=10, role="learner", step_dir=tmp_path, model_config=tmp_path / "m.json",
                  weights=tmp_path / "w.safetensors", sha256="cd" * 32, out=tmp_path / "learner.score.json")
     npz = rs.minibench_argv(job, rs.parser().parse_args([*base, "--byte-table", "table.npz"]))
