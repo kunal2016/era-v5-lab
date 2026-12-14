@@ -58,6 +58,11 @@ A part is one or more files with known bytes and sha256 (one raw Hub file, or on
             while the part may be retried.
   idle      when no part is left to do for --idle-shutdown seconds, the run stops, and runs --on-idle (for example a
             shutdown command) if one is given.
+  events    (All-CAP row 3; Team 8's worker_no_event alarm, #1417) while the run goes on, a `worker.alive` line with the
+            worker id every 60 s from a background thread, from the start of the run, and one `worker.done` when the run
+            stops idle; none when the run fails or is killed, so the alarm pages. These are v5-event/1 lines, as Team 7's
+            common/events.py emit() writes them, appended to $V5_EVENTS_DIR/<host>-<pid>.jsonl; nothing is written
+            when V5_EVENTS_DIR is not set.
 
 Store: a local folder, or s3://bucket/prefix (boto3; credentials come from the environment, never from files or
 arguments). --dry-run prints the plan (parts, downloads, stages, store keys) and reads or writes nothing in the store.
@@ -2636,6 +2641,78 @@ class Heartbeat:
                 pass
 
 
+# ---- worker events (All-CAP row 3) ---------------------------------------------------------------------------------
+# Team 8's worker_no_event alarm (teams/08-monitoring/alarms/r1_rules.py, #1417) pages when a data worker writes no
+# `worker.alive` line for 600 s, and stops watching a worker that writes `worker.done`. The line is the one Team 7's
+# common/events.py emit() writes (Team 8's answer to A103 in the Main chat, 9 Dec). It is written here, not imported: the
+# worker runs as `python3 -I stream_v1.py`, and 07-infrastructure is not an importable package name.
+EVENT_SCHEMA = "v5-event/1"
+WORKER_BEAT_S = 60  # s between two worker.alive lines; the alarm's limit is 600 s
+
+
+def worker_event(event, worker, events_dir=None, wall=time.time):
+    """Append one v5-event/1 line {"schema", "time", "host", "run_id", "job_id", "event", "worker"} to
+    <events_dir>/<host>-<pid>.jsonl (events_dir defaults to $V5_EVENTS_DIR; run_id and job_id come from $RUN_ID and
+    $SLURM_JOB_ID, "" when unset), as common/events.py emit(event, worker=...) does. Returns the record, or None when
+    no events folder is set (tests, laptop runs): then nothing is written."""
+    out_dir = events_dir or os.environ.get("V5_EVENTS_DIR")
+    if not out_dir:
+        return None
+    now = wall()
+    host = socket.gethostname()
+    rec = {"schema": EVENT_SCHEMA,
+           "time": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now)) + f".{int(now % 1 * 1000):03d}Z",
+           "host": host, "run_id": os.environ.get("RUN_ID", ""), "job_id": os.environ.get("SLURM_JOB_ID", ""),
+           "event": event, "worker": str(worker)}
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, f"{host}-{os.getpid()}.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+    return rec
+
+
+class WorkerBeat:
+    """A background thread that writes `worker.alive` for this worker when the with-block starts and then every
+    `every` seconds until it ends. done() stops the beats and writes `worker.done`: the run calls it only when it stops
+    idle, so a worker that fails or is killed falls silent and Team 8's alarm pages. A write that fails is logged and
+    tried again at the next beat; nothing in a beat can end the thread or the run."""
+
+    def __init__(self, worker, every=WORKER_BEAT_S, log=print, write=None):   # write: worker_event (looked up at each beat)
+        self.worker, self.every, self.log, self.write = str(worker), max(float(every), 0.01), log, write
+        self.stop, self.thread = threading.Event(), None
+
+    def __enter__(self):
+        self._beat("worker.alive")
+        self.thread = threading.Thread(target=self._loop, name="worker-beat", daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._halt()
+
+    def _halt(self):
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join()
+
+    def done(self):
+        """The run stopped idle: no more worker.alive, then one worker.done."""
+        self._halt()
+        self._beat("worker.done")
+
+    def _beat(self, event):
+        try:
+            (self.write or worker_event)(event, self.worker)
+        except Exception as e:  # a full or missing events folder must not end the run
+            try:
+                self.log(f"worker events: could not write {event}: {e}")
+            except Exception:
+                pass
+
+    def _loop(self):
+        while not self.stop.wait(self.every):
+            self._beat("worker.alive")
+
+
 # ---- the loop -----------------------------------------------------------------------------------------------------
 DEFAULT_CLAIM_TTL = 240  # s; the heartbeat renews every 60 s, and a dead worker's parts free up before the idle shutdown
 DEFAULT_IDLE_SHUTDOWN = 300  # s
@@ -2724,7 +2801,7 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
     receipts = VerifiedReceipts(verify_dir if verify_dir is not None else work.parent / ".verified", store, verify_ttl)
     reusable = set()  # parts whose done marker has the expected pins and this run's fingerprint, objects checked (once)
     idle_since = None
-    with Heartbeat(claims, claims.ttl / 4, log), ThreadPoolExecutor(max_workers=1) as pool:
+    with Heartbeat(claims, claims.ttl / 4, log), WorkerBeat(claims.worker, log=log) as beat, ThreadPoolExecutor(max_workers=1) as pool:
         while True:
             queue = read_queue(queue_path)
             try:
@@ -2896,6 +2973,7 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
             if clock() - idle_since >= idle_shutdown:
                 log(f"idle for {idle_shutdown} s: stopping")
                 _held_by_others(queue_path, store, claims, failed, counts, log)
+                beat.done()   # worker.done: a clean idle stop, so Team 8's alarm stops watching this worker (before --on-idle, which may shut the node down)
                 if on_idle:
                     subprocess.run(shlex.split(on_idle))
                 return counts
