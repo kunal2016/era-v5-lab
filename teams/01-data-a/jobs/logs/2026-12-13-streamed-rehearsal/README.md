@@ -28,7 +28,9 @@ each run, what passed, what failed, and the PR that fixes each failure. It is up
 | D: encoder threads | the shards stage alone (`run_shards.py`, the production arguments) on one cleaned `en-fineweb-edu` part, 110,789,244 tokens, at 1, 2, 4, 8 and 16 threads | **Done**: see "Encoder threads" below |
 | F and G: cost per lane | `bench_sign_cost.py` (#1803) on one converted part per lane, 1 encoder thread, MinHash off and on; six packs in parallel (CPU seconds, not wall) | **Done**, with a local copy of the benchmark (finding 6): see "Cost per lane" below |
 | E: workers per node | `start_workers.sh start N` for N = 1, 4, 8, 16, on a queue of 2N `math-finemath` sub-parts (`--split-bytes 134217728`), the v1.4 stages, `VCPU / N` encoder threads per worker (16, 4, 2, 1) | **Done**: 2, 8, 16 and 32 parts, 0 failed, 0 stage timeouts. See "Workers per node" below |
-| B, C, A again | one medium part; many small parts; A with #1963 | pending |
+| A2: the same file split | run A's file as 37 sub-parts (`--split-bytes 134217728`), `start_workers.sh start 8` (2 encoder threads each), on main | **Pass**: 37 of 37 parts done in 1,981 s, 0 failed, 0 stage timeouts; 2,910,000 rows in, 2,810,234 kept, 1,270,590,745 tokens. The two copies of finding 5's text fell into different sub-parts. Its queue first hit finding 9 |
+| C: many small parts | the 30 smallest `cadj-commits` files (71,999 bytes in all), 1 worker, alongside A2 | **Pass**: 30 of 30 done, 0 failed; a part every 7 to 10 s |
+| B, A again | one medium part; A with #1963 | optional |
 
 The finish's other steps are skipped by design in these runs: R2b and the reconcile steps with MinHash off, the S3
 read-back with `"s3": null`. `verify_shards.py --final` passed on every sampled part (one per pack).
@@ -114,6 +116,36 @@ The cost of the same work at each worker count:
   claims first: one worker did 4 parts while another did 1 (`workers.csv`). Each run also starts with every worker
   downloading its first part (finding 8). The per-unit table above is the comparison to use.
 
+## Whole file against 128 MB parts (runs A and A2)
+
+`evidence/A2/summary.json` (A2's processes only, from the 5-second monitor; the store from the done markers):
+
+| | A: whole file, 1 worker | A2: 37 sub-parts, 8 workers |
+|---|---|---|
+| Result | lost at a repeated text after 4,236 s (finding 5) | 37 of 37 parts in 1,981 s |
+| Part stage CPU | 268 s | 263 s |
+| Clean stage CPU | 3,815 s for 2,080,179 rows (1.83 ms a row) | 5,548 s for 2,910,000 rows (1.91 ms a row) |
+| Shards stage CPU | not reached | 4,116 s for 1,270,590,745 tokens (3.24 s per 1M) |
+| Peak memory of one process | part 1.2 GB, clean 0.67 GB | part 0.8 GB, clean 0.34 GB, shards 1.3 GB |
+| Peak memory, all processes | (one worker) | 15.1 GB |
+| Download | 4.84 GB at up to 129 MB/s | 5.26 GB at up to 8.6 MB/s (finding 8) |
+| Disk | 19.3 GB more used when it stopped | 7.0 GB more used at the end, 5.36 GB of it the local store |
+| Store | none | 334 objects, 5.36 GB (5.08 GB of token `.bin` files) |
+
+The file costs the same CPU either way (about 10,100 CPU seconds, 2.8 core-hours, or about 2,200 core-hours per 1T
+tokens with the part stage and the worker), but split it finishes in 33 minutes on 8 workers instead of about 3 hours
+on one, each process needs less memory (the clean stage half), and one bad row loses 1/37 of the file, not all of
+it. The price is about 9 store objects per part: 334 for this file.
+
+## Fixed cost per part (run C)
+
+The 30 smallest `cadj-commits` files are 478 bytes to a few KB (44 rows and 7,991 tokens in all), so a part's time is
+nearly all fixed cost: one part every 7 to 10 s, 8.4 s on average, on one worker (`evidence/C/part_done_times.csv`).
+The shards stage is most of it: 144 CPU seconds for 30 parts (about 5 a part, mostly starting the encoder and loading
+the dictionary). At 128 MB parts (about 200 to 300 s of work, runs E and A2) that is about 3%. 213 of the source
+list's 1,182 files are under 1 MB, nearly all of them `cadj-commits`; at 8.4 s each they cost about half an hour of
+one worker.
+
 ## Findings
 
 1. **The finish's store check fails every converted or split part.** The cleaner reads the file the part stage made
@@ -152,6 +184,17 @@ The cost of the same work at each worker count:
    each time; `curl -r`, three requests). A worker downloads its next part while it processes
    the current one, so for `math-finemath` (about 200 s per part) only each worker's first part waits; a lane whose
    part is processed in under about 140 s would wait on every download. Not fixed yet.
+9. **`select-queue` counts each sub-part at the whole file's size.** `select_parts` estimates a part's disk need as 9
+   times its files' `bytes`, and a `--split-bytes` sub-part carries the whole file's `bytes` (its own size is
+   `compressed_bytes`). For run A2's queue (one 4,841,503,429-byte file, 37 sub-parts) it estimated 43.6 GB per
+   sub-part and kept 5 of 37 with 248.6 GB free ("parts that fit 5, estimated need 217.9 GB";
+   `evidence/A2/queue_build.txt`). Without the bound, the 37 were estimated at 1,612.2 GB; A2 then used 7.0 GB, its
+   local store included. Nothing fails: the queue is silently cut. Run E's math files (286 MB) were small enough not to
+   show it. A2 ran without the disk bound (`FREE_KB` empty). Not fixed yet.
+
+A note, not a finding: `start_workers.sh stop` prints "pid … is not the recorded worker (start time differs): not
+signalled" for a worker that had already stopped itself (`IDLE_SHUTDOWN`), since an ended process has no start time to
+compare. Nothing is wrong; the wording reads as a reused pid.
 
 ## Files
 
@@ -163,6 +206,8 @@ The cost of the same work at each worker count:
 | `evidence/A/` | run A: `RESULT.json`, the worker log, the part and clean stage logs, and `stages_from_pidstat.csv` (wall, CPU and peak memory per process, from the 5-second monitor) |
 | `evidence/D/D-t<threads>.time.txt` | run D: `time -v` of the shards stage at each thread count |
 | `evidence/FG/lanes.csv`, `evidence/FG/<pack>/results.json` | runs F and G: the table above, and the benchmark's results per pack |
+| `evidence/A2/summary.json`, `queue_build.txt` | run A2: counts, CPU, wall and peak memory per stage, store objects, download and disk; the two queue builds (finding 9) |
+| `evidence/C/summary.json`, `part_done_times.csv` | run C: the same summary, and when each of the 30 parts was done |
 | `evidence/E/runs.csv`, `workers.csv`, `download_n1.csv` | run E: the two tables above with the CPU per stage, each worker's parts and seconds, and the one-worker run's download rate every 5 s with the stage then running |
 
 ## Reproduce
