@@ -145,6 +145,20 @@ Options of `decontam_pipeline.py` for the v3.2 rerun:
 - `sft-indic-aya-collection` runs as one unit per subset file (8 units).
 - `G10_HUB_SIZES_JSON` (a file `{dataset: {path: bytes}}`) replaces the Hub file listing on a machine that has the files but no Hub access. Together with `G10_LOCAL_ROOT` and `--wait-ready` such a machine runs on files copied from another one.
 
+## Drop duplicate prompts across sets (G10-C)
+
+Several sets hold the same task through different sources. `prompt_dedup.py` finds the prompts that more than one set holds and lists the rows to drop from the later sets:
+
+```bash
+python prompt_dedup.py run --out-dir <out> --set sft-code-opencodereasoning=<rows folder or .jsonl[.gz]> --set sft-code-codeforces-cots=<rows> ...
+```
+
+- Give the sets in priority order: the first set that holds a prompt owns it. Every row of a later set with the same prompt is written to `<out>/<set>.prompt_dup_ids.txt` (one id per line); `<out>/prompt_dedup_report.json` holds the counts per set, the shared prompts per pair of sets, and the sha256 of every input file and id list.
+- The prompt is the first user turn of the row's `text`. Two prompts are the same when `source_index.family_sha256` agrees (NFC, whitespace collapsed). No NFKC, no case folding, ZWJ and ZWNJ stay. Near duplicates are not found.
+- Several rows with one prompt inside the owning set stay (several solutions to one problem are useful); they are counted as `rows_in_set_repeats`. A row without a user turn has no prompt: it is counted and kept.
+- It reads the converted rows (`id`, `text`), one 64-bit key and one flag per row in memory, no text. Report and id lists hold no text and stay small enough for Git; the rows themselves do not.
+- Not done here: the choice of the priority order for the 18 sets (a team decision) and the run on the full converted sets. The tool has been run only on synthetic rows and on two partial slices of real sets, where it found no shared prompt (see the PR).
+
 ## Rules
 
 - **Team 9's tools.** They come from lab main, not from this folder. Point `G10_DECONTAM_TOOLS` at `teams/09-evaluation/decontam` of a lab main checkout that has fingerprints v2 (the report names the commit it used). The folder on an older branch does not have v2, and the tests that need it are skipped. A v3 run needs a lab main checkout at or after `b9419514`.
