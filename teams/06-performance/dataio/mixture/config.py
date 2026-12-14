@@ -262,6 +262,20 @@ def resolve_path(value, base, what: str) -> Path:
     return Path(base) / p
 
 
+def index_cache_setting(value) -> tuple:
+    """runtime.index_cache_dir as (value, notes): value None for no cache. The main run's stage config names the
+    launcher's node-local folder, $G6_INDEX_CACHE_DIR (Team 7's mainrun.sbatch, kept across requeues), so a restart
+    does not hash every shard payload again (#1927). Where that variable is not set (tests, proofs, other runs) there
+    is no cache, as with null, and a note says so: the folder is speed only, with no effect on batches. Any other
+    unset variable in a path stays an error (resolve_path)."""
+    if not value:
+        return None, []
+    if "$" in os.path.expandvars(str(value)):
+        return None, [f"runtime.index_cache_dir {value!r}: the variable is not set, so there is no index cache "
+                      "(with verify: full, every start hashes every shard payload again)"]
+    return value, []
+
+
 def load_config(src):
     """(config dict, base dir for its relative paths) from a YAML path or a dict (base None: absolute paths only)."""
     if isinstance(src, dict):

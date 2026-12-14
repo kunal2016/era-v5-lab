@@ -60,6 +60,7 @@ from dataio.loader import open_shard
 from dataio.mixture.config import (ON_EXHAUSTED, refuse_sft_records, BOUND_KEYS, CAP_KEYS, CONFIG_KEYS, FIM_KEYS, CONFIG_REQUIRED, ON_VIOLATION, SHARD_KEYS, SHARD_OPTIONAL, _leaves,
                                    check_keys, load_config, mix_tree, pack_sources, pack_weights, read_byte_table,
                                    read_packing, read_sources_file, read_weights, resolve_path)
+from dataio.mixture.config import index_cache_setting
 from dataio.mixture import fim as fim_mod
 from dataio.mixture.droplist import apply_drop_list
 from dataio.mixture.shards import cache_key, catalog_sha256, doc_tables, load_cached, manifest_sha256, mapped, read_shards
@@ -235,7 +236,7 @@ class MixtureLoader:
         self.span = tuple(always_on_cfg["span_batches"])
         self.snap_every, self.max_open = self.runtime["snapshot_every"], self.runtime["max_open_shards"]
         self.resume_check = self.runtime["resume_check_batches"]
-        cache = self.runtime["index_cache_dir"]
+        cache, cache_notes = index_cache_setting(self.runtime["index_cache_dir"])   # #1927: unset variable, no cache
         if not CAN_PROBE_PIDS and (cache or log_path):   # Windows: stop before the cache or the log lock is touched
             raise ValueError("runtime.index_cache_dir and log_path are not supported on Windows (Linux and macOS "
                              "only): unset them, or run on Linux")
@@ -299,6 +300,7 @@ class MixtureLoader:
         if self.fim:
             self.notes.append(self._fim_note)
         self.notes += drop_notes
+        self.notes += cache_notes
         self.weights = pack_weights(self.tree)
         self.packs = sorted(self.weights)
         self.pack_ix = {p: i for i, p in enumerate(self.packs)}
