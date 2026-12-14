@@ -1,0 +1,27 @@
+$ teams/01-data-a/jobs/logs/2026-12-14-check-shard-streamed/scripts/compare_main.sh <main checkout> <out folder> corpus_v1=<corpus-v1 en-fineweb-edu-train shard folder> sample_1pct=<1% sample shard folder> v13_store=<v13 streamed part folder>
+corpus_v1 main run 1: exit 1 | real 5.00 user 4.25 sys 0.69 | 5 shard(s): {'PASS': 195, 'FAIL': 10, 'NOT CHECKED': 11}
+corpus_v1 fixed run 1: exit 1 | real 4.85 user 4.24 sys 0.59 | 5 shard(s): {'PASS': 195, 'FAIL': 10, 'NOT CHECKED': 11}
+corpus_v1 main run 2: exit 1 | real 4.77 user 4.21 sys 0.55 | 5 shard(s): {'PASS': 195, 'FAIL': 10, 'NOT CHECKED': 11}
+corpus_v1 fixed run 2: exit 1 | real 4.94 user 4.23 sys 0.62 | 5 shard(s): {'PASS': 195, 'FAIL': 10, 'NOT CHECKED': 11}
+corpus_v1 run 1: JSON identical
+corpus_v1 run 1: stdout identical
+corpus_v1 run 2: JSON identical
+corpus_v1 run 2: stdout identical
+sample_1pct main run 1: exit 1 | real 0.51 user 0.33 sys 0.08 | 80 shard(s): {'PASS': 2720, 'FAIL': 240, 'NOT CHECKED': 241}
+sample_1pct fixed run 1: exit 1 | real 0.45 user 0.33 sys 0.07 | 80 shard(s): {'PASS': 2720, 'FAIL': 240, 'NOT CHECKED': 241}
+sample_1pct main run 2: exit 1 | real 0.45 user 0.33 sys 0.08 | 80 shard(s): {'PASS': 2720, 'FAIL': 240, 'NOT CHECKED': 241}
+sample_1pct fixed run 2: exit 1 | real 0.45 user 0.33 sys 0.07 | 80 shard(s): {'PASS': 2720, 'FAIL': 240, 'NOT CHECKED': 241}
+sample_1pct run 1: JSON identical
+sample_1pct run 1: stdout identical
+sample_1pct run 2: JSON identical
+sample_1pct run 2: stdout identical
+v13_store main run 1: exit 1 | real 0.21 user 0.17 sys 0.03 | 
+    raised: AttributeError: 'str' object has no attribute 'get'
+v13_store fixed run 1: exit 1 | real 0.65 user 0.54 sys 0.09 | 1 shard(s): {'PASS': 63, 'FAIL': 3, 'NOT CHECKED': 1}
+v13_store main run 2: exit 1 | real 0.21 user 0.17 sys 0.03 | 
+    raised: AttributeError: 'str' object has no attribute 'get'
+v13_store fixed run 2: exit 1 | real 0.64 user 0.54 sys 0.09 | 1 shard(s): {'PASS': 63, 'FAIL': 3, 'NOT CHECKED': 1}
+v13_store run 1: JSON from not main, fixed
+v13_store run 1: stdout DIFFERS
+v13_store run 2: JSON from not main, fixed
+v13_store run 2: stdout DIFFERS
