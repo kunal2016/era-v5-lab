@@ -65,8 +65,9 @@ run or a run with TST off. The third does: 37 arms, all Muon, train with the imp
 nobody reads an affected number as clean.
 
 - **AdamW arms step idle experts.** Since #521 (17 Nov) every expert runs on every token (`model.py`, the fused path), so an
-  expert that no token chose gets an all-zero gradient, not `None`. Muon skips an all-zero gradient (`optim.py`, the
-  `count_nonzero() == 0` guard of #919), but the AdamW path is `torch.optim.AdamW`, which skips only `None`, so it moves that
+  expert that no token chose gets an all-zero gradient, not `None`. Muon skips an all-zero gradient (`optim.py`,
+  `with_gradient_signal()`, which #1909 put in place of #919's per-matrix check and which skips the same matrices), but the
+  AdamW path is `torch.optim.AdamW`, which skips only `None`, so it moves that
   expert from its moments (and from weight decay, which is 0.0 in every arm today). Before #521 an idle expert had no
   gradient and AdamW left it alone. Affects every arm that resolves to `optim.name: adamw`: 16 of the 61 files under
   `configs/arms/`. Four name it (`t1.yaml`, `t2.yaml`, `t3.yaml`, `exp2_adamw.yaml`); 12 inherit it (`exp1/lr_1e-2.yaml`,
