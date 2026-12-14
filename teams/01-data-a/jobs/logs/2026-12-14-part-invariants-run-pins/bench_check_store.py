@@ -30,7 +30,7 @@ def load(name, source):
     return mod
 
 
-def test_bench(tmp_path, cfg, dictionary):
+def test_bench(tmp_path, cfg, dictionary):  # noqa: F811  (pytest fixtures)
     table = tmp_path / "pack_table.json"  # N English packs, each like the test table's pk-b
     table.write_text(json.dumps({"packs": {f"pk-{i:03d}": TABLE["packs"]["pk-b"] for i in range(N)}}), encoding="utf-8")
     store = tmp_path / "store"
