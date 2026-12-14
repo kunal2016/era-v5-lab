@@ -66,7 +66,6 @@ class HeadModeNamedTests(unittest.TestCase):
         self.assertEqual(config["model"]["head_mode"], "kas_v2")
         self.assertEqual(head_errors(validate(config)), [])
 
-    @unittest.expectedFailure
     def test_a_config_without_head_mode_is_refused_at_the_dictionary_vocabulary(self):
         model, errors = self.headless["model"], self.headless_errors
         self.assertTrue(
