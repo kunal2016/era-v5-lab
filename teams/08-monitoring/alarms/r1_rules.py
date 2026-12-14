@@ -56,6 +56,7 @@ Usage:
 """
 from __future__ import annotations
 
+import hashlib
 import argparse
 from datetime import datetime, timezone
 import glob
@@ -424,12 +425,23 @@ def attempt_key(name):
     return None
 
 
+KEEP_STEPS = 10_000     # fingerprints kept per run: far more than a restore goes back (one checkpoint interval)
+
+
+def fingerprint(rec):
+    return hashlib.blake2b(json.dumps(rec, sort_keys=True).encode("utf-8"), digest_size=8).hexdigest()
+
+
 class RunDirTail:
     """Metrics rows of a run that writes a new metrics.jsonl on every attempt: <run_dir>/<job>.<restart>/train/.
 
-    Follows the newest attempt that has a metrics.jsonl (by job, then restart, as numbers). A restored trainer
-    copies the rows up to its restore step into its new file, so in a newly followed file the rows at or below the
-    last step already read are skipped: they reached the rules once already.
+    Follows the newest attempt that has a metrics.jsonl (by job, then restart, as numbers). A restored attempt trains
+    the steps after its checkpoint again, so a step number already read is not a reason to skip a row: those rows are
+    new training and go to the rules (TSAI's review of #1957). Only exact copies are skipped: at the start of a newly
+    followed file, a row identical to one already read at that step (Team 07's drill files copy the rows up to the
+    restore step). The first row that is not such a copy ends the copies for that file. A short fingerprint of each
+    row read is kept for the last KEEP_STEPS steps and saved with --state, so a new watcher also knows the copies.
+    A copy older than that is checked again: an alarm may repeat, none is missed.
     """
 
     def __init__(self, run_dir, last_step=None):
@@ -437,7 +449,8 @@ class RunDirTail:
         self.last_step = last_step
         self.attempt = None
         self._tail = None
-        self._floor = None
+        self._copying = False      # at the start of a newly followed file, until the first row that is not a copy
+        self._seen = {}            # step -> fingerprints of the rows read at that step
 
     def _newest(self):
         best = None
@@ -452,11 +465,29 @@ class RunDirTail:
     def _take(self, rows, out):
         for rec in rows:
             step = _step(rec.get("step"))
-            if step is not None and self._floor is not None and step <= self._floor:
-                continue
+            mark = fingerprint(rec)
+            if self._copying:
+                if step is not None and mark in self._seen.get(step, ()):
+                    continue                    # an exact copy of a row the rules already had
+                self._copying = False
             out.append(rec)
-            if step is not None and (self.last_step is None or step > self.last_step):
-                self.last_step = step
+            if step is not None:
+                self._seen.setdefault(step, set()).add(mark)
+                if self.last_step is None or step > self.last_step:
+                    self.last_step = step
+                if len(self._seen) > KEEP_STEPS + KEEP_STEPS // 10:
+                    oldest = self.last_step - KEEP_STEPS
+                    self._seen = {s: m for s, m in self._seen.items() if s > oldest}
+
+    def seen_dict(self):
+        return {str(s): sorted(m) for s, m in self._seen.items()}
+
+    def load_seen(self, seen):
+        self._seen = {}
+        for s, marks in (seen or {}).items():
+            step = _step(s)
+            if step is not None and isinstance(marks, list):
+                self._seen[step] = {str(m) for m in marks}
 
     def read(self):
         out = []
@@ -466,7 +497,7 @@ class RunDirTail:
                 self._take(self._tail.read(), out)     # the old attempt's last whole lines first
             self.attempt = newest.name
             self._tail = JsonlTail(newest / "train" / "metrics.jsonl")
-            self._floor = self.last_step
+            self._copying = True
         if self._tail is not None:
             self._take(self._tail.read(), out)
         return out
@@ -500,6 +531,7 @@ class Watcher:
         return {"schema": STATE_SCHEMA, "monitor": self.monitor.state_dict(),
                 "last_step": getattr(self.metrics, "last_step", None),
                 "attempt": getattr(self.metrics, "attempt", None),
+                "seen": self.metrics.seen_dict() if isinstance(self.metrics, RunDirTail) else {},
                 "no_new_step": {"last_step": nns.last_step, "last_time": nns.last_time, "fired": nns._fired}}
 
     def _load_state(self):
@@ -517,6 +549,7 @@ class Watcher:
         self.monitor = monitor
         if isinstance(self.metrics, RunDirTail):
             self.metrics.last_step = _step(st.get("last_step"))
+            self.metrics.load_seen(st.get("seen"))
         nns = st.get("no_new_step") or {}
         self.no_new_step.last_step = _step(nns.get("last_step"))
         self.no_new_step.last_time = _finite(nns.get("last_time"))
