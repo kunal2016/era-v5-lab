@@ -12,6 +12,8 @@ the same key, so a changed setting or a bumped STAGES version reruns that stage 
               checked), the way Team 9's run_lab_ckpt.py does it; or --weights, hashed and linked. The sha256 is recorded.
   score_full  run_lab_ckpt.py on the same commit (Team 9's scorer, eval-mini v1 JSON). Store input only. Compared with
               --watcher-json (the watcher's v1 file for this commit) when given; the report says so when it is absent.
+              Team 9's guard file next to the result (<result>.guard.json, #1993) is kept with it when the scorer writes one,
+              and the report shows its guard line (pooled score, floor, complete) and its truncation and encode counts.
   q_<format>  quantize_eval.py --formats <format> on the weights: export (test A1), bf16 GGUF, test A3, quantize, then the
               --eval items through llama-server. bf16 is the baseline of the gap.
   mini_<format>  eval-mini (G9's mini profile) on that GGUF through eval_mini/run_mini_gguf.py (llama-cpp-python, one runtime for
@@ -166,6 +168,7 @@ def score_full(a, loop: Loop, rest: list, weights_sha: str) -> dict:
                *minibench_args(a)]
         return dict(files=[out.name], command=sh(cmd), weights_sha256=weights_sha)
     out = loop.out / 'score_full.v1.json'
+    guard_file(out).unlink(missing_ok=True)   # an earlier run's guard file must not pass for this result
     cmd = [sys.executable, LAB / 'run_lab_ckpt.py', '--run-dir', a.run_dir, '--scorer', a.scorer, '--out', out, '--device', a.score_device,
            *(['--step', a.step] if a.step is not None else []), *rest]
     if a.scorer == 'smoke': cmd += ['--config', a.config, '--tiny', a.tiny, '--steps', a.steps]
@@ -173,7 +176,52 @@ def score_full(a, loop: Loop, rest: list, weights_sha: str) -> dict:
     files = ['score_full.v1.json']
     if a.scorer == 'minibench_lab:team5':
         files.append('score_full.v1.continuous.json')
+    if guard_file(out).exists():
+        files.append(guard_file(out).name)   # Team 9's scorer writes it since #1993; a scorer without it is not refused
     return dict(files=files, command=command, weights_sha256=weights_sha)
+
+
+GUARD_SCHEMA = 'eval_lab_guard_v1'   # Team 9's lm_eval_lab.py (#1993)
+
+
+def guard_file(result: Path) -> Path:
+    """Team 9's <result>.guard.json for a result file: lm_eval_lab.py writes it with Path.with_suffix('.guard.json')."""
+    return result.with_suffix('.guard.json')
+
+
+def full_guard(loop) -> dict | None:
+    """The score_full stage's guard file, read for the report, or None when the stage kept none. The guard file names
+    the sha256 of its result; a file that names another result, or has another schema, is reported, not used."""
+    m = loop.marker('score_full')
+    names = [f for f in (m or {}).get('files', []) if f.endswith('.guard.json')]
+    if not names:
+        return None
+    doc = json.loads((loop.out / names[0]).read_text(encoding='utf-8'))
+    result = names[0][:-len('.guard.json')] + '.json'
+    if doc.get('schema_version') != GUARD_SCHEMA:
+        status = f"not read: schema {doc.get('schema_version')!r}, expected {GUARD_SCHEMA!r}"
+    elif doc.get('result_sha256') != sha256(loop.out / result):
+        status = f'DIFFERENT: the guard file names another result than {result}'
+    else:
+        status = 'ok'
+    ok = status == 'ok'
+    return dict(file=names[0], result=result, status=status, guard=doc.get('guard') if ok else None,
+                counts=doc.get('counts') if ok else None)
+
+
+def guard_line(g: dict | None) -> str:
+    """One gap.md line for the score_full guard file."""
+    if g is None:
+        return 'Full copy guard: no guard file (Team 9\'s scorer writes <result>.guard.json since #1993)'
+    if g['status'] != 'ok':
+        return f"Full copy guard ({g['file']}): {g['status']}"
+    c = g['counts'] or {}
+    counts = f"truncated requests {c.get('truncated_requests')}, encode fallbacks {c.get('encode_fallbacks')}"
+    x = g['guard']
+    if x is None:
+        return f"Full copy guard ({g['file']}): no freeze-set guard for this tier; {counts}"
+    return (f"Full copy guard ({g['file']}): pooled {x.get('pooled')} vs floor {x.get('floor')}, below floor "
+            f"{x.get('below_floor')}, complete {x.get('complete')}, items {x.get('items')}; {counts}")
 
 
 def quantize(a, loop: Loop, fmt: str, weights: Path, qe_args: list) -> dict:
@@ -312,7 +360,9 @@ def report(a, loop: Loop, formats: list, strip_m: dict) -> dict:
                            loop_vs_watcher=diffs, source='score_full.v1.json vs the watcher file')
     else:
         watcher = dict(status='no watcher score given (--watcher-json): not compared')
+    score_full_guard = full_guard(loop) if full else None
     doc = dict(weights_sha256=strip_m['weights_sha256'], guards=guard_label(a), formats=rows, score_full=({f'{k[0]}/{k[1]}/{k[2]}': v for k, v in full.items()} if full else None),
+               score_full_guard=score_full_guard,
                watcher=watcher, eval_mini=mini_doc, model_note=a.model_note, eval=str(a.eval), eval_sha256=sha256(Path(a.eval)))
     minibench, export_gap = report_minibench(a, loop, formats) if a.minibench_profile else ({}, None)
     if minibench:
@@ -365,6 +415,7 @@ def report(a, loop: Loop, formats: list, strip_m: dict) -> dict:
             md += ['', f'Native weights to bf16 GGUF (pooled bpb, bf16 GGUF minus native): '
                    f'{export_gap["heldout_bpb_delta"]["val/bpb"]:+.4f}']
     md += ['', f'Full copy (Team 9 scorer, score_full.v1.json): {doc["score_full"] or "not scored (needs a store input)"}',
+           *([guard_line(score_full_guard)] if full else []),
            f'Watcher: {watcher["status"]}' + (f' {watcher.get("loop_vs_watcher", "")}' if watcher.get('loop_vs_watcher') else ''), '', 'Commands:']
     md += [f'- {r["format"]}: `{r["command"]}`' for r in rows]
     (loop.out / 'gap.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
