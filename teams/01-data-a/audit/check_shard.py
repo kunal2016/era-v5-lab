@@ -107,6 +107,11 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
     empty = [k for k, v in m.items()
              if (v is None and k not in NULLABLE) or v == "" or (isinstance(v, str) and v.startswith("<"))]
     check("no empty or placeholder values", not empty, "none", empty or "none")
+    pins = [k for k in DICTIONARY_PINS if k in m]  # a dictionary shard
+    if pins:
+        malformed = [k for k in pins if not (isinstance(m[k], str) and re.fullmatch(r"[0-9a-f]{64}", m[k]))]
+        check("dictionary_sha256 and encoder_sha256 are 64 hex characters", not malformed, "64 hex characters",
+              {k: short(m[k]) for k in malformed} or "both")
     if "programming_language" in m:  # a manifest without it fails "all template fields present"
         lane, language = m.get("capability_lane"), m.get("language")
         want = language if lane == "code" and language not in CODE_LANGUAGE_NOT_ONE else None  # shard_writer.programming_language_of

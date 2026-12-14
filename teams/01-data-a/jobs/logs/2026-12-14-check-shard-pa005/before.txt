@@ -1,6 +1,6 @@
 # main's check_shard.py and shard_manifest_v1.template.json (83af1b61) with this branch's test_check_shard.py
 python3 -m pytest teams/01-data-a/tests/audit/test_check_shard.py -q --tb=line -p no:cacheprovider
-FF....F....F.....F.F.FF...F........FFF.........FF..FFFFFFF..FFFFF        [100%]
+FF....F....F.....F.F.FF...F........FFF.........FF..FFFFFFF..FFFFF.FFF.   [100%]
 =================================== FAILURES ===================================
 E   AssertionError: assert ['no fields o...the template'] == []
       
@@ -86,8 +86,8 @@ E   AssertionError: assert ['no fields o...e input part'] == ['docs.parque...e i
       Use -v to get more diff
 teams/01-data-a/tests/audit/test_check_shard.py:305: AssertionError: assert ['no fields o...e input part'] == ['docs.parque...e input part']
 E   AssertionError: assert 1 == 0
-     +  where 1 = <function main at 0x104c418a0>((['<tmp>/test_folder_mode_exit_codes0', '--expect-tokenizer', 'p1536', '--expect-dataset-version', 'test', '--specials-from'] + ['<tmp>/test_folder_mode_exit_codes0/tokenizer.json']))
-     +    where <function main at 0x104c418a0> = cs.main
+     +  where 1 = <function main at 0x1113f9940>((['<tmp>/test_folder_mode_exit_codes0', '--expect-tokenizer', 'p1536', '--expect-dataset-version', 'test', '--specials-from'] + ['<tmp>/test_folder_mode_exit_codes0/tokenizer.json']))
+     +    where <function main at 0x1113f9940> = cs.main
 ----------------------------- Captured stdout call -----------------------------
 code-go-train-000000: 52 PASS, 1 FAIL, 0 NOT CHECKED
 FAIL         no fields outside the template                                    expected=none extra  observed=['programming_language']
@@ -107,8 +107,8 @@ E   AssertionError: assert {'cleaning_pi...p1536 or C3)'} == {'cleaning_pi...p15
       Use -v to get more diff
 ----------------------------- Captured stdout call -----------------------------
 not_sharded heldout/pk-a/part-00000.parquet: heldout parts are not sharded with --split train
-written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 2.4 s, 388.9 MiB peak
-written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 2.5 s, 397.0 MiB peak
+written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 2.5 s, 391.6 MiB peak
+written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 2.5 s, 397.3 MiB peak
 {"written": 2, "empty": 0, "all_left_out": 0, "failed": 0, "skipped": 0, "not_sharded": 1, "truncated": 0, "shards": 6}
 ----------------------------- Captured stderr call -----------------------------
 clean: {"rows": 9, "by_split": {"train": 6, "heldout": 3}}
@@ -161,6 +161,15 @@ E   AssertionError: assert ('all template fields present' in ['no fields outside
 teams/01-data-a/tests/audit/test_check_shard.py:486: AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
 E   AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
 teams/01-data-a/tests/audit/test_check_shard.py:486: AssertionError: assert ('all template fields present' in ['no fields outside the template']) == True
+E   AssertionError: assert ('dictionary_sha256 and encoder_sha256 are 64 hex characters' in ['no fields outside the template']) == True
+     +  where ['no fields outside the template'] = failed_checks(PosixPath('<tmp>/test_a_dictionary_shards_pins_4'), {'dictionary_sha256': 'ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'encoder_sha256': 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'})
+teams/01-data-a/tests/audit/test_check_shard.py:498: AssertionError: assert ('dictionary_sha256 and encoder_sha256 are 64 hex characters' in ['no fields outside the template']) == True
+E   AssertionError: assert ('dictionary_sha256 and encoder_sha256 are 64 hex characters' in ['no fields outside the template']) == True
+     +  where ['no fields outside the template'] = failed_checks(PosixPath('<tmp>/test_a_dictionary_shards_pins_5'), {'dictionary_sha256': 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'encoder_sha256': 'DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD'})
+teams/01-data-a/tests/audit/test_check_shard.py:498: AssertionError: assert ('dictionary_sha256 and encoder_sha256 are 64 hex characters' in ['no fields outside the template']) == True
+E   AssertionError: assert ('dictionary_sha256 and encoder_sha256 are 64 hex characters' in ['no fields outside the template']) == True
+     +  where ['no fields outside the template'] = failed_checks(PosixPath('<tmp>/test_a_dictionary_shards_pins_6'), {'dictionary_sha256': 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'encoder_sha256': 7})
+teams/01-data-a/tests/audit/test_check_shard.py:498: AssertionError: assert ('dictionary_sha256 and encoder_sha256 are 64 hex characters' in ['no fields outside the template']) == True
 =========================== short test summary info ============================
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_good_shard_passes_every_check
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_truncated_index_fails_and_folder_audit_continues
@@ -188,5 +197,8 @@ FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_manifest_from_bef
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_both_or_neither[pins0-False]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_both_or_neither[pins1-True]
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_both_or_neither[pins2-True]
-26 failed, 39 passed in 10.11s
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_sha256_hex[pins1-True]
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_sha256_hex[pins2-True]
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_dictionary_shards_pins_are_sha256_hex[pins3-True]
+29 failed, 41 passed in 10.53s
 exit 1

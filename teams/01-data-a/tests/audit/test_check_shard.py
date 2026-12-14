@@ -485,3 +485,19 @@ def test_a_dictionary_shards_pins_are_both_or_neither(tmp_path, pins, lacking):
     failed = failed_checks(tmp_path, pins)
     assert ("all template fields present" in failed) == lacking
     assert "no fields outside the template" not in failed
+
+
+PIN_FORM_CHECK = "dictionary_sha256 and encoder_sha256 are 64 hex characters"
+
+
+@pytest.mark.parametrize("pins,fails", [({"dictionary_sha256": "c" * 64, "encoder_sha256": "d" * 64}, False),
+                                        ({"dictionary_sha256": "c" * 63, "encoder_sha256": "d" * 64}, True),  # truncated
+                                        ({"dictionary_sha256": "c" * 64, "encoder_sha256": "D" * 64}, True),  # not a hexdigest
+                                        ({"dictionary_sha256": "c" * 64, "encoder_sha256": 7}, True)])
+def test_a_dictionary_shards_pins_are_sha256_hex(tmp_path, pins, fails):
+    assert (PIN_FORM_CHECK in failed_checks(tmp_path, pins)) == fails
+
+
+def test_a_tokenizer_shard_has_no_pin_form_check(tmp_path):
+    write_shard(tmp_path)
+    assert PIN_FORM_CHECK not in [r["check"] for r in cs.run_checks(tmp_path, SID)]
