@@ -18,8 +18,8 @@ For each shard:
              (magic, version, token count) and size agree with the manifest (1,024 + 4 x token_count); header slots 3-10
              hold the manifest's tokenizer_sha256 (R5; zero in a shard written before it, accepted only with
              --allow-no-header-sha, and never in a folder whose summary was written with R5) and slots 11-255 are zero;
-             the index is int64,
-             strictly increasing, from 0 to token_count, doc_count + 1 entries; every id is below the vocabulary; the only
+             the index is int64, strictly increasing by 2 or more (the writer leaves an empty document out: none is its EOS
+             alone), from 0 to token_count, doc_count + 1 entries; every id is below the vocabulary; the only
              special ids are the EOS at the end of each document; the metadata has doc_count rows and n_tokens = the index steps
   pack       language, script, domain and capability_lane are the pack's row in pack_table.json
   run        the tokenizer is the one given (for a shard that is not dataset_version "test": its token at the EOS id is named
@@ -380,6 +380,11 @@ def check_shard(out, sid, m, ctx, bad, hashes):
                     or not (np.diff(idx) > 0).all():
                 bad(sid, f"{files['index_uri'].name}: not an int64 index of {docs + 1:,} strictly increasing starts from 0 to {n:,}")
                 idx = None
+            else:
+                one = np.flatnonzero(np.diff(idx) == 1)  # a step of 1: a document of one token, its EOS (checked below) alone
+                if one.size:
+                    bad(sid, f"{files['index_uri'].name}: {one.size:,} of {docs:,} documents are one token, the EOS alone (first: "
+                             f"document {int(one[0]):,}); the writer leaves an empty document out")
     meta = None
     if "sample_metadata_uri" in files:
         try:
