@@ -249,7 +249,9 @@ def compute(run: Run, nodes: int, sim: bool, price_node_h: float = None, now: fl
     ends = run.of("train.exit")
     buckets = {}
     if starts and ends:
-        t0, t1 = starts[0]["t"], ends[-1]["t"]
+        # #1985: a newer attempt is still running, so measure to now. The waste below counts its stalls and incidents
+        # too, and a window that stopped at the last train.exit would count them against too short a time.
+        t0, t1 = starts[0]["t"], ends[-1]["t"] if ends[-1]["t"] >= starts[-1]["t"] else end
         wall = t1 - t0
         b = {"checkpoint_stall": sum(stall),
              "lost_work": sum(i["lost_s"] or 0 for i in incs),
