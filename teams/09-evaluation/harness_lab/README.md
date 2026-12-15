@@ -6,6 +6,7 @@
 Steps it does: read `latest.json` (or the `commits.jsonl` line of `--step`) -> read `MANIFEST.json` ->
 `export_safetensors()` (Team 7; checks sha256 of every file and the probe-loss bits) -> score -> build the v1 records ->
 `check(doc, 0)` from `results/convert_v0_to_v1.py` -> write the file (byte-identical on a rerun).
+A half-written last line of `commits.jsonl` (an append still in progress) is skipped, as `eval_watcher.py` does.
 
 ```bash
 python teams/07-infrastructure/jobs/restore_test/restore_test.py          # makes the CPU test store
