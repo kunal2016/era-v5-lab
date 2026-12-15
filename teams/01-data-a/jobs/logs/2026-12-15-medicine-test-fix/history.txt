@@ -1,0 +1,27 @@
+== 57557cc6: the test's own commit, 22 Nov (on the pull request branch of #845), main's test
+   sheet sha256 fa5df1ced24ca186, test sha256 136d461a7261697f
+$ python3 -m pytest teams/01-data-a/tests/audit/test_medicine_replacement_check.py -q --tb=line -p no:cacheprovider
+8 passed in 0.35s
+
+== cbbd2664: #845 merged, 27 Nov, main's test
+   sheet sha256 8b5835ef9b97a627, test sha256 136d461a7261697f
+$ python3 -m pytest teams/01-data-a/tests/audit/test_medicine_replacement_check.py -q --tb=line -p no:cacheprovider
+teams/01-data-a/tests/audit/test_medicine_replacement_check.py:104: assert 2 == 3
+1 failed, 7 passed in 0.35s
+
+== e4eb028a: main today, main's test
+   sheet sha256 0c70fd57bd07112a, test sha256 136d461a7261697f
+$ python3 -m pytest teams/01-data-a/tests/audit/test_medicine_replacement_check.py -q --tb=line -p no:cacheprovider
+teams/01-data-a/tests/audit/test_medicine_replacement_check.py:104: assert 2 == 3
+1 failed, 7 passed in 0.34s
+
+== 57557cc6: the fixed test on the 22 Nov files
+   sheet sha256 fa5df1ced24ca186, test sha256 1f8ffee8ddb7131a
+$ python3 -m pytest teams/01-data-a/tests/audit/test_medicine_replacement_check.py -q --tb=line -p no:cacheprovider
+8 passed in 0.25s
+
+== e4eb028a: the fixed test on main's files
+   sheet sha256 0c70fd57bd07112a, test sha256 1f8ffee8ddb7131a
+$ python3 -m pytest teams/01-data-a/tests/audit/test_medicine_replacement_check.py -q --tb=line -p no:cacheprovider
+8 passed in 0.25s
+

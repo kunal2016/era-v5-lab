@@ -1,0 +1,65 @@
+"""Five deliberate breaks of the swap in audit/medicine_replacement_check.py: the real-sheet test must fail on each, and pass on none.
+
+    python3 teams/01-data-a/jobs/logs/2026-12-15-medicine-test-fix/breaks.py      (from the repository root)
+
+Each break is made in a copy of the files the test reads, in a temporary folder. The repository is not changed.
+Exit code 0 only when the unbroken copy passes and every break fails.
+"""
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TEAM = Path("teams/01-data-a")
+CHECKER = TEAM / "audit" / "medicine_replacement_check.py"
+TEST = TEAM / "tests" / "audit" / "test_medicine_replacement_check.py"
+COPY = [CHECKER, TEST, TEAM / "spec_v1_1" / "sheets" / "specv1_1.md", *sorted((TEAM / "audit").glob("code-go_audit_*.md"))]
+
+END = "    return sheet\n\n\ndef run("
+LOOP = "    for card in cards:\n        m = sheet_block(sheet, card.old_id)"
+SWAP = "        sheet = sheet[:m.start(1)] + in_place(card, m.group(1)) + sheet[m.end(1):]"
+NEW_ID = "    code = code.replace(f'RULE_ID = \"{card.new_id}\"', f'RULE_ID = \"{card.old_id}\"', 1)"
+BREAKS = [
+    ("none (control)", None, None, "pass"),
+    ("a heading outside the cards changes", END, '    return sheet.replace("## ", "##  ", 1)\n\n\ndef run(', "fail"),
+    ("the second card is not swapped", LOOP, LOOP.replace("in cards:", "in cards[:1]:"), "fail"),
+    ("the new code goes after the fence, not inside it", SWAP,
+     '        sheet = sheet[:m.end(0)] + "\\n" + in_place(card, m.group(1)) + sheet[m.end(0):]', "fail"),
+    ("a newline is added at the end of the sheet", END, '    return sheet + "\\n"\n\n\ndef run(', "fail"),
+    ("the card keeps the new rule ID", NEW_ID, "    code = code", "fail"),
+]
+
+
+def run_one(old, new):
+    with tempfile.TemporaryDirectory() as tmp:
+        for f in COPY:
+            (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, Path(tmp) / f)
+        if old is not None:
+            p = Path(tmp) / CHECKER
+            text = p.read_text(encoding="utf-8")
+            if text.count(old) != 1:
+                sys.exit(f"the line to break is not in {CHECKER} exactly once: {old!r}")
+            p.write_text(text.replace(old, new), encoding="utf-8")
+        r = subprocess.run([sys.executable, "-m", "pytest", str(TEST), "-q", "-p", "no:cacheprovider", "-k", "real_report"],
+                           cwd=tmp, capture_output=True, text=True)
+        out = r.stdout.splitlines()
+        why = next((l.strip() for l in out if l.startswith(">")), "")
+        return ("pass" if r.returncode == 0 else "fail"), (out[-1] if out else r.stderr.strip()), why
+
+
+def main():
+    bad = 0
+    for name, old, new, want in BREAKS:
+        got, last, why = run_one(old, new)
+        bad += got != want
+        print(f"{'ok ' if got == want else 'BAD'} {name}: expected {want}, got {got} ({last})")
+        if why:
+            print(f"      failing line: {why[1:].strip()}")
+    print(f"{len(BREAKS) - bad} of {len(BREAKS)} as expected")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

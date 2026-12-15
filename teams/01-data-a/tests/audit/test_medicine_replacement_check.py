@@ -6,7 +6,6 @@ The cards and sheets in the first tests are made up; the last two use the real s
 """
 import difflib
 import importlib.util
-import re
 from pathlib import Path
 
 import pytest
@@ -100,6 +99,15 @@ def test_the_real_report_and_the_real_sheet():
     assert cards[1].packs == ["code-go"] and "code-python" in cards[0].packs
     sheet = (TEAM / "spec_v1_1" / "sheets" / "specv1_1.md").read_text(encoding="utf-8")
     after = mrc.swapped_sheet(sheet, cards)
-    diff = "".join(difflib.unified_diff(sheet.splitlines(True), after.splitlines(True), n=3))
-    assert len(re.findall(r"^@@", diff, re.M)) == 3  # all inside the two cards
+
+    def outside(text):  # the sheet with the code of the two replaced cards cut out
+        for c in cards:
+            m = mrc.sheet_block(text, c.old_id)
+            text = text[:m.start(1)] + text[m.end(1):]
+        return text
+
+    # Checked byte for byte, not by counting diff hunks: the count depends on how far apart the changes inside a card are.
+    assert outside(after) == outside(sheet), "the swap changed the sheet outside the code of the two cards"
+    same = [c.old_id for c in cards if mrc.sheet_block(after, c.old_id).group(1) == mrc.sheet_block(sheet, c.old_id).group(1)]
+    assert not same, f"the swap left these cards as they were: {same}"
     assert after.count('RULE_ID = "DA-A6-001"') == sheet.count('RULE_ID = "DA-A6-001"')  # the ID is kept, not duplicated

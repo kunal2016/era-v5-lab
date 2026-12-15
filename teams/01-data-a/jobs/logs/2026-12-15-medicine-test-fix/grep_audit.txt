@@ -1,0 +1,14 @@
+$ grep -nE '\.item\(\)|\.cpu\(\)|\.tolist\(\)|\.numpy\(\)|nonzero|torch\.unique|masked_select|synchronize|empty_cache' teams/01-data-a/tests/audit/test_medicine_replacement_check.py
+(no hits)
+$ grep -nE 'for .* in range\(.*(expert|n_exp|num_exp|seq|T\b|tok|batch|B\b)' teams/01-data-a/tests/audit/test_medicine_replacement_check.py
+(no hits)
+$ grep -nE 'for .* in .*(experts|tokens|rows|docs)' teams/01-data-a/tests/audit/test_medicine_replacement_check.py
+(no hits)
+$ grep -nE '^import re$|\bre\.' teams/01-data-a/tests/audit/test_medicine_replacement_check.py
+(no hits: re is no longer imported or used)
+$ grep -n 'for c in cards' teams/01-data-a/tests/audit/test_medicine_replacement_check.py
+45:    assert [(c.new_id, c.old_id) for c in cards] == [("DA-X-101", "DA-X-001"), ("DA-X-102", "DA-X-002")]
+98:    assert [(c.new_id, c.old_id) for c in cards] == [("DA-A6-004", "DA-A6-001"), ("DA-E4-011", "DA-E4-005")]
+104:        for c in cards:
+111:    same = [c.old_id for c in cards if mrc.sheet_block(after, c.old_id).group(1) == mrc.sheet_block(sheet, c.old_id).group(1)]
+Lines 104 and 111 are new: a loop and a list comprehension over the report's two cards, inside a test. Lines 45 and 98 were there before.
