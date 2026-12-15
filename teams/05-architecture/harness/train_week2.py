@@ -42,17 +42,24 @@ STEP_EVENT_S = 60.0
 
 
 class JsonWriter:
-    def __init__(self, out, cadence=10):
+    """metrics.jsonl. A row is flushed every `cadence` steps (run.flush_every_steps), and also once `flush_s` seconds have
+    passed since the last flush (#2063). Team 8's no_new_step clocks a row when it reads it and pages after 600 s, so with
+    a step-count rule alone a run whose steps take a minute or more pages while healthy, and the rows written before a
+    hang wait in the buffer. The time rule is STEP_EVENT_S, the cadence of the train.step events for the same reason."""
+
+    def __init__(self, out, cadence=10, flush_s=STEP_EVENT_S, clock=time.monotonic):
         self.file = (out / "metrics.jsonl").open("w", encoding="utf8")
-        self.cadence = cadence
+        self.cadence, self.flush_s, self.clock = cadence, flush_s, clock
+        self.flushed_at = clock()
 
     def write(self, row):
         self.file.write(json.dumps(row, allow_nan=False) + "\n")
-        if row.get("step", 0) % self.cadence == 0:
+        if row.get("step", 0) % self.cadence == 0 or self.clock() - self.flushed_at >= self.flush_s:
             self.flush()
 
     def flush(self):
         self.file.flush()
+        self.flushed_at = self.clock()
 
     def close(self):
         self.file.close()
