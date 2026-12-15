@@ -17,7 +17,7 @@ result are written in the receipt (steps 2, 3 and 8).
 | `$QUEUE` | the stream's queue | `queue.jsonl` from step 2 |
 | `$S3_STORE` | the store prefix the workers upload to | `s3://<bucket>/<prefix>/corpus/shared/<run>` |
 | `$STORE` | a local copy of the store (`out/<part id>/`, `done/`, `queue.jsonl`) | synced down in step 4 |
-| `$PINS` | the approved run's pins, JSON `{pin: value}` | TSAI |
+| `$PINS` | the approved run's pins, JSON `{pin: value}`. To require one code commit for the whole run, name `script_commit` here and start every worker with `--script-commit` that commit | TSAI |
 | `$RUN_OF_RECORD` | the run of record (its `cfg/clean.json` gives the cleaner pins) | TSAI |
 | `$R2B_CONFIG` | a copy of `teams/01-data-a/jobs/2026-12-05-r2b-global-dedup-sharded/global_dedup_sharded.json` with this run's `store`, `queue`, `out` | step 6 |
 | `$R2B_OUT` | R2b's output folder (inside `out/`) | the config's `out` |
@@ -122,7 +122,7 @@ python -I teams/01-data-a/pipeline/part_invariants.py --store $STORE --queue $QU
 python -I teams/01-data-a/pipeline/s3_readback.py --store $STORE --queue $QUEUE --s3 $S3_STORE --out $CHECKS/readback.json
 ```
 **Check:** no problems. `part_invariants.py` checks coverage (every queued part done and uploaded, nothing extra), the
-pins (present, one value across the run, the approved ones), the balances and links, and every uploaded file's sha256.
+pins (present, one value across the run, the approved ones; `script_commit` is listed, and checked only when `$PINS` names one), the balances and links, and every uploaded file's sha256.
 `s3_readback.py` reads every uploaded object back from S3 and compares sha256. Before the stamp, a part manifest may name
 no drop list yet, but never another one.
 
