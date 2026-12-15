@@ -2991,6 +2991,24 @@ class StageLimits(Base):
         finally:
             proc.wait()
 
+    def test_without_proc_kill_group_returns_at_once_on_a_permission_error(self):
+        """Without /proc the check is os.killpg(pgid, 0). When it raises PermissionError, nothing left in the group can be signalled: kill_group
+        returns at once, with no grace wait and no SIGKILL. end_owned still counts such a group as alive (_group_alive's default)."""
+        import signal
+        sent, isdir = [], os.path.isdir
+
+        def killpg(pgid, sig):
+            sent.append(sig)
+            if sig == 0:
+                raise PermissionError(1, "Operation not permitted")
+        with unittest.mock.patch.object(sv.os.path, "isdir", lambda p: p != "/proc" and isdir(p)), \
+                unittest.mock.patch.object(sv.os, "killpg", killpg):
+            t0 = time.monotonic()
+            sv.kill_group(12345, grace=3)
+            self.assertLess(time.monotonic() - t0, 1)
+            self.assertEqual(sent, [signal.SIGTERM, 0])
+            self.assertTrue(sv._group_alive(12345))
+
 
 # V3-LD-003: a stage and an encoder-like descendant that both keep writing into the work folder
 WRITER = [{"name": "writer", "cmd": ["{python}", "-I", "-c",

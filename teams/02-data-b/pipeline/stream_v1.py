@@ -1653,8 +1653,9 @@ def _owned_pids(pgid, session=True):
     return out
 
 
-def _group_alive(pgid):
-    """True while a live (not zombie) process is in the process group pgid. Without /proc, os.killpg(pgid, 0) decides (zombies included)."""
+def _group_alive(pgid, eperm=True):
+    """True while a live (not zombie) process is in the process group pgid. Without /proc, os.killpg(pgid, 0) decides (zombies included), and
+    `eperm` is the answer when it raises PermissionError: no process left in the group can be signalled."""
     if os.path.isdir("/proc"):
         return bool(_owned_pids(pgid, session=False))
     try:
@@ -1663,7 +1664,7 @@ def _group_alive(pgid):
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        return eperm
 
 
 def end_owned(pgid, grace=STAGE_GRACE_S):
@@ -1741,7 +1742,9 @@ def kill_group(pgid, grace=STAGE_GRACE_S):
             return
         end = time.monotonic() + wait
         while time.monotonic() < end:
-            if not _group_alive(pgid):   # a group of zombies only is gone: waiting for it would last the whole grace (the worker reaps its leader later)
+            # a group of zombies only is gone: waiting for it would last the whole grace (the worker reaps its leader later). eperm=False: a group
+            # this process may not signal is not waited for, SIGKILL could not reach it either
+            if not _group_alive(pgid, eperm=False):
                 return
             time.sleep(0.05)
 
