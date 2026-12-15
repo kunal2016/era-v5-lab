@@ -1887,6 +1887,14 @@ def main():
         finally:
             if external is not None:
                 external.close()
+    if timed_out and checkpointer is not None:
+        # #2052: with a checkpoint store, Team 7's wrapper maps exit 0 to "done", so a run cut by run.max_time_min would be
+        # recorded as finished, with only summary.json's status saying otherwise. The final checkpoint is committed above;
+        # hold here (78) so a person raises the cap or accepts the cut. A rerun alone would stop again at once, since the cap
+        # counts the wall time of every attempt of the run.
+        checkpoint_exit(EXIT_FATAL, "time_cap",
+                        f"run.max_time_min ({cfg['run']['max_time_min']} min, all attempts) reached after step {completed} "
+                        f"of {steps}; the last step is committed")
 
 
 if __name__ == "__main__":

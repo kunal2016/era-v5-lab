@@ -64,6 +64,14 @@ CAUSES = {
                 "and stopped.",
         auto="emergency checkpoint committed; Slurm requeues the job, it restarts from that checkpoint (≈0 work lost)",
         you_do="nothing"),
+    "time_cap": dict(
+        title="time cap reached: held", severity="high",
+        meaning="The trainer reached run.max_time_min (the wall time of all attempts of the run) before run.steps, "
+                "with a checkpoint store (#2052). Its last step is committed; summary.json says INCOMPLETE_NOT_A_RESULT.",
+        auto="final checkpoint committed; job held, not recorded as done",
+        you_do="if the run should go on, raise run.max_time_min in the arm and `scontrol release <id>` (it resumes from "
+               "the last commit); if the cut was meant, record the run as incomplete; tell Team 05",
+        alert="Q-02"),
     "hang_watchdog": dict(
         title="hang: watchdog restart", severity="medium",
         meaning="No training step finished within WATCHDOG_S: a frozen rank, a deadlock or a data wait.",
