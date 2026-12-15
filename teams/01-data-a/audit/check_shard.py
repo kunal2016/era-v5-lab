@@ -11,6 +11,8 @@ shards), --allow-no-header-sha (shards written before R5), --json <out.json>, --
 <folder> holds <shard_id>.json and whichever of the shard's files you have. In single-shard mode, an omitted file
 (for example a sample bundle without payloads) is reported NOT CHECKED. Folder mode requires all files that each
 present manifest names: a missing file is FAIL, including with --subset (which permits missing whole shards).
+The F2 set a shard must name depends on its run, read from cleaning_pipeline.json: F2 v2 in a batch run, F2 v3.2 or
+empty in a streamed one. Without that file the run is unknown, so a streamed run's set is NOT CHECKED there.
 With the .bin it also checks the header (magic, version, token count, the manifest's tokenizer_sha256 in slots 3-10 (R5),
 zeros after), the size, every id below the vocab, an EOS at the end of every document and no other special id.
 
@@ -103,6 +105,7 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
     c = json.loads(cp.read_text()) if cp.exists() else None  # cleaning_pipeline.json: a batch or a streamed run (section 2)
     streamed = isinstance(c, dict) and c.get("mode") == "streaming"  # provenance.streaming_record()
     no_f2 = streamed and c.get("f2") == F2_NOT_RUN  # its decontam_set_sha256 is "" (verify_shards.py checks the same)
+    no_record = c is None  # batch or streamed unknown: only F2 v2 tells (run_f2.py's set; a streamed run names v3.2 or "")
     tc, dc = m.get("token_count"), m.get("doc_count")
 
     # 1. Manifest fields
@@ -114,7 +117,7 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
         check("all template fields present", not missing, "none missing", missing or "none missing")
         check("no fields outside the template", not extra, "none extra", extra or "none extra")
     empty = [k for k, v in m.items()
-             if (v is None and k not in NULLABLE) or (v == "" and not (no_f2 and k == "decontam_set_sha256"))
+             if (v is None and k not in NULLABLE) or (v == "" and not ((no_f2 or no_record) and k == "decontam_set_sha256"))
              or (isinstance(v, str) and v.startswith("<"))]
     check("no empty or placeholder values", not empty, "none", empty or "none")
     pins = [k for k in DICTIONARY_PINS if k in m]  # a dictionary shard
@@ -151,6 +154,10 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
               short(decontam) if decontam else repr(decontam))
     elif streamed:
         check("decontam_set_sha256 is F2 v3.2: a streamed run with F2", decontam == F2_V32_SHA256, short(F2_V32_SHA256),
+              short(decontam) if decontam else repr(decontam))
+    elif no_record and decontam != F2_V2_SHA256:  # a streamed run's set, unchecked without its record; any other set FAILs
+        check("decontam_set_sha256 (no cleaning_pipeline.json: batch or streamed unknown)",
+              None if decontam in (F2_V32_SHA256, "") else False, "F2 v2 (batch), F2 v3.2 or empty (streamed)",
               short(decontam) if decontam else repr(decontam))
     else:
         check("decontam_set_sha256 is F2 v2", decontam == F2_V2_SHA256, short(F2_V2_SHA256), short(decontam))

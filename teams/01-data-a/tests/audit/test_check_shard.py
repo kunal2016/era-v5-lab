@@ -390,6 +390,29 @@ def test_a_batch_shard_still_needs_f2_v2(tmp_path, f2_set, marker, failed):
     assert set(by_status(cs.run_checks(tmp_path, SID), cs.FAIL)) == failed
 
 
+NO_RECORD_ROW = "decontam_set_sha256 (no cleaning_pipeline.json: batch or streamed unknown)"
+
+
+@pytest.mark.parametrize("f2,f2_set,require_files,row,status,failed", [
+    (True, None, False, NO_RECORD_ROW, cs.NOT_CHECKED, set()),  # F2 v3.2, a streamed run's set
+    (False, None, False, NO_RECORD_ROW, cs.NOT_CHECKED, set()),  # empty, a streamed run without F2
+    (True, None, True, NO_RECORD_ROW, cs.NOT_CHECKED, {"cleaning_pipeline_sha256"}),  # a folder audit FAILs the file
+    (True, "e" * 64, False, NO_RECORD_ROW, cs.FAIL, {NO_RECORD_ROW}),  # a set no run names
+    (True, cs.F2_V2_SHA256, False, BATCH_F2_ROW, cs.PASS, set())],  # F2 v2, which only a batch run names
+    ids=["v3.2", "empty", "v3.2, folder audit", "another set", "v2"])
+def test_a_shard_without_its_record_is_not_held_to_the_batch_rule(tmp_path, f2, f2_set, require_files, row, status,
+                                                                  failed):
+    """Without cleaning_pipeline.json the run is unknown: a streamed run's set is NOT CHECKED, not a FAIL of "is F2 v2";
+    v2 still gets the batch row, and a set that no run names FAILs."""
+    write_streamed(tmp_path, f2=f2, f2_set=f2_set)
+    (tmp_path / "cleaning_pipeline.json").unlink()
+    rows = {r["check"]: r for r in cs.run_checks(tmp_path, SID, require_files=require_files)}
+    assert rows[row]["status"] == status
+    assert {BATCH_F2_ROW, F2_V32_ROW, NO_F2_ROW, NO_RECORD_ROW} & set(rows) == {row}
+    assert rows[EMPTY_ROW]["status"] == cs.PASS
+    assert set(by_status(list(rows.values()), cs.FAIL)) == failed
+
+
 def test_the_f2_values_are_the_pipelines():
     """check_shard.py keeps its own copies: run_f2.py's set (a batch run), f2_part.py's set (a streamed run, through
     provenance.f2_pin()) and provenance.py's mark of a run without F2."""
