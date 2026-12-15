@@ -23,11 +23,14 @@ check of the loader's ``verify: full``), and its ids are counted. An id at or ab
 The total follows the shard sizes, not the lane weights of a stage config. The trainer uses the raw total
 (``source_weighting: raw_total``), so a weighted prior would need another file.
 
-Duplicate rows (optional, Team 12 on #2012): a dictionary can hold rows that repeat an earlier row's bytes (the final
-dictionary has 85,488, listed in its ``duplicate_rows.tsv``). Its encoder writes only the first id of each such row,
-so a later id must count 0. With ``--duplicate-rows`` and ``--duplicate-rows-sha256``, the builder refuses shards in
-which a later id has a count, and ``summary`` adds ``duplicate_ids``, ``duplicate_ids_seen`` (0) and
-``ids_zero_outside_duplicates``, so a reader can tell those ids from ids the data did not use.
+Duplicate rows (optional, Team 12 on #2012): a dictionary can hold rows that repeat an earlier row's bytes. The final
+dictionary has 85,488, listed in its ``duplicate_rows.tsv`` with the first id that has the same bytes. Its encoder
+writes the listed id for a unit that has a row, and the first id (a p1536 id for most of them) only through its
+fallback (Team 1's audit, #1519), so both ids can have counts. With ``--duplicate-rows`` and
+``--duplicate-rows-sha256``, ``summary`` adds ``duplicate_ids``, ``duplicate_ids_seen`` and ``duplicate_tokens`` for
+the listed ids, and ``duplicate_first_ids``, ``duplicate_first_ids_seen`` and ``duplicate_first_tokens`` for their
+distinct first ids. It only reports: ``total`` stays per id, because whether a duplicate counts as its first id waits
+on TSAI's decision on #2055.
 
     python unigram_counts.py --roots <shard folder> [<shard folder> ...] --split train \\
         --dictionary-sha256 <sha256> --tokenizer <tokenizer.json> --tokenizer-sha256 <sha256> \\
@@ -191,19 +194,16 @@ def build(
         "special_ids_seen": int(seen[specials].sum()),
         "docs": sum(s.doc_count for s in shards),
     }
-    if duplicate_rows is not None:
+    if duplicate_rows is not None:  # reported only; total stays per id until TSAI decides #2055
         later = np.array(sorted(duplicates), dtype=np.int64)
-        hit = later[seen[later]]
-        if len(hit):
-            i = int(hit[0])
-            raise ValueError(
-                f"{len(hit)} later ids of duplicate rows have counts (first: id {i}, count {int(total[i])}, a "
-                f"repeat of id {duplicates[i]}): the encoder of these shards writes ids other than the first of a row"
-            )
+        first = np.array(sorted(set(duplicates.values())), dtype=np.int64)
         summary.update(
-            duplicate_ids=len(duplicates),
-            duplicate_ids_seen=0,
-            ids_zero_outside_duplicates=summary["ids_zero"] - len(duplicates),
+            duplicate_ids=len(later),
+            duplicate_ids_seen=int(seen[later].sum()),
+            duplicate_tokens=int(total[later].sum()),
+            duplicate_first_ids=len(first),
+            duplicate_first_ids_seen=int(seen[first].sum()),
+            duplicate_first_tokens=int(total[first].sum()),
         )
     out = {
         "_comment": (

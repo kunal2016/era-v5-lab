@@ -10,8 +10,10 @@ shard-v1 shards; these tests build one from small stand-in shards and check:
   ``additive_log_prior`` gives finite values with ``add_eos_per_document`` false (it refuses true, as Team 5 noted);
 * the refusals: another shard set, a changed .bin, an id past the vocab, a shard of another dictionary, a missing
   pin, an EOS that is not special, an existing output file;
-* with a duplicate_rows.tsv (Team 12 on #2012): the later id of a duplicate row must count 0, and the summary counts
-  those ids apart from the other ids with no count. The list here is a stand-in, of ids the shards do not use.
+* with a duplicate_rows.tsv (Team 12 on #2012): the summary reports the listed ids and their first ids, how many have
+  counts and how many tokens, and ``total`` is the same as without the list. The dictionary's encoder writes the listed
+  id for a unit that has a row (Team 1's audit, #1519), so a listed id with a count is reported, not refused. The list
+  here is a stand-in: two listed ids that the shards hold, fifty that they do not, and a first id that repeats.
 
 Every test runs with two sets of pins:
 
@@ -331,24 +333,41 @@ def write_duplicates(path, pairs, header="id\tfirst_id_with_same_bytes"):
     return _sha(path)
 
 
-def unused_pairs(p, written, n=50):
-    """n (later id, first id) pairs whose later ids are after p1536 and not in the shards."""
-    later = sorted(set(range(131072, p.rows)) - set(written))[:n]
-    return [(i, i - 131072) for i in later]
+def duplicate_pairs(p, written):
+    """52 (listed id, first id) pairs. The shards hold two listed ids: 131,072 (twice, a repeat of 5, which they hold
+    three times) and the last id (a repeat of 1). The other 50 listed ids are after p1536 and not in the shards. Their
+    first ids are 20,000 and up, except two that also repeat 5, so the first ids are fewer than the listed ids."""
+    unused = sorted(set(range(131073, p.rows - 1)) - set(written))[:50]
+    pairs = [
+        (131072, 5),
+        (p.rows - 1, 1),
+        *((i, 5) for i in unused[:2]),
+        *((i, 20000 + k) for k, i in enumerate(unused[2:])),
+    ]
+    return sorted(pairs)
 
 
-def test_duplicate_rows_are_counted_apart(pins, tmp_path):
+def test_duplicate_rows_are_reported_not_refused(pins, tmp_path):
     written = stand_in_set(pins, tmp_path / "s")
     tsv = tmp_path / "duplicate_rows.tsv"
-    dup_sha = write_duplicates(tsv, unused_pairs(pins, written))
-    out = tmp_path / "c.json"
+    pairs = duplicate_pairs(pins, written)
+    dup_sha = write_duplicates(tsv, pairs)
+    plain, out = tmp_path / "plain.json", tmp_path / "c.json"
+    uc.main(args(pins, tmp_path / "s", plain))
     sha = uc.main(args(pins, tmp_path / "s", out, **{"--duplicate-rows": str(tsv), "--duplicate-rows-sha256": dup_sha}))
-    spec = json.loads(out.read_text())
-    zero = pins.rows - len(set(written))
-    assert spec["summary"]["ids_zero"] == zero
-    assert spec["summary"]["duplicate_ids"] == 50 and spec["summary"]["duplicate_ids_seen"] == 0
-    assert spec["summary"]["ids_zero_outside_duplicates"] == zero - 50
-    assert spec["duplicate_rows"] == {"sha256": dup_sha, "ids": 50}
+    spec, base = json.loads(out.read_text()), json.loads(plain.read_text())
+    seen, firsts = Counter(written), {b for _, b in pairs}
+    assert seen[131072] == 2 and seen[5] == 3 and seen[pins.rows - 1] > 0  # listed ids that the encoder wrote
+    s = spec["summary"]
+    assert s["duplicate_ids"] == 52 and s["duplicate_ids_seen"] == sum(seen[a] > 0 for a, _ in pairs) >= 2
+    assert s["duplicate_tokens"] == sum(seen[a] for a, _ in pairs)
+    assert s["duplicate_first_ids"] == len(firsts) == 50
+    assert s["duplicate_first_ids_seen"] == sum(seen[b] > 0 for b in firsts) >= 2
+    assert s["duplicate_first_tokens"] == sum(seen[b] for b in firsts)
+    assert spec["duplicate_rows"] == {"sha256": dup_sha, "ids": 52}
+    # reported only: every count, and the rest of the summary, is as without the list
+    assert spec["total"] == base["total"] and spec["sources"] == base["sources"]
+    assert {k: v for k, v in s.items() if not k.startswith("duplicate_")} == base["summary"]
     load_counts(
         out,
         expected_sha256=sha,
@@ -358,20 +377,10 @@ def test_duplicate_rows_are_counted_apart(pins, tmp_path):
     )  # Team 5's reader takes the added summary keys
 
 
-def test_a_counted_later_duplicate_id_is_refused(pins, tmp_path):
-    written = stand_in_set(pins, tmp_path / "s")
-    tsv = tmp_path / "duplicate_rows.tsv"
-    dup_sha = write_duplicates(tsv, [*unused_pairs(pins, written), (131072, 5)])  # 131072 is in the shards
-    over = {"--duplicate-rows": str(tsv), "--duplicate-rows-sha256": dup_sha}
-    with pytest.raises(ValueError, match=r"later ids of duplicate rows have counts \(first: id 131072, count 2,"):
-        uc.main(args(pins, tmp_path / "s", tmp_path / "c.json", **over))
-    assert not (tmp_path / "c.json").exists()
-
-
 def test_the_duplicate_rows_file_needs_its_sha256(pins, tmp_path):
     written = stand_in_set(pins, tmp_path / "s")
     tsv = tmp_path / "duplicate_rows.tsv"
-    write_duplicates(tsv, unused_pairs(pins, written))
+    write_duplicates(tsv, duplicate_pairs(pins, written))
     with pytest.raises(ValueError, match="given together"):
         uc.main(args(pins, tmp_path / "s", tmp_path / "c.json", **{"--duplicate-rows": str(tsv)}))
     other = hashlib.sha256(b"another list").hexdigest()
