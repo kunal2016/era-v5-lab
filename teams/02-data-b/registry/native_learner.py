@@ -146,8 +146,11 @@ def selected_learner_run(shard_dir, manifest, spec, dictionary, byte_table, tabl
     artifacts = SimpleNamespace(bytes=rows, lengths=lengths, pos_dim=pos_dim, bos_id=int(spec["eos_id"]), pad_id=pad_id, eos_id=int(spec["eos_id"]),
                                 encode=lambda text: list(text.encode("utf-8")), identity=lambda: {"vocab_size": vocab, "pos_dim": pos_dim},
                                 normalize_input=False)
+    # The trainer takes a plain byte table folder only with its duplicate_rows.tsv (#1867); #1510's export scripts write that
+    # file next to the byte_table folder, as the stand-in in teams/04-ke2/dictionary_table does. Team 2 picks the path.
+    duplicate_rows = Path(byte_table).parent / "duplicate_rows.tsv"
     common = ["train_week2.py", "--config", "native.yaml", "--tokenizer", "native.json", "--byte-table", str(byte_table),
-              "--mixture-config", str(mixture), "--heldout-data", str(held), "--eval-batch-tokens", "64", "--leak-check", str(leak),
+              "--duplicate-rows", str(duplicate_rows), "--mixture-config", str(mixture), "--heldout-data", str(held), "--eval-batch-tokens", "64", "--leak-check", str(leak),
               "--smoke", "--smoke-steps", str(STEPS), "--smoke-batch-size", str(ROWS), "--device", "cpu"]
     store = ["--checkpoint-store", str(work / "store"), "--run-id", "native-learner"]
 
