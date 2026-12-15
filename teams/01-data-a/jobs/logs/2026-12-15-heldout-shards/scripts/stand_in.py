@@ -4,7 +4,8 @@ ids here are the stand-in's (mostly one per byte), not production ids. IDs, coun
 
     python3 stand_in.py make <folder>                  the stand-in in <folder>/dictionary; prints heldout_shards.py's arguments
                                                        (with --rt-check, as the production command has)
-    python3 stand_in.py check <folder> <set .jsonl>    the shards in <folder>/out against the set and Team 9's shard contract
+    python3 stand_in.py check <folder> <set .jsonl>    the shards in <folder>/out against the set, Team 9's shard contract and
+                                                       Team 6's read_shards (the reader of the trainer's --heldout-shards)
 """
 import hashlib
 import json
@@ -22,6 +23,7 @@ import dictionary_stand_in as si  # noqa: E402
 import heldout_shards  # noqa: E402,F401  (puts G6's dataio on the path)
 import shard_contract  # noqa: E402
 from dataio.loader import open_shard  # noqa: E402
+from dataio.mixture.shards import doc_tables, read_shards  # noqa: E402
 
 
 def sha(p):
@@ -65,7 +67,12 @@ def check(folder, set_path):
         rows_read += meta["input_row"]
         tokens += m["token_count"]
     assert ids == [x["id"] for x in lines] and rows_read == list(range(len(lines))), "not every document once, in file order"
-    print(f"check: {len(cat.items)} shard(s) pass Team 9's shard contract (pinned list, dictionary and encoder binding, structure); "
+    shards = read_shards(out, first["tokenizer_sha256"], manifest["eos_token_id"], split="validation", verify="full",
+                         dictionary_sha256=manifest["dictionary_sha256"])
+    (table,) = doc_tables(shards).values()
+    assert len(table.length) == len(lines) and {(s.lane, s.language) for s in shards} == {(first["capability_lane"], first["language"])}
+    print(f"check: {len(cat.items)} shard(s) pass Team 9's shard contract (pinned list, dictionary and encoder binding, structure) "
+          f"and load through Team 6's read_shards (verify full; capability_lane {first['capability_lane']}, language {first['language']}); "
           f"{len(ids):,} docs = every line of {Path(set_path).name}, once, in file order; n_bytes = the ids' bytes in the byte table "
           f"for every doc; {tokens:,} tokens; heldout_input_sha256 {first['heldout_input_sha256'][:12]}")
 

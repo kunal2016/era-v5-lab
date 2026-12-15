@@ -18,6 +18,7 @@ MUTATIONS = {
     "the input row from the encoder's order reversed": ('"input_row": pa.array(np.arange(len(counts), dtype=np.int64))', '"input_row": pa.array(np.arange(len(counts), dtype=np.int64)[::-1].copy())'),
     "no heldout_input_sha256 in the manifest": ('"heldout_input_sha256": ctx["input_sha256"], ', ''),
     "no dictionary_sha256 in the header": ('sw.stamp_tokenizer_sha(bin_path, ctx["dictionary_sha256"])', 'pass'),
+    "no capability_lane or language in the manifest": ('"language": a.language, "capability_lane": a.lane, ', ''),
 }
 orig = P.read_text(encoding="utf-8")
 try:

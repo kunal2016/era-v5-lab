@@ -27,7 +27,10 @@ Output, in --out (a new or empty folder):
       id in the input), input_row (its line, from 0), n_tokens (EOS included), n_chars, n_bytes (UTF-8 bytes of the normalized
       text, which its ids decode to) and n_raw_bytes (UTF-8 bytes of the text as stored). The manifest names the input
       (heldout_input, heldout_input_sha256, heldout_docs: the documents in the whole set) and the dictionary, its tokenizer and
-      the encoder by sha256. Each manifest is written last for its shard.
+      the encoder by sha256. capability_lane and language are --lane and --language (default heldout and mixed): Team 6's
+      read_shards (dataio/mixture/shards.py), which the trainer reads shards through, refuses a manifest without them. heldout is
+      not one of the training lanes (pack_table.LANES), so a mix that selects by lane never takes the held-out set. Each manifest
+      is written last for its shard.
   heldout_manifests.json   the set's manifest list, [{"path": <manifest>, "sha256": ...}] in shard order: the --manifest-list
       format of Team 9's shard contract (val_bpb/shard_contract.py). Written after every shard, so a set without it is incomplete.
 <set> is --set-id, by default the input's name without .jsonl; it is also the manifests' pack_id and dataset_version. Shards
@@ -39,6 +42,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -65,6 +69,21 @@ SET_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 def fail(message):
     sys.exit(f"heldout_shards: {message}")
+
+
+class Stages:
+    """The wall time of each stage of a run, printed to stderr at the end as one line: the speed rule's stage table."""
+
+    def __init__(self):
+        self.last, self.rows = time.perf_counter(), []
+
+    def done(self, name):
+        now = time.perf_counter()
+        self.rows.append((name, now - self.last))
+        self.last = now
+
+    def line(self):
+        return "stages: " + " | ".join(f"{n} {s:.2f} s" for n, s in self.rows) + f" | total {sum(s for _, s in self.rows):.2f} s"
 
 
 def read_set(path):
@@ -197,7 +216,7 @@ def write_shard(a, ctx, shard_id, ids, counts, meta):
         "index_uri": idx_path.name, "index_sha256": sw.sha(idx_path),
         "doc_count": int(len(counts)), "token_count": int(starts[-1]), "eos_token_id": spec.eos_id,
         "tokenizer_sha256": ctx["tokenizer_sha256"], "dictionary_sha256": ctx["dictionary_sha256"], "encoder_sha256": ctx["encoder_sha256"],
-        "pack_id": ctx["set_id"], "split": SPLIT,
+        "pack_id": ctx["set_id"], "language": a.language, "capability_lane": a.lane, "split": SPLIT,
         "heldout_input": a.input.name, "heldout_input_sha256": ctx["input_sha256"], "heldout_docs": ctx["docs"],
         "sample_metadata_uri": meta_path.name, "sample_metadata_sha256": sw.sha(meta_path),
         "created_by": ctx["commit"],
@@ -215,6 +234,8 @@ def main(argv=None):
     ap.add_argument("--input", type=Path, required=True, help="the held-out set: a .jsonl of {\"id\", \"text\"}, one document a line")
     ap.add_argument("--input-sha256", required=True, help="the input's sha256 (heldout_v1: its folder's SHA256SUMS); another file is refused")
     ap.add_argument("--set-id", help="the shards' pack_id and dataset_version, and the start of their ids (default: the input's name without .jsonl)")
+    ap.add_argument("--lane", default="heldout", help="the manifests' capability_lane (default heldout: not a training lane)")
+    ap.add_argument("--language", default="mixed", help="the manifests' language (default mixed: the set has several)")
     ap.add_argument("--dictionary", type=Path, required=True, help="the dictionary directory (MANIFEST.json, tokenizer_p1536.json, tables/); "
                                                                    "--tokenizer-sha256 is its dictionary_sha256")
     ap.add_argument("--encoder", type=Path, help="the supertok_enc binary (default $SUPERTOK_ENC or supertok_enc on PATH)")
@@ -227,10 +248,14 @@ def main(argv=None):
     ap.add_argument("--tokens", type=int, default=2 ** 26, help="fill each shard up to this many tokens, then roll over")
     ap.add_argument("--out", type=Path, required=True, help="a new or empty folder")
     a = ap.parse_args(argv)
+    stages = Stages()
     a.input = a.input.resolve()
     set_id = a.set_id or a.input.name.removesuffix(".jsonl")
     if not SET_ID.fullmatch(set_id):
         fail(f"set id {set_id!r} must be letters, digits, '_', '.' or '-', starting with a letter or digit")
+    for name, value in (("--lane", a.lane), ("--language", a.language)):
+        if not SET_ID.fullmatch(value):   # Team 6's read_shards refuses an empty one
+            fail(f"{name} {value!r} must be letters, digits, '_', '.' or '-', starting with a letter or digit")
     if a.out.exists() and (not a.out.is_dir() or any(a.out.iterdir())):
         fail(f"--out {a.out} is not empty: give a new folder")
     if a.tokens < 2 or a.max_doc_bytes < 1:
@@ -245,6 +270,7 @@ def main(argv=None):
         fail(problem)
     spec = sw.spec_from_args(a)
     ids, texts = read_set(a.input)
+    stages.done("read")
 
     try:
         dic = Dictionary(a.dictionary, expect_sha=spec.tokenizer_sha256)
@@ -259,6 +285,7 @@ def main(argv=None):
     tok = Tokenizer.from_file(str(dic.tokenizer_path))   # the p1536 file inside the dictionary: its normalizer and its specials
     norm = tok.normalizer.normalize_str if tok.normalizer is not None else (lambda t: t)
     specials = sw.special_ids(tok, spec)
+    stages.done("dictionary")
 
     # Checks that need no encoder, on whole columns: a key-like string, no text, more bytes than --max-doc-bytes.
     texts_list = texts.to_pylist()
@@ -272,6 +299,7 @@ def main(argv=None):
     pre[np.concatenate([np.asarray(problems[r], dtype=np.int64) for r in REASONS])] = True
     chosen = np.flatnonzero(~pre)
     chosen_texts = texts.take(pa.array(chosen)).to_pylist()
+    stages.done("pre-checks")
     try:
         with UnitTokenizer(dic, threads=a.threads, binary=a.encoder, rt_check=a.rt_check, max_doc_bytes=a.max_doc_bytes,
                            reply_timeout=a.encode_timeout or None) as tk:
@@ -279,11 +307,14 @@ def main(argv=None):
             enc_sha = sw.encoder_binary_sha(tk.binary)
     except (DictionaryError, EncoderError, ServeError) as e:
         fail(f"the encoder: {e}")
-    normed = [norm(t) for t in chosen_texts]   # the p1536 normalizer (tokenizers) takes one string at a time
+    stages.done("encode")
+    normed = [norm(t) for t in chosen_texts]   # the p1536 normalizer takes one string at a time; one call on the joined texts was no faster
+    stages.done("normalize")
     for r, v in problems_of(a, spec, specials, table, all_ids, counts, nfc, flags, normed, chosen).items():
         problems[r] += v
     if any(problems.values()):
         fail(stop_message(a.input, problems, ids))
+    stages.done("checks")
 
     # Every document is written: the encoder's ids in file order, shards filled up to --tokens.
     n_bytes = pc.binary_length(pa.array(normed, type=pa.large_string())).to_numpy().astype(np.int64)
@@ -302,8 +333,10 @@ def main(argv=None):
     tmp = a.out / f".{MANIFEST_LIST}.{os.getpid()}.tmp"
     tmp.write_text(json.dumps(listed, indent=2) + "\n", encoding="utf-8", newline="\n")
     os.replace(tmp, a.out / MANIFEST_LIST)
+    stages.done("write")
     print(json.dumps({"set": set_id, "input_sha256": input_sha, "shards": len(listed), "docs": len(counts),
                       "tokens": int(token_ends[-1]), "dictionary_sha256": dic.sha[:12], "encoder_sha256": enc_sha[:12]}))
+    print(stages.line(), file=sys.stderr)
     return listed
 
 

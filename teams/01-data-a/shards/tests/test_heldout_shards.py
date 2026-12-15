@@ -2,7 +2,8 @@
 the dictionary's unit encoder (#2047).
 
 What it checks: every document is written once, in file order, with the encoder's own ids, its id as doc_id and its line as
-input_row; the shards pass Team 9's shard contract (the reader Team 5 ports); the manifest names the input file and its sha256;
+input_row; the shards pass Team 9's shard contract and load through Team 6's read_shards (the reader of the trainer's
+--heldout-shards, #2093); the manifest names the input file and its sha256;
 another input file, a malformed set or a used --out is refused; a document that shard_writer.py would leave out stops the run,
 named with its reason, and nothing is written. The dictionary, byte table and encoder are the stand-ins of dictionary_stand_in.py
 (the real ones are not public; the encoder is a program that runs the fake one, so these tests are skipped on Windows).
@@ -31,6 +32,7 @@ import heldout_shards as hs  # noqa: E402
 import shard_contract  # noqa: E402  (Team 9's contract of the evaluation readers)
 from tokenize_stage import Dictionary, UnitTokenizer  # noqa: E402
 from dataio.loader import open_shard  # noqa: E402  (G6's reader; shard_writer.py, which heldout_shards imports, put its folder on the path)
+from dataio.mixture.shards import doc_tables, read_shards  # noqa: E402  (Team 6's shard reader, which the trainer's --heldout-shards uses)
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake encoder is a shell script here")
 HELDOUT = REPO / "teams" / "05-architecture" / "heldout_v1" / "data"
@@ -115,6 +117,7 @@ def test_the_manifest_names_the_input_the_dictionary_and_the_encoder(tmp_path, d
     (m,), listed = shards_of(out)
     assert listed == [{"path": "heldout_x-validation-000000.json", "sha256": sha(out / "heldout_x-validation-000000.json")}]
     assert (m["shard_id"], m["pack_id"], m["split"]) == ("heldout_x-validation-000000", "heldout_x", "validation")
+    assert (m["capability_lane"], m["language"]) == ("heldout", "mixed")
     assert (m["heldout_input"], m["heldout_input_sha256"], m["heldout_docs"]) == ("heldout_x.jsonl", sha(path), len(DOCS))
     assert m["dictionary_sha256"] == dic.dictionary_sha256 and m["tokenizer_sha256"] == sha(dic.package / "tokenizer_p1536.json")
     assert m["encoder_sha256"] == sha(dic.program) and m["eos_token_id"] == dic.eos_id
@@ -153,6 +156,32 @@ def test_rollover_keeps_every_document_once_and_in_order(tmp_path, dic):
         rows += meta["input_row"]
         assert m["token_count"] <= 40 and m["heldout_docs"] == len(docs)
     assert ids == [i for i, _ in docs] and rows == list(range(len(docs)))
+
+
+@pytest.mark.parametrize("extra, lane, language", [([], "heldout", "mixed"), (["--lane", "eval-x", "--language", "en"], "eval-x", "en")],
+                         ids=["default", "--lane --language"])
+def test_the_shards_load_through_team_6s_read_shards(tmp_path, dic, extra, lane, language):
+    """The reader the trainer's --heldout-shards goes through (#2093): Team 6's read_shards refuses a manifest without pack_id,
+    capability_lane, language, split or payload_sha256, and checks the pins, the .bin sha256 (verify full), the index and each EOS.
+    Rollover gives it several shards of the set, which doc_tables needs to agree on lane and language."""
+    docs = [(f"r-{k:03d}", f" w{k % 20} w{(k + 3) % 20} abc") for k in range(40)]
+    path, out = write_set(tmp_path, docs), tmp_path / "out"
+    hs.main(argv(dic, path, out, extra=["--tokens", "40", *extra]))
+    shards = read_shards(out, sha(dic.package / "tokenizer_p1536.json"), dic.eos_id, split="validation", verify="full",
+                         dictionary_sha256=dic.dictionary_sha256)
+    assert len(shards) > 2 and {(s.pack_id, s.lane, s.language, s.split) for s in shards} == {("heldout_x", lane, language, "validation")}
+    (table,) = doc_tables(shards).values()
+    manifests, _ = shards_of(out)
+    want = [n for m in manifests for n in docs_of(out, m)[0]["n_tokens"]]
+    assert len(want) == len(docs) and table.length.tolist() == want
+
+
+@pytest.mark.parametrize("flag", ["--lane", "--language"])
+def test_an_empty_lane_or_language_is_refused(tmp_path, dic, flag):
+    path, out = write_set(tmp_path), tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        hs.main(argv(dic, path, out, extra=[flag, ""]))
+    assert f"{flag} '' must be letters" in str(e.value) and written(out) == []
 
 
 # --- a set that cannot be written as it stands: nothing is written
