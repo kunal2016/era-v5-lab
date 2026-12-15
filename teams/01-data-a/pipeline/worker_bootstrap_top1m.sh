@@ -23,8 +23,10 @@ set -euo pipefail
 if [ -n "${BUNDLE_URI:-}" ]; then : "${BYTE_TABLE_SHA256:?}"; else : "${DICT_URI:?}" "${ENC_URI:?}" "${BYTE_TABLE_URI:?}" "${BYTE_TABLE_SHA256:?}"; fi
 DEST=${DEST:-/opt/top1m}; FETCH=${FETCH:-aws s3 cp}; VERSION=${VERSION:-v5p-top1m-indic3-forced6-2026-12-06}
 D="$DEST/top1m-$VERSION"
-# fetch URI FILE: an https:// link with curl, the link on curl's stdin (a presigned link's signature is a credential: kept out of the process list); any other URI with $FETCH
+# fetch URI FILE: an https:// link with curl, the link on curl's stdin (a presigned link's signature is a credential: kept out of the process list); any other URI with $FETCH.
+# A URI with a line break is refused: curl's config would read the rest as another option (backslash and quote are escaped below; the URI is not printed).
 fetch() {
+  case "$1" in *$'\n'*|*$'\r'*) echo "a URI holds a line break: refused" >&2; return 1 ;; esac
   case "$1" in
     https://*) local u=${1//\\/\\\\}; u=${u//\"/\\\"}; printf 'url = "%s"\n' "$u" | curl -fsSL --retry 5 -K - -o "$2" ;;
     *) $FETCH "$1" "$2" ;;
@@ -39,7 +41,9 @@ if [ -n "${BUNDLE_URI:-}" ]; then
   [ -n "$SUMS" ] || { echo "the archive has no BUNDLE_SHA256SUMS.txt at its top or in its top folder" >&2; exit 1; }
   S=$(dirname "$SUMS")
   ( cd "$S" && sha256sum -c --quiet BUNDLE_SHA256SUMS.txt )
-  # the paths of the three-file way: the dictionary in $D, the encoder at $DEST/supertok_enc, the byte table in $DEST/byte_table
+  # the paths of the three-file way: the dictionary in $D, the encoder at $DEST/supertok_enc, the byte table in $DEST/byte_table.
+  # Both folders are emptied first, so they hold exactly the release: SHA256SUMS and byte_table.sha256 check only the files they list.
+  rm -rf "$D" "$DEST/byte_table"
   mkdir -p "$D" "$DEST/byte_table"
   cp -R "$S/dictionary/." "$D/"
   cp -R "$S/byte_table/." "$DEST/byte_table/"
@@ -48,10 +52,11 @@ else
   fetch "$DICT_URI" "$DEST/dl/dictionary.tar.gz"
   echo "$DICT_ARCHIVE_SHA256  $DEST/dl/dictionary.tar.gz" | sha256sum -c -
   fetch "$ENC_URI" "$DEST/supertok_enc"
+  rm -rf "$D"   # emptied first, as above: the folder is exactly the archive's
   tar -xzf "$DEST/dl/dictionary.tar.gz" -C "$DEST"
   # the plain byte table folder ($DEST/byte_table; the shards stage reads it with --byte-table and pins it with --byte-table-sha256)
   fetch "$BYTE_TABLE_URI" "$DEST/dl/byte_table.tar.gz"
-  mkdir -p "$DEST/byte_table" && tar -xzf "$DEST/dl/byte_table.tar.gz" -C "$DEST/byte_table"
+  rm -rf "$DEST/byte_table" && mkdir -p "$DEST/byte_table" && tar -xzf "$DEST/dl/byte_table.tar.gz" -C "$DEST/byte_table"
 fi
 echo "$ENC_SHA256  $DEST/supertok_enc" | sha256sum -c -
 chmod 755 "$DEST/supertok_enc"

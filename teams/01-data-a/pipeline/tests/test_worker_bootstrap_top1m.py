@@ -139,3 +139,41 @@ def test_an_https_link_goes_to_curl_on_stdin_not_as_an_argument():
     text = BOOT.read_text(encoding="utf-8")
     line = next(ln for ln in text.splitlines() if ln.strip().startswith("https://*)"))
     assert "-K -" in line and '"$1"' not in line.split("|", 1)[1]
+
+
+def test_a_rerun_leaves_exactly_the_release_both_ways(made):
+    """SHA256SUMS and byte_table.sha256 check only the files they list, so a file left in the dictionary or byte table folder by an earlier run
+    would stay unnoticed: both folders are emptied before the copy (archive) or the unpack (three files)."""
+    tmp, share, env = made
+    archive = tar_gz(tmp / "bundle.tar.gz", share, "indic3_share")
+    dict_tar = tar_gz(tmp / "dictionary.tar.gz", share / "dictionary", f"top1m-{VERSION}")
+    bt_tar = tar_gz(tmp / "byte_table.tar.gz", share / "byte_table", ".")
+    three = dict(DICT_URI=str(dict_tar), DICT_ARCHIVE_SHA256=sha(dict_tar), ENC_URI=str(share / "supertok_enc_v2_linux_x86_64"), BYTE_TABLE_URI=str(bt_tar))
+    for name, run in (("archive", lambda dest: boot(env, dest, BUNDLE_URI=str(archive), BUNDLE_SHA256=sha(archive))),
+                      ("three files", lambda dest: boot(env, dest, **three))):
+        dest = tmp / f"dest-{name.replace(' ', '-')}"
+        first = run(dest)
+        assert first.returncode == 0, (name, first.stderr)
+        release = tree(dest)
+        (dest / f"top1m-{VERSION}" / "stray.json").write_text("{}")
+        (dest / f"top1m-{VERSION}" / "tables" / "old.bin").write_bytes(b"old")
+        (dest / "byte_table" / "stray.bin").write_bytes(b"old")
+        again = run(dest)
+        assert again.returncode == 0, (name, again.stderr)
+        assert tree(dest) == release, name
+
+
+def test_a_uri_with_a_line_break_is_refused_before_anything_is_fetched(made, tmp_path):
+    """curl reads the link from a config line on stdin: a line break would start another option, so such a URI is refused, and not printed."""
+    tmp, share, env = made
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    marker = tmp_path / "curl-ran"
+    (bin_dir / "curl").write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    (bin_dir / "curl").chmod(0o755)
+    env = {**env, "PATH": f"{bin_dir}:{env['PATH']}"}
+    for uri in ("https://example.invalid/a?sig=x\n-o /tmp/elsewhere", "https://example.invalid/a\r\nheader = \"x: y\"", str(tmp / "bundle.tar.gz") + "\nx"):
+        r = boot(env, tmp / "dest-nl", BUNDLE_URI=uri)
+        assert r.returncode != 0 and "line break" in r.stderr
+        assert "sig=x" not in r.stderr and "example.invalid" not in r.stderr
+    assert not marker.exists()
