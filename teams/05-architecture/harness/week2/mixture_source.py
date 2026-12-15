@@ -203,6 +203,10 @@ class MixtureStream:
         """What fixes the batches: the loader's config hash (seed, stages, weights, packing, ids)."""
         return getattr(self.loader, "config_sha256", None)
 
+    def dictionary_sha256(self):
+        """The dictionary whose ids the loader's shards hold, or None when the loader does not say."""
+        return getattr(self.loader, "dictionary_sha256", None)
+
     def byte_table(self):
         """The loader's byte table (#1926): {"name", "sha256", "dictionary_sha256", "eos_id", "byte_len"}, or None when
         the loader does not say. `sha256` names the table as the trainer's artifacts do: the .npz file's sha256, or a
@@ -212,7 +216,7 @@ class MixtureStream:
             return None
         eos = getattr(self.loader, "eos", None)
         return {"name": table.get("name"), "sha256": table.get("sha256"),
-                "dictionary_sha256": getattr(self.loader, "dictionary_sha256", None),
+                "dictionary_sha256": self.dictionary_sha256(),
                 "eos_id": None if eos is None else int(eos), "byte_len": lengths}
 
 
@@ -248,7 +252,7 @@ def check_byte_table(loader_table, trainer_sha256, trainer_lengths):
     return problems
 
 
-def check_leak_summary(summary, shards, manifest, heldout_sha256=None):
+def check_leak_summary(summary, shards, manifest, heldout_sha256=None, dictionary_sha256=None):
     """Problems that stop a run on these shards, from a leak_summary.json; [] when it covers them.
 
     Covered means: the check passed with zero leaking pairs; and every shard the loader reads is in its train set with
@@ -259,6 +263,10 @@ def check_leak_summary(summary, shards, manifest, heldout_sha256=None):
     among its `heldout_sets` (lab5/heldout_guard/heldout_leak_check.py writes them): Data A's validation shards are a
     different set from the one a run is scored on. Without it, the summary must have compared against at least one
     validation shard, as before.
+
+    With `dictionary_sha256` (the dictionary of the loader's shards) the check must say that it read the shards with that
+    dictionary's byte table (`settings.dictionary_sha256`). Read with the tokenizer, a dictionary's ids lose text, so a
+    leak gives 0 pairs (#2009).
     """
     problems = []
     if not isinstance(summary, dict):
@@ -276,6 +284,11 @@ def check_leak_summary(summary, shards, manifest, heldout_sha256=None):
                             "lab5/heldout_guard/heldout_leak_check.py with --heldout set to that file")
     elif not validation.get("shards"):
         problems.append("the leak check compared against no validation shards")
+    read_with = (summary.get("settings") or {}).get("dictionary_sha256")
+    if dictionary_sha256 is not None and read_with != dictionary_sha256:
+        problems.append(f"the leak check did not read the shards with their dictionary (the loader's shards are of "
+                        f"{dictionary_sha256}; its settings.dictionary_sha256 is {read_with!r}): run "
+                        "lab5/heldout_guard/heldout_leak_check.py with --byte-table")
     if not shards and not manifest:
         problems.append("the loader reports no shards to check")
         return problems
