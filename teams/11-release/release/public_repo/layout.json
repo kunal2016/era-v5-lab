@@ -82,6 +82,7 @@
    "teams/04-ke2/tests/test_arch_screen.py",
    "teams/04-ke2/tests/test_expert_growth.py",
    "teams/04-ke2/tests/test_fused_lattn_oracle.py",
+   "teams/04-ke2/tests/test_kas_every_id.py",
    "teams/04-ke2/tests/test_kas_v10_dropout.py",
    "teams/04-ke2/tests/test_kas_v2_fixture.py",
    "teams/04-ke2/tests/test_kas_v2_fold.py",
