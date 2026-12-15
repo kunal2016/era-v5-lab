@@ -242,9 +242,10 @@ def test_licence_gate_refuses_excluded_unknown_and_missing_sets(tmp_path):
         cp.pref_licence_row("rl-nvidia-helpsteer3", t)
 
 
-def test_the_real_licence_table_excludes_ultrafeedback_and_has_no_helpsteer3_row():
-    with pytest.raises(SystemExit, match="excluded"):
-        cp.check_allowed(cp.pref_licence_row("rl-ultrafeedback-clean"))
+def test_the_real_licence_table_allows_the_sets_rohan_admitted_and_has_no_helpsteer3_row():
+    # Rohan, 7 Dec 2026: closed-model output is fine, the Hub licence tag decides; four generator-excluded rows were changed on 15 Dec
+    for sid in ("rl-ultrafeedback-clean", "rl-nvidia-helpsteer2", "rl-skywork-reward-80k", "rl-nectar-rm"):
+        cp.check_allowed(cp.pref_licence_row(sid))
     with pytest.raises(SystemExit, match="not in the Stage 2 table"):
         cp.pref_licence_row("rl-nvidia-helpsteer3")
 
