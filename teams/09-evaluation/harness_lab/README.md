@@ -78,6 +78,12 @@ python teams/09-evaluation/harness_lab/run_lab_ckpt.py --run-dir <remote_root>/<
   `teams/04-ke2/results/tables/p1536-s0/raw_table_P32.npz` (file sha256 `e19a6cae…39b0`; content sha256 `21072027…168a`). C3 work stays valid as a
   record. Other tables: `teams/04-ke2/src/build_tables.py`. C3's normalizer changes some Indic text, so a few prompts do not rebuild their
   exact bytes; the scorer counts them ("encode fallbacks") and uses the tokenizer's ids, as #387 did.
+- **Guard file:** next to each result the scorer writes `<result>.guard.json`, before the result itself, so a result
+  on disk always has one. It holds the numbers of the `GUARD` log line (pooled freeze-set accuracy, the 22.2 floor,
+  `below_floor`, `complete`, items per task) and the counts per task group and in total: encode fallbacks, truncated
+  requests (prompts longer than the model's block, cut from the left as HFLM does), requests and forward rows.
+  `result_sha256` names its result file. Tier B has `"guard": null` and the counts. The v1 records do not carry these
+  numbers: Team 8's `load_jsonl.py` drops fields it does not know, so ClickHouse does not have them yet.
 - **Speed** (course rule of 13 Nov): every distinct text is tokenized once in one batched call;
   requests with the same input tokens (the answer letters of one item) share one forward row; rows are length-sorted
   and batched under `--max-batch-tokens`; the output head runs only on the continuation positions, in chunks; one
