@@ -198,7 +198,7 @@ Three stages. Sets marked `excluded` stay in the table with the reason and are n
 | rl-ultrafeedback-clean | [argilla/ultrafeedback-binarized-preferences-cleaned](https://huggingface.co/datasets/argilla/ultrafeedback-binarized-preferences-cleaned) | English / Multi-domain | GPT-4 (OpenAI, proprietary closed) preference annotations and Llama-2 (Llama 2 licence) responses | mit (Hub tag; commercial use permitted per tag) | allowed (Rohan, 7 Dec 2026: closed-model output is fine, the Hub licence tag decides) |
 | rl-nectar-rm | [berkeley-nest/Nectar](https://huggingface.co/datasets/berkeley-nest/Nectar) | English / Multi-domain | GPT-4 (OpenAI, proprietary closed) ranking and GPT-3.5 / GPT-4 / Claude / Llama-2 responses | apache-2.0 (Hub tag; commercial use permitted per tag) | allowed (Rohan, 7 Dec 2026: closed-model output is fine, the Hub licence tag decides) |
 | rl-intel-orca-dpo | [Intel/orca_dpo_pairs](https://huggingface.co/datasets/Intel/orca_dpo_pairs) | English / Reasoning | GPT-4 / GPT-3.5 (OpenAI, proprietary closed) via OpenOrca | apache-2.0 (Hub tag; commercial use permitted per tag) | excluded |
-| rl-distilabel-math-dpo | [argilla/distilabel-math-dpo](https://huggingface.co/datasets/argilla/distilabel-math-dpo) | English / Mathematics | Unknown / Llama-3 and Qwen2 (generator models and licences not stated on card) | apache-2.0 (Hub tag; commercial use permitted per tag) | excluded |
+| rl-distilabel-math-dpo | [argilla/distilabel-math-preference-dpo](https://huggingface.co/datasets/argilla/distilabel-math-preference-dpo) | English / Mathematics | Unknown / Llama-3 and Qwen2 (generator models and licences not stated on card) | apache-2.0 (Hub tag; commercial use permitted per tag) | excluded |
 | rl-code-feedback-dpo | [HuggingFaceH4/Code-Feedback](https://huggingface.co/datasets/HuggingFaceH4/Code-Feedback) | Code (Polyglot) | Derived from `m-a-p/CodeFeedback-Filtered-Instruction` (contains GPT-3.5 / GPT-4 upstream sets) | apache-2.0 (Hub tag; commercial use permitted per tag) | excluded |
 | rl-wildguardmix | [allenai/wildguardmix](https://huggingface.co/datasets/allenai/wildguardmix) | English / Safety | GPT-4 (OpenAI, proprietary closed) generated synthetic prompts and responses (arXiv 2406.18495) | odc-by (Hub tag; commercial use permitted per tag) | excluded |
 | rl-community-alignment | [facebook/community-alignment-dataset](https://huggingface.co/datasets/facebook/community-alignment-dataset) | Hindi, English, French, Italian, Portuguese | Llama-based candidate generation (Llama licence) and unnamed response generators on card | CC-BY-4.0 | excluded |
@@ -1847,7 +1847,7 @@ Verifiable-answer and test-based sets for RL (math, code, SWE tasks). Each entry
 - **Stage:** RL (DPO / Verifier)
 - **Set:** `rl-distilabel-math-dpo`
 - **Language:** English / Mathematics
-- **Source:** [`argilla/distilabel-math-dpo`](https://huggingface.co/datasets/argilla/distilabel-math-dpo)
+- **Source:** [`argilla/distilabel-math-preference-dpo`](https://huggingface.co/datasets/argilla/distilabel-math-preference-dpo)
 - **Licence:** `apache-2.0` — commercial use permitted.
 - **Generator model:** NuminaMath / Argilla mathematical verifier.
 - **Decision:** `excluded` — matches the summary row (aligned 23 Nov 2026): the generator models and their licences are not stated on the card (the summary row names Llama-3 and Qwen2).

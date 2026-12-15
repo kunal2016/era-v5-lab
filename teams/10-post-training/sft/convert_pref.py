@@ -21,7 +21,7 @@ Rules the converter enforces, each counted in the manifest, never silent:
   python3 convert_pref.py --set rl-ultrafeedback-clean --input rows.jsonl --out out/pairs.jsonl --max-len 4096 \\
       --dictionary-dir DICT --encoder supertok_enc [--limit N] [--revisions-json pins.json] [--effort 4k]
 
-Hub rows: --hf-file N --file-spec PATH (a ranged read of that file at the pinned revision). The datasets-server is refused, as in convert.py.
+Hub rows: --hf-file N [--file-spec a|b] (default: the set's own files) reads at the pinned revision: parquet and jsonl by ranged reads, jsonl.gz streamed. The datasets-server is refused, as in convert.py.
 The set table SET_ADAPTERS is where a new set is added: a config row names the adapter and the columns; code is needed only for a new row shape.
 """
 from __future__ import annotations
@@ -94,24 +94,93 @@ def adapt_pairs_text(row: dict, cols: dict) -> dict:
     return {"prompt": prompt, "chosen": row[cols["chosen"]], "rejected": row[cols["rejected"]], "source_id": row.get(cols.get("id", "")) if cols.get("id") else None}
 
 
-def adapt_helpsteer3(row: dict, cols: dict) -> dict:
-    """HelpSteer3: overall_preference negative selects response1, positive response2, zero is a tie (post_adapters.helpsteer3_pair)."""
-    pair = pa.helpsteer3_pair(row)
+HS3_COLS = {"context": "context", "r1": "response1", "r2": "response2", "pref": "overall_preference", "language": "language", "domain": "domain"}
+
+
+def adapt_scored_pair(row: dict, cols: dict) -> dict:
+    """Two responses and a signed preference (HelpSteer3 overall_preference, HelpSteer2 preference_strength): negative selects response 1,
+    positive response 2, zero is a tie (post_adapters.helpsteer3_pair; sign checked on the pinned files 15 Dec: HelpSteer3 1263 of 1264,
+    HelpSteer2 1021 of 1030 rows that name a better response). The context is a message list or one string."""
+    c = {**HS3_COLS, **cols}
+    pair = pa.helpsteer3_pair({"overall_preference": row[c["pref"]], "response1": row[c["r1"]], "response2": row[c["r2"]], "context": row[c["context"]]})
     if pair is None:
         raise Skip("tie or identical responses")
     ctx = pair["prompt"]
     prompt = _msgs(ctx, "context") if isinstance(ctx, list) else [{"role": "user", "content": ctx}]
-    return {"prompt": prompt, "chosen": pair["chosen"], "rejected": pair["rejected"], "source_id": None}
+    out = {"prompt": prompt, "chosen": pair["chosen"], "rejected": pair["rejected"], "source_id": None}
+    lang_col, dom_col = c.get("language"), c.get("domain")
+    if lang_col and row.get(lang_col):
+        # HelpSteer3 keeps a programming language in `language` for domain code: that is not a natural language (DATA-06)
+        out["language"] = f"und; programming:{row[lang_col]}" if dom_col and row.get(dom_col) == "code" else str(row[lang_col])
+    return out
 
 
-ADAPTER_FNS: dict[str, Callable] = {"pairs_messages": adapt_pairs_messages, "pairs_text": adapt_pairs_text, "helpsteer3": adapt_helpsteer3}
+def adapt_helpsteer3(row: dict, cols: dict) -> dict:
+    return adapt_scored_pair(row, cols)
+
+
+_TURN = re.compile(r"\n\n(Human|Assistant): ?")
+
+
+def hh_turns(text: str) -> list[dict]:
+    """Anthropic HH transcript '\\n\\nHuman: ...\\n\\nAssistant: ...' -> messages. A trailing empty Assistant turn is kept (an open generation prompt)."""
+    parts = _TURN.split(text)
+    if parts[0].strip() or len(parts) < 3:
+        raise Skip("not a Human/Assistant transcript")
+    return [{"role": "user" if who == "Human" else "assistant", "content": body.strip()} for who, body in zip(parts[1::2], parts[2::2])]
+
+
+def adapt_hh_transcript(row: dict, cols: dict) -> dict:
+    """Anthropic hh-rlhf: chosen and rejected are full transcripts that share every turn but the last assistant reply."""
+    ch, rj = hh_turns(row[cols.get("chosen", "chosen")]), hh_turns(row[cols.get("rejected", "rejected")])
+    if ch[-1]["role"] != "assistant" or rj[-1]["role"] != "assistant":
+        raise Skip("a branch does not end with an assistant message")
+    if ch[:-1] != rj[:-1] or not ch[:-1]:
+        raise Skip("the two branches do not share one prompt")
+    return {"prompt": ch[:-1], "chosen": ch[-1]["content"], "rejected": rj[-1]["content"], "source_id": None}
+
+
+def adapt_nectar(row: dict, cols: dict) -> dict:
+    """Berkeley Nectar: prompt is an HH-style transcript ending in an empty Assistant turn; answers hold {answer, model, rank}, rank 1 best.
+    The pair rule is best (lowest rank) against worst (highest rank); a row with one answer, or with the same rank at both ends, is skipped.
+    (A decision, not a fact of the data: other rules, such as best against a random lower rank, change the pairs.)"""
+    turns = hh_turns(row[cols.get("prompt", "prompt")])
+    if turns[-1]["role"] == "assistant" and not turns[-1]["content"]:
+        turns = turns[:-1]
+    if not turns or turns[-1]["role"] != "user":
+        raise Skip("the prompt does not end with a user message")
+    answers = [a for a in row[cols.get("answers", "answers")] if isinstance(a.get("answer"), str) and a.get("rank") is not None]
+    if len(answers) < 2:
+        raise Skip("fewer than two ranked answers")
+    best, worst = min(answers, key=lambda a: a["rank"]), max(answers, key=lambda a: a["rank"])
+    if best["rank"] == worst["rank"]:
+        raise Skip("tie or identical responses")
+    return {"prompt": turns, "chosen": best["answer"].strip(), "rejected": worst["answer"].strip(), "source_id": None}
+
+
+ADAPTER_FNS: dict[str, Callable] = {"pairs_messages": adapt_pairs_messages, "pairs_text": adapt_pairs_text, "scored_pair": adapt_scored_pair, "helpsteer3": adapt_helpsteer3,
+                                    "hh_transcript": adapt_hh_transcript, "nectar": adapt_nectar}
 
 # set id -> (adapter, Hub dataset id, language, columns). A new preference set is one row here when its rows already have the shape of an adapter.
-# "rl-nvidia-helpsteer3" has NO row in the licence table yet: the gate refuses it until TSAI adds one.
+# Reserved keys in the columns dict: "select": {"col": ..., "eq": ...} keeps only rows whose column equals the value (a split inside the file);
+# "files": the files of the pinned revision to read (--file-spec takes one, or `a|b`). Column names checked on the pinned files, 15 Dec 2026
+# (see KE2_PREF_CONFIG_ROWS_15Dec.md for revisions, row counts and first rows). Set ids follow licences/licence_table.md where a row exists.
 SET_ADAPTERS: dict[str, tuple[str, str, str, dict]] = {
-    "rl-ultrafeedback-clean": ("pairs_messages", "argilla/ultrafeedback-binarized-preferences-cleaned", "English", {"chosen": "chosen", "rejected": "rejected", "prompt": "prompt"}),
-    "rl-skywork-reward-80k": ("pairs_messages", "Skywork/Skywork-Reward-Preference-80K-v0.2", "English", {"chosen": "chosen", "rejected": "rejected"}),
-    "rl-nvidia-helpsteer3": ("helpsteer3", "nvidia/HelpSteer3", "English", {}),
+    "rl-ultrafeedback-clean": ("pairs_messages", "argilla/ultrafeedback-binarized-preferences-cleaned", "English",
+                               {"chosen": "chosen", "rejected": "rejected", "prompt": "prompt", "files": ["data/train-00000-of-00001.parquet"]}),
+    "rl-skywork-reward-80k": ("pairs_messages", "Skywork/Skywork-Reward-Preference-80K-v0.2", "English",
+                              {"chosen": "chosen", "rejected": "rejected", "files": ["data/train-00000-of-00001.parquet"]}),
+    "rl-nvidia-helpsteer3": ("scored_pair", "nvidia/HelpSteer3", "English", {**HS3_COLS, "files": ["preference/train.jsonl.gz"]}),
+    "rl-nvidia-helpsteer2": ("scored_pair", "nvidia/HelpSteer2", "English",
+                             {"context": "prompt", "r1": "response_1", "r2": "response_2", "pref": "preference_strength", "language": None, "domain": None,
+                              "select": {"col": "split", "eq": "train"}, "files": ["preference/preference.jsonl.gz"]}),
+    "rl-intel-orca-dpo": ("pairs_text", "Intel/orca_dpo_pairs", "English",
+                          {"system": "system", "prompt": "question", "chosen": "chosen", "rejected": "rejected", "files": ["orca_rlhf.jsonl"]}),
+    "rl-distilabel-math-dpo": ("pairs_text", "argilla/distilabel-math-preference-dpo", "English",
+                               {"prompt": "instruction", "chosen": "chosen_response", "rejected": "rejected_response", "files": ["data/train-00000-of-00001-f59ecdcaca8c1de3.parquet"]}),
+    "rl-safety-hh-rlhf": ("hh_transcript", "Anthropic/hh-rlhf", "English",
+                          {"chosen": "chosen", "rejected": "rejected", "files": ["helpful-base/train.jsonl.gz", "helpful-online/train.jsonl.gz", "helpful-rejection-sampled/train.jsonl.gz", "harmless-base/train.jsonl.gz"]}),
+    "rl-nectar-rm": ("nectar", "berkeley-nest/Nectar", "English", {"prompt": "prompt", "answers": "answers", "files": ["data/rlaif.parquet"]}),
 }
 
 
@@ -181,12 +250,16 @@ def convert_pairs(set_id: str, rows: Iterable[dict], codec, *, effort: str, max_
         if limit is not None and len(out) >= limit:
             break
         scanned += 1
+        sel = cols.get("select")
+        if sel and row.get(sel["col"]) != sel["eq"]:
+            skipped[f"not {sel['col']}={sel['eq']}"] += 1
+            continue
         try:
             adapted = adapt(row, cols)
             pair, st = one_pair(adapted, codec, effort, max_len)
             first_user = next((m["content"] for m in adapted["prompt"] if m["role"] == "user"), "")
             rec = pr.build_pair(f"{set_id}/{i}", pair["prompt_ids"], pair["chosen_branch"], pair["rejected_branch"], stop_id=stop_id,
-                                provenance={"source": hub, "revision": revision, "config": config, "split": split, "language": language,
+                                provenance={"source": hub, "revision": revision, "config": config, "split": split, "language": adapted.get("language") or language,
                                             "transformation": f"convert_pref:{adapter}:effort={effort}"})
             fam = pa.problem_family(first_user if isinstance(first_user, str) else json.dumps(first_user, ensure_ascii=False, sort_keys=True))
             rec["problem_family"] = fam
@@ -212,6 +285,51 @@ def convert_pairs(set_id: str, rows: Iterable[dict], codec, *, effort: str, max_
     if licence:
         manifest["licence"] = {k: licence[k] for k in ("licence", "decision", "generator_model")}
     return out, manifest
+
+
+# ------------------------------------------------------------------------------------------- reading rows
+def read_rows_any(path: Path) -> Iterator[dict]:
+    """A local .parquet, .jsonl or .jsonl.gz (convert.read_rows has no .gz)."""
+    if str(path).endswith(".gz"):
+        import gzip
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    yield json.loads(line)
+    else:
+        yield from convert.read_rows(path)
+
+
+def hub_rows(hub: str, spec: str, offset: int, n: int) -> Iterator[dict]:
+    """Rows of the files in `spec` (`a|b` for several) at the pinned revision (convert.REVISIONS), counted across the files in order.
+    A .jsonl.gz is streamed and decompressed here; .parquet and .jsonl go through convert's ranged reader."""
+    import gzip
+    import urllib.parse
+    import urllib.request
+    seen = left = 0
+    for each in spec.split("|"):
+        if each.endswith(".gz"):
+            url = f"https://huggingface.co/datasets/{hub}/resolve/{convert.hub_revision(hub)}/{urllib.parse.quote(each)}"
+            with urllib.request.urlopen(url, timeout=300) as r, gzip.GzipFile(fileobj=r) as g:
+                for line in g:
+                    convert.BYTES_READ += len(line)
+                    convert._guard_bytes()
+                    if not line.strip():
+                        continue
+                    if seen >= offset:
+                        yield json.loads(line)
+                        left += 1
+                        if left >= n:
+                            return
+                    seen += 1
+        else:
+            for row in convert.hf_file_rows(hub, each, 0, 10 ** 9):
+                if seen >= offset:
+                    yield row
+                    left += 1
+                    if left >= n:
+                        return
+                seen += 1
 
 
 # ------------------------------------------------------------------------------------------- CLI
@@ -250,11 +368,13 @@ def main(argv=None) -> None:
     except (FileNotFoundError, ImportError, RuntimeError, ValueError) as exc:
         raise SystemExit(f"native route refused: {type(exc).__name__}: {exc}") from None
     if a.input:
-        rows = convert.read_rows(a.input)
+        rows = read_rows_any(a.input)
     else:
         if not a.file_spec:
-            raise SystemExit("--hf-file needs --file-spec")
-        rows = convert.hf_file_rows(hub, a.file_spec, a.hf_offset, a.hf_file)
+            a.file_spec = "|".join(cols.get("files") or [])
+        if not a.file_spec:
+            raise SystemExit("--hf-file needs --file-spec (this set has no default files)")
+        rows = hub_rows(hub, a.file_spec, a.hf_offset, a.hf_file)
     recs, manifest = convert_pairs(a.set, rows, codec, effort=a.effort, max_len=a.max_len, revision=revision, config=a.config, split=a.split,
                                    limit=a.limit, first_index=a.hf_offset if a.hf_file else 0, licence=lic)
     a.out.parent.mkdir(parents=True, exist_ok=True)

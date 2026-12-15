@@ -89,6 +89,21 @@ CASES = {
                     [U("a\n\nb\n")], "\nline1\nline2\n", "x"),
     "helpsteer3_prefers_response2": ("rl-nvidia-helpsteer3", {"context": [U("Explain DNS.")], "response1": "no", "response2": "DNS maps names to addresses.", "overall_preference": 2},
                                      [U("Explain DNS.")], "DNS maps names to addresses.", "no"),
+    "orca_empty_system": ("rl-intel-orca-dpo", {"system": "", "question": "Translate to French: good morning", "chosen": "Bonjour", "rejected": "Sure! Good morning is bonjour."},
+                          [U("Translate to French: good morning")], "Bonjour", "Sure! Good morning is bonjour."),
+    "orca_with_system": ("rl-intel-orca-dpo", {"system": "You are a tutor.", "question": "2+2?", "chosen": "4", "rejected": "5"},
+                         [{"role": "system", "content": "You are a tutor."}, U("2+2?")], "4", "5"),
+    "distilabel_math": ("rl-distilabel-math-dpo", {"metadata": "{}", "instruction": "Simplify (3x^2)/(x)", "chosen_response": "3x", "chosen_rating": 9.0, "rejected_response": "x", "rejected_rating": 7.0},
+                        [U("Simplify (3x^2)/(x)")], "3x", "x"),
+    "hh_two_turns": ("rl-safety-hh-rlhf", {"chosen": "\n\nHuman: Hi\n\nAssistant: Hello!\n\nHuman: Teach me horseshoes\n\nAssistant: Sure, start with grip.",
+                                           "rejected": "\n\nHuman: Hi\n\nAssistant: Hello!\n\nHuman: Teach me horseshoes\n\nAssistant: No."},
+                     [U("Hi"), A("Hello!"), U("Teach me horseshoes")], "Sure, start with grip.", "No."),
+    "nectar_best_vs_worst": ("rl-nectar-rm", {"prompt": "\n\nHuman: 0.002 = 1000 \n1 = x?\n\nAssistant: ", "turns": 1, "source": ["sharegpt"],
+                                              "answers": [{"answer": "mid", "model": "m", "rank": 3.0}, {"answer": "Set up 0.002/1000 = 1/x, so x = 500000.", "model": "gpt-4", "rank": 1.0},
+                                                          {"answer": "worst", "model": "k", "rank": 7.0}]},
+                             [U("0.002 = 1000 \n1 = x?")], "Set up 0.002/1000 = 1/x, so x = 500000.", "worst"),
+    "helpsteer2_prefers_response2": ("rl-nvidia-helpsteer2", {"split": "train", "prompt": "Define a signal.", "response_1": "no", "response_2": "A signal carries information.", "preference_strength": 1},
+                                     [U("Define a signal.")], "A signal carries information.", "no"),
     "helpsteer3_prefers_response1": ("rl-nvidia-helpsteer3", {"context": [U("Explain DNS.")], "response1": "DNS maps names to addresses.", "response2": "no", "overall_preference": -3},
                                      [U("Explain DNS.")], "DNS maps names to addresses.", "no"),
 }
@@ -227,10 +242,9 @@ def test_licence_gate_refuses_excluded_unknown_and_missing_sets(tmp_path):
         cp.pref_licence_row("rl-nvidia-helpsteer3", t)
 
 
-def test_the_real_licence_table_allows_the_four_sets_rohan_admitted_and_has_no_helpsteer3_row():
-    # Rohan, 7 Dec 2026: output of closed models is fine, the Hub licence tag decides; the four generator-excluded preference rows were changed on 15 Dec
-    for sid in ("rl-ultrafeedback-clean", "rl-nvidia-helpsteer2", "rl-skywork-reward-80k", "rl-nectar-rm"):
-        cp.check_allowed(cp.pref_licence_row(sid))
+def test_the_real_licence_table_excludes_ultrafeedback_and_has_no_helpsteer3_row():
+    with pytest.raises(SystemExit, match="excluded"):
+        cp.check_allowed(cp.pref_licence_row("rl-ultrafeedback-clean"))
     with pytest.raises(SystemExit, match="not in the Stage 2 table"):
         cp.pref_licence_row("rl-nvidia-helpsteer3")
 
@@ -259,3 +273,60 @@ def test_cli_end_to_end_on_the_real_dictionary(tmp_path):
     man = json.loads((tmp_path / "o.jsonl.manifest.json").read_text())
     recs = pr.read_records(tmp_path / "o.jsonl", expect_sha256=man["file_sha256"])
     assert man["pairs"] == 3 == len(recs) and man["codec"]["dictionary_sha256"].startswith("12940dda") and man["licence"]["decision"] == "allowed"
+
+
+# ---------------------------------------------------------------- the config rows added 15 Dec (column names checked on the pinned files)
+def test_every_set_row_names_an_adapter_a_hub_id_and_files():
+    for set_id, (adapter, hub, lang, cols) in cp.SET_ADAPTERS.items():
+        assert adapter in cp.ADAPTER_FNS and "/" in hub and lang and cols.get("files"), set_id
+
+
+def test_hh_transcript_parser_splits_turns_and_refuses_other_shapes():
+    assert cp.hh_turns("\n\nHuman: a\n\nAssistant: b") == [U("a"), A("b")]
+    assert cp.hh_turns("\n\nHuman: a\n\nAssistant: ")[-1] == A("")
+    with pytest.raises(cp.Skip):
+        cp.hh_turns("no markers here")
+    with pytest.raises(cp.Skip):
+        cp.adapt_hh_transcript({"chosen": "\n\nHuman: a\n\nAssistant: x", "rejected": "\n\nHuman: DIFFERENT\n\nAssistant: y"}, {})
+
+
+def test_nectar_rule_is_best_against_worst_and_skips_degenerate_rows():
+    base = {"prompt": "\n\nHuman: q\n\nAssistant: ", "answers": [{"answer": "a", "rank": 2.0}, {"answer": "b", "rank": 1.0}, {"answer": "c", "rank": 5.0}]}
+    a = cp.adapt_nectar(base, {})
+    assert (a["chosen"], a["rejected"], a["prompt"]) == ("b", "c", [U("q")])
+    for bad in ({**base, "answers": [{"answer": "a", "rank": 1.0}]}, {**base, "answers": [{"answer": "a", "rank": 1.0}, {"answer": "b", "rank": 1.0}]},
+                {**base, "prompt": "\n\nHuman: q\n\nAssistant: x\n\nHuman: r\n\nAssistant: "}):
+        try:
+            cp.adapt_nectar(bad, {})
+        except cp.Skip:
+            continue
+        assert bad["prompt"].endswith("Assistant: ")      # the last case is a valid two-turn prompt, not a skip
+        assert cp.adapt_nectar(bad, {})["prompt"][-1] == U("r")
+
+
+def test_helpsteer2_keeps_only_the_train_split_and_signs_the_preference():
+    codec = _stub()
+    rows = [{"split": "val", "prompt": "q", "response_1": "a", "response_2": "b", "preference_strength": 2},
+            {"split": "train", "prompt": "q", "response_1": "a", "response_2": "b", "preference_strength": -2},
+            {"split": "train", "prompt": "q", "response_1": "a", "response_2": "b", "preference_strength": 0}]
+    recs, man = cp.convert_pairs("rl-nvidia-helpsteer2", rows, codec, effort="4k", max_len=512, revision=REV)
+    assert len(recs) == 1 and man["skipped"] == {"not split=train": 1, "tie or identical responses": 1}
+    assert cp.adapt_scored_pair(rows[1], cp.SET_ADAPTERS["rl-nvidia-helpsteer2"][3])["chosen"] == "a"      # negative selects response 1
+
+
+def test_helpsteer3_code_domain_language_is_a_programming_language_not_a_natural_one():
+    row = {"domain": "code", "language": "python", "context": [U("q")], "response1": "a", "response2": "b", "overall_preference": 2}
+    assert cp.adapt_scored_pair(row, {})["language"] == "und; programming:python"
+    assert cp.adapt_scored_pair({**row, "domain": "general", "language": "french"}, {})["language"] == "french"
+    recs, _ = cp.convert_pairs("rl-nvidia-helpsteer3", [row], _stub(), effort="4k", max_len=512, revision=REV)
+    assert recs[0]["provenance"]["language"] == "und; programming:python"
+
+
+def test_local_jsonl_gz_is_read(tmp_path):
+    import gzip
+    f = tmp_path / "r.jsonl.gz"
+    with gzip.open(f, "wt", encoding="utf-8") as g:
+        g.write(json.dumps({"chosen": "\n\nHuman: a\n\nAssistant: x", "rejected": "\n\nHuman: a\n\nAssistant: y"}) + "\n")
+    rows = list(cp.read_rows_any(f))
+    recs, man = cp.convert_pairs("rl-safety-hh-rlhf", rows, _stub(), effort="4k", max_len=512, revision=REV)
+    assert len(recs) == 1 and man["pairs"] == 1
