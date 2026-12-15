@@ -116,7 +116,9 @@ CHECKS (any failure stops the run; exit code 1)
             parts on disk are the parts it lists, with their rows; each part's sha256 is the one it recorded
   overlap   status complete; documents_all = the cleaned rows; for every part it lists, its documents = that cleaned part's rows
   dedup     status complete; the overlap_matches.csv and overlap_docs.parquet it checked (overlap_run.checked_sha256) are
-            the adopted overlap's files; documents_all = overlap's; removed = remove_list.csv rows; heldout_removed = 0
+            the adopted overlap's files; documents_all = overlap's; removed = remove_list.csv rows; heldout_removed = 0;
+            its harm check (harm_check.status) is not "fail", so the remove list deletes no gold document. "pass",
+            "not_testable" (no gold ID in the input) and "not_run" (no gold_dirs) go on; the stage counts record which
   apply     rows = the cleaned rows; removed = the remove list (apply_dedup.py also checks every listed row)
   f2        per split: its rows = apply's kept rows; every part's report names, as input_sha256, the sha256 apply wrote;
             one fingerprint set; kept + dropped + errors = rows; no errors; no stale Parquet under final/<split>
@@ -137,7 +139,8 @@ CHECKS (any failure stops the run; exit code 1)
             exact level). leak/leaks.csv lists any leaking pair (IDs only), leak/leak_summary.json has the counts and the
             shard-list hash of each set
   from      every earlier stage's output still has the digest the manifest recorded for it; a recorded dedup output was
-            made with this run config's stages.h3.remove (its dedup_summary.json says so), else rerun from dedup
+            made with this run config's stages.h3.remove (its dedup_summary.json says so), else rerun from dedup; its harm
+            check is not "fail" (a manifest written before the dedup check above may hold one)
   inventory (only with "inventory") before the shard stage does anything, also when the run resumes there: the
             ledger is mode B and holds exactly the listed parts, each with its listed raw sha256 and raw rows; every
             listed pack is in it and no other pack has kept documents; the clean job's job_summary.json names the
@@ -323,6 +326,18 @@ def csv_rows(file):
 
 def load_json(file):
     return json.loads(Path(file).read_text(encoding="utf-8"))
+
+
+def harm_failure(summary):
+    """Why dedup's harm check (dedup_summary.json "harm_check") stops the run, or None. dedup.py writes "fail" when its
+    remove list deletes gold documents; "pass", "not_testable" (no gold ID in the input) and "not_run" (no gold_dirs) go
+    on, and the dedup stage's counts record which."""
+    h = summary.get("harm_check") or {}
+    if h.get("status") != "fail":
+        return None
+    ids = h.get("gold_removed_ids") or []
+    return (f"harm check fail: the remove list deletes {h.get('gold_removed')} gold document(s), "
+            f"{', '.join(ids[:3])}{' and more' if len(ids) > 3 else ''}")
 
 
 SHARD_MAGIC, SHARD_VERSION, SHARD_HEADER_BYTES = 20261025, 2, 1024  # shard format v1 (shards/shard_format_v1.md, G9's decoder)
@@ -1013,7 +1028,8 @@ class Run:
         import pyarrow.compute as pc
         groups = pc.count_distinct(csv_column(out / "dedup_groups.csv", "group_id")).as_py()
         counts = {"remove_list_rows": csv_rows(out / "remove_list.csv"), "removed": s.get("removed"),
-                  "heldout_removed": s.get("heldout_removed"), "groups": groups}
+                  "heldout_removed": s.get("heldout_removed"), "groups": groups,
+                  "harm_check": (s.get("harm_check") or {}).get("status")}
         self.check("dedup finished", s.get("status") == "complete", f"status {s.get('status')!r}")
         checked = s.get("overlap_run", {}).get("checked_sha256", {})
         self.check("dedup used this overlap run", checked == ov["files_sha256"],
@@ -1036,6 +1052,8 @@ class Run:
                    f"summary removed {counts['removed']}, remove_list.csv rows {counts['remove_list_rows']}")
         self.check("dedup removed no held-out doc", counts["heldout_removed"] == 0,
                    f"heldout_removed {counts['heldout_removed']} (rule 0)")
+        why = harm_failure(s)
+        self.check("dedup removed no gold document", why is None, why or f"harm check {counts['harm_check']}")
         return counts
 
     def stage_apply(self):
@@ -1376,6 +1394,9 @@ class Run:
                     raise Stop(f"{stage}: {out} changed after the manifest recorded it; rerun from {stage}")
                 if stage == "dedup":
                     self.check_resumed_h3_remove(out)
+                    why = harm_failure(load_json(out / "dedup_summary.json"))  # a manifest from before this check
+                    if why:
+                        raise Stop(f"dedup: its recorded output: {why}; this remove list cannot go on to apply")
                 self.done[stage] = old[stage]
                 continue
             t0, self.checks, self.checked = time.time(), [], None

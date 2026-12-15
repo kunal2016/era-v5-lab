@@ -77,6 +77,7 @@ def dedup_folder(folder, overlap, removed=2, heldout_removed=0):
     (folder / "dedup_summary.json").write_text(json.dumps({
         "status": "complete", "overlap_run": {"documents_all": 13, "checked_sha256": checked}, "documents_all": 13,
         "removed": removed, "heldout_removed": heldout_removed,
+        "harm_check": {"status": "not_run", "reason": "no gold_dirs in the config"},   # dedup.py's, with gold_dirs []
         "clusters": 2, "groups_without_survivor": 0, "groups_with_several_survivors": 1,
         "config": {"cross_pack": True, "pack_order": ["code-go", "en-dclm"], "licence_usable": {}, "default_licence_usable": True,
                    "gold_dirs": []}}), encoding="utf-8")
@@ -374,6 +375,55 @@ def test_dedup_removing_heldout_stops(config, tsai_outputs):
     dedup_folder(tsai_outputs["dedup"], tsai_outputs["overlap"], heldout_removed=1)
     with pytest.raises(rp.Stop, match="held-out"):
         rp.run(config)
+
+
+def dedup_module(monkeypatch):
+    """dedup.py itself, so the harm checks below are what its harm_check() writes to dedup_summary.json."""
+    monkeypatch.syspath_prepend(str(PIPELINE.parent / "dedup"))
+    import dedup
+    return dedup
+
+
+GOLD = (["gold"], {"en-dclm": {"e2"}, "code-go": {"g1"}}, {"en-dclm": 1, "code-go": 1})  # gold_dirs, gold IDs, gold present
+
+
+def test_a_dedup_that_removes_gold_stops(tmp_path, config, tsai_outputs, monkeypatch):
+    """Pipeline audit of 15 Dec, gap 7: dedup.py's harm check says "fail" when its remove list deletes a gold document,
+    and dedup.py still exits 0. The run stops at dedup, before apply filters anything."""
+    harm = dedup_module(monkeypatch).harm_check(*GOLD, {("code-go", "g0"), ("en-dclm", "e2")})
+    assert harm["status"] == "fail" and harm["gold_removed_ids"] == ["en-dclm:e2"]
+    edit_dedup_summary(tsai_outputs, harm_check=harm)
+    with pytest.raises(rp.Stop, match=r"check failed: dedup removed no gold document: harm check fail: the remove list "
+                                      r"deletes 1 gold document\(s\), en-dclm:e2$"):
+        rp.run(config)
+    assert not (tmp_path / "runs" / "test-run" / "deduped").exists()
+
+
+@pytest.mark.parametrize("args, status", [
+    (GOLD + ({("code-go", "g0")},), "pass"),     # gold in the input, none of it removed
+    ((["gold"], {}, {}, set()), "not_testable"),   # no gold ID in the input: the check tested nothing
+    (([], {}, {}, set()), "not_run"),              # no gold_dirs in dedup's config
+    (None, None)])                                 # a summary without one (dedup.py has written one since 10 Nov)
+def test_a_harm_check_that_is_not_a_fail_goes_on_and_is_recorded(config, tsai_outputs, monkeypatch, args, status):
+    """Only "fail" stops: "not_testable" and "not_run" are what runs on packs without gold give today. Each is recorded in
+    the dedup stage's counts, so the manifest says what the check tested."""
+    edit_dedup_summary(tsai_outputs, harm_check=dedup_module(monkeypatch).harm_check(*args) if args else None)
+    m = rp.run(config, to="dedup")
+    assert next(s for s in m["stages"] if s["stage"] == "dedup")["counts"]["harm_check"] == status
+    assert [(c["ok"], c["detail"]) for c in m["checks"] if c["check"] == "dedup removed no gold document"] == [
+        (True, f"harm check {status}")]
+
+
+def test_a_resume_rereads_the_recorded_dedups_harm_check(config, tsai_outputs, monkeypatch):
+    """A manifest written before this check may record a dedup whose harm check failed: a resume after dedup reads the
+    recorded summary again and stops before apply's output is used."""
+    edit_dedup_summary(tsai_outputs, harm_check=dedup_module(monkeypatch).harm_check(*GOLD, {("code-go", "g1")}))
+    with monkeypatch.context() as before:
+        before.setattr(rp, "harm_failure", lambda summary: None, raising=False)   # the runner without the check
+        rp.run(config, to="apply")
+    with pytest.raises(rp.Stop, match=r"^dedup: its recorded output: harm check fail: the remove list deletes 1 gold "
+                                      r"document\(s\), code-go:g1; this remove list cannot go on to apply$"):
+        rp.run(config, start="f2")
 
 
 def test_f2_errors_stop(config, monkeypatch):
