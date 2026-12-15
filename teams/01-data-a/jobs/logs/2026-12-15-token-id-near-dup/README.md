@@ -5,6 +5,10 @@ reach 1x: even compiled, the H1 key and number digest in Python set a floor near
 several times the clean stage. This folder asks a different question: can near-duplicate detection read the token ids
 the shard writer already wrote, in a separate pass after parts are committed, and still make v1's decisions?
 
+**Scope: H2 only.** v1 has three tiers: H1 (exact copies, the sha256 of the normalised H1 key), H2 (near copies,
+MinHash + LSH and the lane rules) and H3 (translations, sentence encoders; measured, never in a run). This folder tests
+H2 from token ids. H1 stays with its key (section 3, finding 4); H3 is out of scope, since translations share no tokens.
+
 **Nothing in the run changes.** No pipeline file is edited; the run of record keeps `"minhash": false` (#1582). Whether a
 separate dedup channel runs at all is TSAI's decision.
 
