@@ -1,0 +1,12 @@
+$ teams/01-data-a/jobs/logs/2026-12-15-heldout-shards/scripts/e2e.sh <work folder> teams/05-architecture/heldout_v1/data/heldout_v1.jsonl <its sha256 in SHA256SUMS>
+$ python3 teams/01-data-a/shards/heldout_shards.py --input teams/05-architecture/heldout_v1/data/heldout_v1.jsonl --input-sha256 21c6e4b2df8d… <stand-in arguments> --out <run 1>/out
+run 1: exit 0 | real 4.58 user 3.41 sys 0.58 
+    {"shard_id": "heldout_v1-validation-000000", "docs": 1059, "tokens": 3776610}
+    {"set": "heldout_v1", "input_sha256": "21c6e4b2df8dae9d69e254f4a00fc934d2a3c70f0675065a03724299d94312bb", "shards": 1, "docs": 1059, "tokens": 3776610, "dictionary_sha256": "b8fb9fc2313a", "encoder_sha256": "c5b03fdcb8df"}
+    check: 1 shard(s) pass Team 9's shard contract (pinned list, dictionary and encoder binding, structure); 1,059 docs = every line of heldout_v1.jsonl, once, in file order; n_bytes = the ids' bytes in the byte table for every doc; 3,776,610 tokens; heldout_input_sha256 21c6e4b2df8d
+$ python3 teams/01-data-a/shards/heldout_shards.py --input teams/05-architecture/heldout_v1/data/heldout_v1.jsonl --input-sha256 21c6e4b2df8d… <stand-in arguments> --out <run 2>/out
+run 2: exit 0 | real 3.83 user 3.00 sys 0.45 
+    {"shard_id": "heldout_v1-validation-000000", "docs": 1059, "tokens": 3776610}
+    {"set": "heldout_v1", "input_sha256": "21c6e4b2df8dae9d69e254f4a00fc934d2a3c70f0675065a03724299d94312bb", "shards": 1, "docs": 1059, "tokens": 3776610, "dictionary_sha256": "b8fb9fc2313a", "encoder_sha256": "c5b03fdcb8df"}
+    check: 1 shard(s) pass Team 9's shard contract (pinned list, dictionary and encoder binding, structure); 1,059 docs = every line of heldout_v1.jsonl, once, in file order; n_bytes = the ids' bytes in the byte table for every doc; 3,776,610 tokens; heldout_input_sha256 21c6e4b2df8d
+run 1 and run 2: 5 files each, 5 identical

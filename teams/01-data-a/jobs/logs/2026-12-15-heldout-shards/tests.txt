@@ -1,0 +1,5 @@
+$ python3 -m pytest teams/01-data-a/shards/tests/test_heldout_shards.py teams/01-data-a/shards/tests/test_writer_byte_table.py teams/01-data-a/shards/tests/test_supertok_serve.py teams/01-data-a/shards/tests/test_byte_table.py teams/01-data-a/shards/tests/test_shard_writer.py -q -rfs -p no:cacheprovider
+........................................................................ [ 36%]
+........................................................................ [ 73%]
+.....................................................                    [100%]
+197 passed in 103.85s (0:01:43)
