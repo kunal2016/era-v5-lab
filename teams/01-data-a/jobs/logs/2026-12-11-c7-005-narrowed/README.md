@@ -59,6 +59,8 @@ IDs, hashes and counts only; no document text.
 - **The C7 family's 3 changes** come from `DA-C7-004` on main and in this PR (`4b958ac1f45443b5`, `d0a0a41263e845f5`,
   `eb6ad9726f2d7ddd`). They are gold contradictions, listed in `specv1_3.md`. Commit 2 changes `4b958ac1f45443b5` further (its 3
   `(image-url)` links become captions) and adds no gold document.
+  They are followed up as item 2 of #1779: the gold refresh #1847 (open) takes `4b958ac1f45443b5` and `d0a0a41263e845f5`
+  out of the sci-finepdfs gold set. Until it merges, the harm test here runs on main's 202-row gold.
 - **Near misses:** for `DA-C7-005`, one gold document reaches the rule with fewer than 250 characters, `b6fd81dbf90b0d17`; the narrowed
   rule keeps it. For the new `DA-C7-004` target there are none: the only gold document with an `(image-url)` link is
   `4b958ac1f45443b5`, which the rule changed already.
