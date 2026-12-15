@@ -279,6 +279,60 @@ def test_dedup_record_without_its_fields_fails_and_null_code_hashes_are_reported
     assert "dedup and overlap code_sha256 recorded" in by_status(rows, cs.NOT_CHECKED)
 
 
+# --- a streamed run's dedup record (provenance.streaming_record): dedup deferred to the global drop list, or MinHash off
+
+STREAMED_ROW = "streamed dedup record: all deferred, or all MinHash off, no drop list"
+BATCH_ROWS = {"dedup record has remove list, overlap and settings", "dedup and overlap code_sha256 recorded"}
+
+
+def write_streamed(d, state="deferred to the global drop list", **changes):
+    """A shard with a streamed run's cleaning_pipeline.json, as provenance.streaming_record() writes it. A change of
+    None drops that key from the dedup record."""
+    man_path = write_shard(d)
+    dedup = {"overlap": state, "dedup": state, "apply": state, "drop_list_sha256": "", **changes}
+    record = json.loads((d / "cleaning_pipeline.json").read_text())
+    record.update({"mode": "streaming", "clean_config_sha256": "c" * 64,
+                   "dedup": {k: v for k, v in dedup.items() if v is not None}})
+    (d / "cleaning_pipeline.json").write_text(json.dumps(record))
+    man = json.loads(man_path.read_text())
+    man["cleaning_pipeline_sha256"] = _sha(d / "cleaning_pipeline.json")
+    man_path.write_text(json.dumps(man))
+
+
+@pytest.mark.parametrize("state", ["deferred to the global drop list", "minhash_disabled"])
+def test_a_streamed_runs_dedup_record_passes(tmp_path, state):
+    write_streamed(tmp_path, state)
+    rows = cs.run_checks(tmp_path, SID)
+    assert by_status(rows, cs.FAIL) == []
+    assert STREAMED_ROW in by_status(rows, cs.PASS)
+    assert not BATCH_ROWS & {r["check"] for r in rows}  # a batch record's fields are not asked of a streamed one
+
+
+@pytest.mark.parametrize("changes", [{"dedup": "minhash_disabled"}, {"overlap": "skipped", "dedup": "skipped",
+                                     "apply": "skipped"}, {"drop_list_sha256": "d" * 64}, {"apply": None},
+                                     {"overlap": {"code_sha256": "a" * 64}}],
+                         ids=["two states", "an unknown state", "a drop list named", "no apply", "an overlap record"])
+def test_a_streamed_record_of_another_shape_fails(tmp_path, changes):
+    write_streamed(tmp_path, **changes)
+    assert by_status(cs.run_checks(tmp_path, SID), cs.FAIL) == [STREAMED_ROW]
+
+
+def test_a_batch_record_whose_overlap_is_not_a_record_fails_without_stopping(tmp_path):
+    write_shard(tmp_path, dedup={**DEDUP, "overlap": "deferred to the global drop list"})
+    rows = cs.run_checks(tmp_path, SID)
+    assert by_status(rows, cs.FAIL) == ["dedup record has remove list, overlap and settings"]
+    code_row = next(r for r in rows if r["check"] == "dedup and overlap code_sha256 recorded")
+    assert (code_row["status"], code_row["observed"]) == (cs.NOT_CHECKED, "null for ['overlap']: no overlap record (the row above)")
+
+
+def test_the_streamed_states_are_provenances():
+    """check_shard.py keeps its own copy (it imports nothing from shards/): it must be provenance.py's two states."""
+    spec = importlib.util.spec_from_file_location("provenance", TEAM / "shards" / "provenance.py")
+    prov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prov)
+    assert cs.STREAMED_STATES == (prov.DEFERRED, prov.MINHASH_DISABLED)
+
+
 def test_expected_dataset_version(tmp_path):
     write_shard(tmp_path)
     assert by_status(cs.run_checks(tmp_path, SID, expect_dataset_version="test"), cs.FAIL) == []

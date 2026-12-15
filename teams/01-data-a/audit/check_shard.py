@@ -41,6 +41,8 @@ TEMPLATE = REPO / "teams/01-data-a/shards/shard_manifest_v1.template.json"
 CLEAN_PYS = (REPO / "teams/01-data-a/spec_v1_1/clean.py", REPO / "teams/01-data-a/spec_v1/clean.py")  # v1.1 (#595), v1
 SUMMARY, RECORD = "shards_summary.json", "cleaning_pipeline.json"
 DEDUP_FIELDS = ("remove_list_sha256", "remove_list_rows", "overlap", "settings")  # cleaning_pipeline.json "dedup" (#56)
+STREAMED_DEDUP = ("overlap", "dedup", "apply", "drop_list_sha256")  # its "dedup" in a streamed run ("mode": "streaming")
+STREAMED_STATES = ("deferred to the global drop list", "minhash_disabled")  # provenance.py DEFERRED, MINHASH_DISABLED
 P1536_SHA256 = "e6b93a93a60520d7b1af2e9242485f443b5596a1e116b8f8798d83bbad25a64b"  # Gate 3 freeze, #504
 C3_SHA256 = "15468e66457b43af79f695cbe585c0d03e3cfe7a4a5d04d189dd3c6b9f02ddc3"  # earlier freeze, #340 (sample shard)
 FROZEN_TOKENIZERS = {P1536_SHA256: "p1536", C3_SHA256: "C3"}
@@ -172,13 +174,21 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
               short(m["decontam_set_sha256"]), short(c.get("f2_set_sha256")))
         d = c.get("dedup")
         check("cleaning_pipeline records a dedup run", isinstance(d, dict), "the dedup record (#56)", short(d) if d else d)
-        if isinstance(d, dict):
-            gaps = [k for k in DEDUP_FIELDS if d.get(k) is None]
+        if isinstance(d, dict) and c.get("mode") == "streaming":  # provenance.streaming_record(): no dedup run to record
+            states = [d.get(k) for k in STREAMED_DEDUP[:3]]
+            ok = states[0] in STREAMED_STATES and states.count(states[0]) == 3 and d.get("drop_list_sha256") == ""
+            check("streamed dedup record: all deferred, or all MinHash off, no drop list", ok,
+                  f"overlap, dedup and apply all {STREAMED_STATES[0]!r} or all {STREAMED_STATES[1]!r}, drop_list_sha256 ''",
+                  ", ".join(f"{k} {str(d.get(k))[:32]!r}" for k in STREAMED_DEDUP))
+        elif isinstance(d, dict):
+            overlap = d.get("overlap") if isinstance(d.get("overlap"), dict) else None  # the overlap run's record
+            gaps = [k for k in DEDUP_FIELDS if (overlap if k == "overlap" else d.get(k)) is None]
             check("dedup record has remove list, overlap and settings", not gaps, "none missing", gaps or "none missing")
-            codes = {"dedup": d.get("code_sha256"), "overlap": (d.get("overlap") or {}).get("code_sha256")}
+            codes = {"dedup": d.get("code_sha256"), "overlap": (overlap or {}).get("code_sha256")}
             nulls = [k for k, v in codes.items() if v is None]
+            why = "adopted, not run by the pipeline" if overlap is not None else "no overlap record (the row above)"
             check("dedup and overlap code_sha256 recorded", None if nulls else True, "both",
-                  f"null for {nulls}: adopted, not run by the pipeline" if nulls else "both")
+                  f"null for {nulls}: {why}" if nulls else "both")
         known = {sha(p): p.relative_to(REPO).as_posix() for p in clean_pys if Path(p).exists()}
         if known:
             got = c.get("clean_py_sha256")
