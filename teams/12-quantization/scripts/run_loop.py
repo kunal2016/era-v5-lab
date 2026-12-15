@@ -22,13 +22,19 @@ the same key, so a changed setting or a bumped STAGES version reruns that stage 
 KAS V2 checkpoints need --drop-head-bias --drop-router-bias (quantize_eval.py's flags); the table carries them as a label.
 Other arguments of quantize_eval.py go after --qe-args; arguments this script does not know go to run_lab_ckpt.py.
 
+GPU slot lock (Team 9, #1967): the eval watchers take one exclusive file lock per GPU, so only one model loads at a time. With
+--slot-lock <path> (the same path the watchers on that GPU pass) the score_full and mini stages wait for that lock before each
+score and hold it while it runs; the child process inherits it on POSIX, so the lock outlives a killed run_loop. It is required
+(no default) when --score-device is cuda or --mini-ngl is above 0 and a score stage runs. The quantize stage loads its GGUF in
+quantize_eval.py's own llama-server and is not under the lock.
+
 Devices with --minibench-profile: use the same device for --score-device and --mini-ngl (--score-device cpu with --mini-ngl
 0, or --score-device cuda with --mini-ngl above 0) to get the native-to-bf16 GGUF gap. Team 9's minibench_compare.py compares
 scores from one device only, so with different devices the report marks that gap as not compared; every other score is kept.
 """
 from __future__ import annotations
 
-import argparse, hashlib, json, os, shutil, subprocess, sys, time
+import argparse, contextlib, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -107,6 +113,54 @@ class Loop:
         return done
 
 
+class SlotLock:
+    """An exclusive OS lock on a file, the same primitive as Team 9's eval_watcher.FileLock (fcntl.flock on POSIX, msvcrt.locking
+    on Windows), so the two exclude each other on one path. The OS releases it when the handle closes or the process dies."""
+
+    def __init__(self, path: Path):
+        self.path, self._f = Path(path), None
+
+    def try_acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        f = open(self.path, 'a+b')
+        try:
+            if os.name != 'nt':
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            f.close()
+            return False
+        self._f = f
+        return True
+
+    def release(self) -> None:
+        if self._f is not None:
+            self._f.close()
+            self._f = None
+
+
+def scored(a, cmd: list) -> str:
+    """sh(cmd) for a command that loads a model on the GPU: with --slot-lock, wait for the slot, hold it while the command runs
+    (the child inherits it on POSIX, as the watcher's scorer does), release it after."""
+    if not a.slot_lock:
+        return sh(cmd)
+    lock = SlotLock(a.slot_lock)
+    waited = False
+    while not lock.try_acquire():
+        if not waited:
+            print(f'waiting for the GPU slot ({lock.path})', flush=True); waited = True
+        time.sleep(1.0)
+    print(f'GPU slot lock {lock.path}', flush=True)
+    try:
+        return sh(cmd, **({'pass_fds': (lock._f.fileno(),)} if os.name != 'nt' else {}))
+    finally:
+        lock.release()
+
+
 def sh(cmd: list, **kw) -> str:
     cmd = [str(c) for c in cmd]
     print('$', ' '.join(cmd), flush=True)
@@ -164,12 +218,12 @@ def score_full(a, loop: Loop, rest: list, weights_sha: str) -> dict:
         cmd = [sys.executable, LAB / 'minibench_lab.py', '--weights-safetensors', loop.out / 'weights/model.safetensors',
                '--weights-sha256', weights_sha, '--step', a.step, '--device', a.score_device, '--out', out,
                *minibench_args(a)]
-        return dict(files=[out.name], command=sh(cmd), weights_sha256=weights_sha)
+        return dict(files=[out.name], command=scored(a, cmd), weights_sha256=weights_sha)
     out = loop.out / 'score_full.v1.json'
     cmd = [sys.executable, LAB / 'run_lab_ckpt.py', '--run-dir', a.run_dir, '--scorer', a.scorer, '--out', out, '--device', a.score_device,
            *(['--step', a.step] if a.step is not None else []), *rest]
     if a.scorer == 'smoke': cmd += ['--config', a.config, '--tiny', a.tiny, '--steps', a.steps]
-    command = sh(cmd)
+    command = scored(a, cmd)
     files = ['score_full.v1.json']
     if a.scorer == 'minibench_lab:team5':
         files.append('score_full.v1.continuous.json')
@@ -216,12 +270,12 @@ def mini(a, loop: Loop, fmt: str, key: str) -> dict:
         summary = fdir / 'minibench.continuous.json'
         cmd = [a.mini_python, LAB / 'minibench_gguf.py', '--gguf', gguf, '--gguf-sha256', q['sha256'], '--format', fmt,
                '--out', summary, '--n-gpu-layers', a.mini_ngl, *minibench_args(a)]
-        return dict(files=[str(summary.relative_to(loop.out).as_posix())], command=sh(cmd), gguf_sha256=q['sha256'],
+        return dict(files=[str(summary.relative_to(loop.out).as_posix())], command=scored(a, cmd), gguf_sha256=q['sha256'],
                     guard_exit=guard.returncode, guard_tail=tail, suite='minibench_v1')
     cmd = [a.mini_python, EVAL_MINI / 'run_mini_gguf.py', '--gguf', gguf, '--format', fmt, '--out', out, '--g9-harness', a.g9_harness,
            '--tasks', *a.mini_tasks.split(','), '--n-gpu-layers', a.mini_ngl, '--model', f'lab:{q["sha256"][:8]}', '--revision', q['sha256'],
            *(['--limit', a.mini_limit] if a.mini_limit is not None else [])]
-    return dict(files=[f'mini/{fmt}/summary.json'], command=sh(cmd), gguf_sha256=q['sha256'], guard_exit=guard.returncode, guard_tail=tail)
+    return dict(files=[f'mini/{fmt}/summary.json'], command=scored(a, cmd), gguf_sha256=q['sha256'], guard_exit=guard.returncode, guard_tail=tail)
 
 
 def guard_label(a) -> str:
@@ -381,6 +435,8 @@ def main(argv=None) -> int:
     ap.add_argument('--scorer', default='smoke', help='run_lab_ckpt.py --scorer (its other arguments go through as they are)')
     ap.add_argument('--score-device', choices=('cpu', 'cuda'), default='cpu',
                     help='device of the score_full stage; with --minibench-profile, match --mini-ngl for the native-to-bf16 gap (see below)')
+    ap.add_argument('--slot-lock', type=Path, help="the GPU slot lock file the eval watchers on this GPU take (Team 9's --slot-lock, same path); "
+                    'required (no default) with --score-device cuda or --mini-ngl above 0')
     ap.add_argument('--config', type=Path, default=TEAMS / '05-architecture/configs/config_v0.yaml'); ap.add_argument('--tiny', type=Path, default=TEAMS / '05-architecture/configs/small/tiny_moe.yaml')
     ap.add_argument('--steps', type=int, default=200)
     ap.add_argument('--tokenizer', required=True); ap.add_argument('--tokenizer-sha256')
@@ -413,6 +469,10 @@ def main(argv=None) -> int:
     if formats[0] != 'bf16': ap.error('--formats must start with bf16: it is the baseline of the gap')
     todo = (a.stages or 'strip,score_full,quantize,report' + (',mini' if a.mini_python else '')).split(',')
     if 'mini' in todo and not a.mini_python: ap.error('the mini stage needs --mini-python')
+    gpu_score = ('score_full' in todo and a.score_device == 'cuda') or ('mini' in todo and a.mini_ngl > 0)
+    if gpu_score and not a.slot_lock:
+        ap.error('a score on the GPU (--score-device cuda or --mini-ngl above 0) needs --slot-lock, the path the eval watchers on that GPU '
+                 'pass (Team 9, #1967), so only one model loads at a time (no default)')
     if 'quantize' in todo and (a.ctx is None or a.ctx < 1):
         ap.error('the quantize stage needs --ctx, the sequence length in tokens (no default)')
     suite_key = None

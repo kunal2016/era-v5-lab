@@ -12,6 +12,11 @@ SCORES = {'bf16': 0.80, 'Q8_0': 0.80, 'Q4_K_M': 0.65}
 MINI = {'bf16': dict(mmlu=30.0, arc_challenge=26.0), 'Q8_0': dict(mmlu=30.5, arc_challenge=25.0), 'Q4_K_M': dict(mmlu=28.0, arc_challenge=24.5)}
 
 
+def types_ns(**kw):
+    import types
+    return types.SimpleNamespace(**kw)
+
+
 class LoopTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); d = Path(self.tmp.name); self.d = d
@@ -296,9 +301,65 @@ class LoopTests(unittest.TestCase):
             self.assertEqual(run_loop.main(argv + ['--ctx', '3072']), 0)
         self.assertIn('--ctx 3072', run_loop.Loop(d / 'out').marker('q_bf16')['command'])
 
+    def locked_during_scores(self):
+        """Wrap the fake sh: record, for every score command, whether another handle can take the slot lock right now."""
+        held = []
+        real = self.fake_sh
+
+        def spy(cmd, **kw):
+            name = Path(str(cmd[1])).name
+            if name in ('minibench_gguf.py', 'minibench_lab.py', 'run_lab_ckpt.py', 'run_mini_gguf.py'):
+                probe = run_loop.SlotLock(self.d / 'gpu_slot.lock')
+                got = probe.try_acquire(); probe.release()
+                held.append((name, not got, 'pass_fds' in kw or run_loop.os.name == 'nt'))
+            return real(cmd, **kw)
+        run_loop.sh = spy
+        return held
+
+    def test_slot_lock_is_held_around_each_score_and_released_after(self):
+        held = self.locked_during_scores()
+        table, duplicates, flags = self.plain_table()
+        self.loop(*flags, '--minibench-pos-dim', '4', '--step', '1221', '--slot-lock', str(self.d / 'gpu_slot.lock'))
+        self.assertEqual(len(held), 4)                                     # native score_full + bf16, Q8_0, Q4_K_M
+        self.assertTrue(all(locked and inherited for _, locked, inherited in held), held)   # held, and the child inherits it
+        free = run_loop.SlotLock(self.d / 'gpu_slot.lock')
+        self.assertTrue(free.try_acquire()); free.release()                # released after the last score
+
+    def test_a_score_waits_while_the_slot_is_taken(self):
+        lock_path = self.d / 'gpu_slot.lock'
+        other = run_loop.SlotLock(lock_path)
+        self.assertTrue(other.try_acquire())
+        naps = []
+        real_sleep = run_loop.time.sleep
+        run_loop.sh = lambda cmd, **kw: ' '.join(map(str, cmd))                # the wait is what is tested, not a score
+        run_loop.time.sleep = lambda s: (naps.append(s), other.release())[0]   # the other job finishes during the first wait
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(run_loop.scored(types_ns(slot_lock=lock_path), ['py', 'x.py']), 'py x.py')
+        finally:
+            run_loop.time.sleep = real_sleep
+        self.assertEqual(naps, [1.0])
+        self.assertIn('waiting for the GPU slot', out.getvalue()); self.assertIn('GPU slot lock', out.getvalue())
+
+    def test_a_gpu_score_needs_a_slot_lock_and_a_cpu_run_does_not(self):
+        d = self.d
+        base = ['--weights', str(d / 'model.safetensors'), '--manifest', str(d / 'manifest.json'), '--tokenizer', str(d / 'tok.json'),
+                '--eval', str(d / 'eval.json'), '--out', str(d / 'out'), '--formats', 'bf16', '--drop-head-bias', '--ctx', '2048',
+                '--mini-python', 'py', '--step', '1221']
+        for gpu in (['--score-device', 'cuda'], ['--mini-ngl', '1']):
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as ctx:
+                run_loop.main(base + gpu)
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn('needs --slot-lock', err.getvalue())
+            self.assertEqual(self.calls, [])
+        self.loop('--mini-ngl', '0')                                       # CPU: no lock needed, none taken
+        self.assertFalse((d / 'gpu_slot.lock').exists())
+
     def test_minibench_native_and_gguf_on_different_devices_skips_only_the_export_gap(self):
         base = ('--minibench-profile', 'quick', '--max-batch-tokens', '64', '--minibench-cache', str(self.d), '--minibench-byte-table',
-                str(self.d / 'tok.json'), '--tokenizer-sha256', 'frozen', '--step', '1221')
+                str(self.d / 'tok.json'), '--tokenizer-sha256', 'frozen', '--step', '1221',
+                '--slot-lock', str(self.d / 'gpu_slot.lock'))       # a GPU score needs the slot lock (Team 9, #1967)
         for devices, native, gguf in ((('--score-device', 'cuda'), 'gpu (GPU name)', 'cpu (CPU name)'),
                                       (('--mini-ngl', '99'), 'cpu (CPU name)', 'gpu.')):
             with self.subTest(devices=devices):
