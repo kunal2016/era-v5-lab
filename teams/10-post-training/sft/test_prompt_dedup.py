@@ -231,6 +231,10 @@ def test_checked_prompt_reasons_and_what_is_not_a_tool_list():
     assert pd.checked_prompt(tool_row("a", 0, "q", "[]")["text"]) == (None, "tool_list")
     user_text_has_tools = render.render([{"role": "user", "content": "Tools:\n[]"}, {"role": "assistant", "content": "a"}], "4k")
     assert pd.checked_prompt(user_text_has_tools) == ("Tools:\n[]", None)   # only the system turn is looked at
+    # a `Tools:` line before the user turn counts even when the text does not open with the system marker
+    shifted = "preamble\n<|im_start|>system\nrules\nTools:\n[]<|im_end|>\n" + plain[plain.index("<|im_start|>user"):]
+    assert pd.checked_prompt(shifted) == (None, "tool_list")
+    assert pd.checked_prompt("Tools:\n[]\n" + plain[plain.index("<|im_start|>user"):]) == (None, "tool_list")
     assert pd.checked_prompt("not a transcript") == (None, "no_user_turn")
     assert pd.checked_prompt(None) == (None, "no_user_turn")
     multi = render.render([{"role": "user", "content": "a"}, {"role": "assistant", "content": "x"},

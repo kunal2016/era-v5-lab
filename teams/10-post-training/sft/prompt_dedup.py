@@ -57,15 +57,15 @@ REPORT_VERSION = 1
 
 
 NOT_CHECKED_REASONS = ("no_user_turn", "multi_user_turn", "tool_list")
-IM_START_SYSTEM = "<|im_start|>system\n"
 TOOL_LIST_LINE = "\nTools:\n"
 
 
 def checked_prompt(text) -> tuple[str | None, str | None]:
     """(prompt, None) for a row that is checked, or (None, reason) for one that is not.
 
-    A checked row has exactly one user turn and no tool list in its system turn. The system turn cannot hold special
-    tokens (`render` refuses them), so the first `<|im_start|>user` in the text is a real turn start, and counting the
+    A checked row has exactly one user turn and no tool list before it. That text is the system turn, which `render` always
+    writes first; it is read whether or not it starts with the system marker, so a row of another shape is not let through.
+    The system turn cannot hold special tokens (`render` refuses them), so the first `<|im_start|>user` in the text is a real turn start, and counting the
     marker counts the user turns. The check against `render.parse` is in the tests."""
     if not isinstance(text, str):
         return None, "no_user_turn"
@@ -74,11 +74,9 @@ def checked_prompt(text) -> tuple[str | None, str | None]:
         return None, "no_user_turn"
     if users > 1:
         return None, "multi_user_turn"
-    if text.startswith(IM_START_SYSTEM):
-        system_end = text.find(IM_END, len(IM_START_SYSTEM))
-        system = text[len(IM_START_SYSTEM):system_end if system_end >= 0 else len(text)]
-        if ("\n" + system).find(TOOL_LIST_LINE) >= 0:
-            return None, "tool_list"
+    head = text[:text.find(IM_START_USER)]     # everything before the user turn: the system turn of every row `render` writes
+    if ("\n" + head).find(TOOL_LIST_LINE) >= 0:
+        return None, "tool_list"
     start = text.find(IM_START_USER) + len(IM_START_USER)
     end = text.find(IM_END, start)
     if end < 0:
