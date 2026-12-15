@@ -17,7 +17,7 @@ python3 -m pytest -q -p no:cacheprovider teams/03-tokenizer/encoder_checks/test_
 
 | Run | Result |
 |---|---|
-| this branch, in a checkout | CHECKOUT_TESTS |
+| this branch, in a checkout | 46 passed in 17.24 s |
 | main's code with the new tests | 5 failed, 41 passed |
 | main's three test files on main | 38 passed |
 
