@@ -49,6 +49,13 @@ EOS_ID, VOCAB, SPECIAL_LO = 130_822, 131_072, 130_725  # SPECIAL_LO..VOCAB-1: G3
 HEADER_BYTES, MAGIC, VERSION = 1024, 20261025, 2
 CHUNK = 1 << 22  # tokens read at a time from the .bin (16 MiB)
 PASS, FAIL, NOT_CHECKED = "PASS", "FAIL", "NOT CHECKED"
+LICENCE = ("license", "license_source")  # in the template; a pack table row may give neither (pack_table.py)
+DICTIONARY_PINS = ("dictionary_sha256", "encoder_sha256")  # a dictionary shard's pins (shard_writer.py), not in the template
+OPTIONAL_PAIRS = (LICENCE, DICTIONARY_PINS)  # each pair: both fields or neither
+NULLABLE = {"programming_language"}  # null for a pack that is not code, or code in more than one language (PA-005)
+CODE_LANGUAGE_NOT_ONE = ("code",)  # the language of a code pack in more than one language (pack_table.py)
+PROVENANCE = ("native", "translated")  # translation_provenance (PA-005)
+SANGRAHA_SYNTHETIC = "-sangraha-s"  # the pack id ending of a Sangraha synthetic (translated) pack (pack_table.py)
 
 
 def sha(path):
@@ -92,14 +99,32 @@ def run_checks(folder, shard_id, template=TEMPLATE, clean_pys=CLEAN_PYS, expect_
 
     # 1. Manifest fields
     if Path(template).exists():
-        tmpl = json.loads(Path(template).read_text())
-        licence = {"license", "license_source"}  # optional, both or neither: a pack table row may give neither (pack_table.py)
-        missing = sorted(set(tmpl) - set(m) - (set() if licence & set(m) else licence))
-        extra = sorted(set(m) - set(tmpl))
+        fields = set(json.loads(Path(template).read_text())) | set(DICTIONARY_PINS)
+        absent = {f for pair in OPTIONAL_PAIRS if not set(pair) & set(m) for f in pair}  # a pair given as neither
+        missing = sorted(fields - set(m) - absent)
+        extra = sorted(set(m) - fields)
         check("all template fields present", not missing, "none missing", missing or "none missing")
         check("no fields outside the template", not extra, "none extra", extra or "none extra")
-    empty = [k for k, v in m.items() if v in ("", None) or (isinstance(v, str) and v.startswith("<"))]
+    empty = [k for k, v in m.items()
+             if (v is None and k not in NULLABLE) or v == "" or (isinstance(v, str) and v.startswith("<"))]
     check("no empty or placeholder values", not empty, "none", empty or "none")
+    pins = [k for k in DICTIONARY_PINS if k in m]  # a dictionary shard
+    if pins:
+        malformed = [k for k in pins if not (isinstance(m[k], str) and re.fullmatch(r"[0-9a-f]{64}", m[k]))]
+        check("dictionary_sha256 and encoder_sha256 are 64 hex characters", not malformed, "64 hex characters",
+              {k: short(m[k]) for k in malformed} or "both")
+    if "programming_language" in m:  # a manifest without it fails "all template fields present"
+        lane, language = m.get("capability_lane"), m.get("language")
+        want = language if lane == "code" and language not in CODE_LANGUAGE_NOT_ONE else None  # shard_writer.programming_language_of
+        check("programming_language matches capability_lane and language", m["programming_language"] == want,
+              f"{json.dumps(want)} ({lane}, {language})", json.dumps(m["programming_language"]))
+    if "translation_provenance" in m:
+        check("translation_provenance is native or translated", m["translation_provenance"] in PROVENANCE,
+              " or ".join(PROVENANCE), m["translation_provenance"])
+        pack = str(m.get("pack_id"))
+        if "translated" in pack or pack.endswith(SANGRAHA_SYNTHETIC):  # the source list can mark other packs translated too
+            check("translation_provenance is translated for a translated pack id", m["translation_provenance"] == "translated",
+                  f"translated ({pack})", m["translation_provenance"])
     check("schema_version", m.get("schema_version") == "shard-v1", "shard-v1", m.get("schema_version"))
     check("format", m.get("format") == "brahmic_u32_v2+doc_index", "brahmic_u32_v2+doc_index", m.get("format"))
     check("token_dtype", m.get("token_dtype") == "uint32", "uint32", m.get("token_dtype"))
