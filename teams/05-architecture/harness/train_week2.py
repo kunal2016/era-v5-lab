@@ -791,12 +791,17 @@ def main():
     else:
         train = DocumentWindows(args.train_data, artifacts, cfg["model"]["block_size"], eos_id=train_eos)
 
+    # With the loader, held-out documents start with the loader's start token (EOS under TSAI's 3 Dec rule), not
+    # Artifacts.bos_id (`<|begin_of_text|>`): the training rows never put that id in a model input, so a held-out loss
+    # started with it would be conditioned on an untrained row. None keeps the trainer's default.
+    val_start = mixture.bos_id() if mixture is not None else None
     val = DocumentWindows(
         args.heldout_data,
         artifacts,
         cfg["model"]["block_size"],
         require_ids=not args.smoke,
         sources_path=args.heldout_sources,
+        start_id=val_start,
     )
     if data_load_started is not None:
         data_load_seconds = time.perf_counter() - data_load_started
@@ -1002,7 +1007,8 @@ def main():
         "batch_source": (
             {"mixture_config": str(args.mixture_config), "config_sha256": mixture.identity(),
              "shard_manifest_sha256": mixture.shard_manifest(), "leak_check": leak_record,
-             "byte_table": {k: v for k, v in (mixture.byte_table() or {}).items() if k != "byte_len"} or None}
+             "byte_table": {k: v for k, v in (mixture.byte_table() or {}).items() if k != "byte_len"} or None,
+             "start_token": val_start}
             if mixture is not None else "train_data"
         ),
         "heldout_documents": val.document_count,
