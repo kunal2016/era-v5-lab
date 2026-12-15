@@ -55,6 +55,12 @@ def load_loader(config_path, dp_rank=0, dp_world=1):
     return MixtureLoader(str(config_path), dp_rank=dp_rank, dp_world=dp_world)
 
 
+class BatchShapeError(ValueError):
+    """A loader batch whose shape is not the trainer's run.batch_size x model.block_size. MixtureStream checks every
+    stage of the loader's schedule at start (#2054), so this means a batch that left its stage's shape. A retry restores
+    to before the same batch and gets it again, so the trainer holds on it (loader_errors) instead of crash-looping."""
+
+
 def loader_errors():
     """Team 6's loader errors that a retry would raise again at the same batch (#1872): `CapReached` (the next batch
     would read past a cap) and `ShareOutOfBounds` (a batch share is out of bounds, `on_violation: error`). The trainer
@@ -69,7 +75,7 @@ def loader_errors():
         from dataio.mixture import CapReached, ShareOutOfBounds
     except ImportError:
         return ()
-    return (CapReached, ShareOutOfBounds)
+    return (CapReached, ShareOutOfBounds, BatchShapeError)
 
 
 def data_parallel(environ=None):
@@ -118,8 +124,24 @@ class MixtureStream:
         self.rows = rows
         self.seq_len = seq_len
         self._last = None   # (global batch number, the loader's rows) of the batch next() returned last
+        self.check_stages()
         if hasattr(loader, "composition"):
             team8_composition()   # load Team 8's composition.py now, so a missing file stops the run at the start
+
+    def check_stages(self):
+        """Refuse at start a stage of the loader's schedule whose shape the trainer cannot take (#2054). Each batch is
+        also checked in next(), but the loader has advanced its state by then, and a later stage with another seq_len
+        or rows would only fail at its first batch, days into the run. Stage rows are global (all ranks); this stream
+        holds one rank's share, rows = run.batch_size / WORLD_SIZE. A loader without stages (a stand-in) is not checked."""
+        world = int(getattr(self.loader, "dp_world", 1))
+        bad = [s for s in getattr(self.loader, "stages", ()) if (s.seq_len, s.rows) != (self.seq_len, self.rows * world)]
+        if bad:
+            raise ValueError(
+                "the loader's stage schedule has " + ", ".join(
+                    f"{s.rows} rows x {s.seq_len} positions from batch {s.from_batch}" for s in bad)
+                + f"; the trainer takes run.batch_size={self.rows * world} rows x model.block_size={self.seq_len} at every "
+                "step. A stage with another shape would stop the run at its first batch: change the stage config, or "
+                "start a run whose settings match that stage")
 
     def next(self, device):
         raw = self.loader.next()
@@ -127,7 +149,7 @@ class MixtureStream:
         batch = split_fields(raw)
         shape = tuple(batch[0].shape)
         if shape != (self.rows, self.seq_len):
-            raise ValueError(
+            raise BatchShapeError(
                 f"mixture batch is {shape[0]} rows x {shape[1]} positions; the trainer expects "
                 f"run.batch_size={self.rows} rows x model.block_size={self.seq_len} (set the loader's stage)"
             )

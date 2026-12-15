@@ -180,6 +180,15 @@ CAUSES = {
         auto="no checkpoint written for that batch; job held",
         you_do="fix the mixture config's bounds or weights, then `scontrol release <id>`; tell Teams 05 and 06",
         alert="Q-02"),
+    "BatchShapeError": dict(
+        title="batch shape changed: held", severity="high",
+        meaning="A batch from Team 06's mixture loader is not run.batch_size x model.block_size. The trainer checks "
+                "every stage of the loader's schedule at start (#2054), so a batch left its stage's shape; a retry "
+                "gets the same batch.",
+        auto="no checkpoint written for that batch; job held",
+        you_do="compare the loader's stage config with the run's batch_size and block_size, fix the mixture config, "
+               "then `scontrol release <id>`; tell Teams 05 and 06",
+        alert="Q-02"),
     # checkpoint and restore events
     "nvme_full": dict(
         title="save skipped: disk full", severity="high",
