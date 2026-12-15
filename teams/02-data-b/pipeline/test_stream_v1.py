@@ -2941,6 +2941,7 @@ class StageLimits(Base):
         time.sleep(0.5)
         self.assertFalse(_alive(child), "stop left the stage's descendant running")
 
+    @unittest.skipUnless(os.path.isdir("/proc"), "needs /proc: without it a zombie still counts as alive")
     def test_stop_ends_the_worker_in_seconds_not_after_the_grace_times(self):
         """The stage's leader is the worker's child, so once ended it stays a zombie until the worker reaps it, which the SIGTERM handler and the
         stage's cleanup do not do. A zombie must not count as alive: else every wait for the group lasts its whole grace (3 + 5 s in the handler,
