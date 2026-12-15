@@ -806,18 +806,21 @@ class Hub:
                 if "status" in beh:
                     return self.send_error(beh["status"])
                 data, start, code = r.data, 0, 200
+                end = len(data) - 1
                 if rng and not r.ignore_range:
-                    start, code = int(re.match(r"bytes=(\d+)-", rng).group(1)), 206
+                    m = re.match(r"bytes=(\d+)-(\d*)", rng)   # an open range (bytes=N-) or a closed one (bytes=N-M)
+                    start, code = int(m.group(1)), 206
+                    end = min(int(m.group(2)), len(data) - 1) if m.group(2) else end
                     if start >= len(data) or beh.get("range416"):
                         self.send_response(416)
                         self.send_header("Content-Range", f"bytes */{len(data)}")
                         self.send_header("Content-Length", "0")
                         return self.end_headers()
-                body = data[start:]
+                body = data[start:end + 1]
                 self.send_response(code)
                 self.send_header("Content-Length", str(len(body)))
                 if code == 206:
-                    self.send_header("Content-Range", f"bytes {beh.get('cr_start', start)}-{len(data) - 1}/{len(data)}")
+                    self.send_header("Content-Range", f"bytes {beh.get('cr_start', start)}-{end}/{len(data)}")
                 self.end_headers()
                 n = beh.get("drop", len(body))
                 self.wfile.write(body[:n])
@@ -1029,6 +1032,95 @@ class Resume(unittest.TestCase):
         with self.assertRaises(OSError):
             self.get()
         self.assertEqual(self.sleeps, [])
+
+
+class SubPartDownload(unittest.TestCase):
+    """Rehearsal finding 8 (#1979): a sub-part read every 1 MiB block with its own Range request, about 1 MB/s on the Hub. Its row groups are now
+    one span of the file, fetched with one resumable Range request; only the footer is read in small requests."""
+
+    GROUPS, ROWS, TEXT = 6, 40, 64_000   # 6 row groups of about 1.3 MB each once compressed (random hex compresses about 2x)
+
+    def setUp(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        self.tmp = Path(tempfile.mkdtemp())
+        self.hub = Hub()
+        src = self.tmp / "big.parquet"
+        w = None
+        for g in range(self.GROUPS):
+            t = pa.table({"doc_id": [f"d{g}-{i}" for i in range(self.ROWS)],
+                          "text": [os.urandom(self.TEXT // 2).hex() for _ in range(self.ROWS)]})
+            w = w or pq.ParquetWriter(src, t.schema, compression="zstd")
+            w.write_table(t)
+        w.close()
+        self.src, self.data = src, src.read_bytes()
+        self.url = self.hub.add("/big.parquet", self.data)
+        self.res = self.hub.res["/big.parquet"]
+
+    def tearDown(self):
+        self.hub.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_row_group_span_covers_exactly_the_column_chunks_of_the_groups(self):
+        import pyarrow.parquet as pq
+        md = pq.ParquetFile(self.src).metadata
+        a, b = sv.row_group_span(md, 1, 4)
+        chunks = [md.row_group(i).column(j) for i in range(1, 5) for j in range(md.num_columns)]
+        self.assertEqual(b - a, sum(c.total_compressed_size for c in chunks))   # contiguous: nothing else is fetched
+        self.assertEqual(a, min(c.dictionary_page_offset if c.has_dictionary_page and c.dictionary_page_offset else c.data_page_offset for c in chunks))
+
+    def test_a_sub_part_over_http_fetches_its_row_groups_in_one_request(self):
+        import pyarrow.parquet as pq
+        md = pq.ParquetFile(self.src).metadata
+        f = {"url": self.url, "bytes": len(self.data), "row_groups": [1, 4], "rows": 4 * self.ROWS}
+        dest = self.tmp / "out" / "sub.parquet"
+        sv.extract_subpart(f, dest, sleep=lambda s: None)
+        self.assertTrue(pq.read_table(dest).equals(pq.ParquetFile(self.src).read_row_groups([1, 2, 3, 4])))
+        a, b = sv.row_group_span(md, 1, 4)
+        self.assertGreater(b - a, 4 * sv.RangeFile.BLOCK)                         # the old way: one request per MiB, at least five here
+        in_span = [r for r in self.res.requests if r and a <= int(r.split("=")[1].split("-")[0]) < b]
+        self.assertEqual(in_span, [f"bytes={a}-{b - 1}"])                         # one closed range for all four row groups
+        self.assertLessEqual(len(self.res.requests), 3)                          # plus the footer's one or two blocks
+        self.assertEqual(sorted(x.name for x in dest.parent.iterdir()), ["sub.parquet"])   # no .span or .tmp left
+
+    def test_a_footer_larger_than_a_block_is_one_request_too(self):
+        """A 4.8 GB FineWeb-2 file has a footer of about 9.4 MB: 1 MiB blocks made that about ten requests per sub-part. Here the block is made
+        small instead, so this file's footer spans many blocks."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        src = self.tmp / "many.parquet"
+        pq.write_table(pa.table({"doc_id": [f"d{i}" for i in range(3000)], "text": [f"t{i}" for i in range(3000)]}), src, row_group_size=10)
+        data = src.read_bytes()
+        url = self.hub.add("/many.parquet", data)
+        flen = int.from_bytes(data[-8:-4], "little")
+        block = 4096
+        self.assertGreater(flen, 10 * block)
+        f = {"url": url, "bytes": len(data), "row_groups": [5, 9], "rows": 50}
+        dest = self.tmp / "out" / "many.parquet"
+        with unittest.mock.patch.object(sv.RangeFile, "BLOCK", block):
+            sv.extract_subpart(f, dest, sleep=lambda s: None)
+        self.assertTrue(pq.read_table(dest).equals(pq.ParquetFile(src).read_row_groups([5, 6, 7, 8, 9])))
+        reqs = self.hub.res["/many.parquet"].requests
+        start = min(len(data) - 8 - flen, len(data) - (64 << 10))              # pyarrow's first read is the last 64 KiB
+        self.assertIn(f"bytes={start}-{len(data) - 1}", reqs)                   # the whole footer, one closed range
+        self.assertLessEqual(len(reqs), 3)                                       # the last block, the footer, the row groups
+        self.assertEqual(sorted(x.name for x in dest.parent.iterdir()), ["many.parquet"])
+
+    def test_the_span_resumes_after_a_dropped_connection_with_a_closed_range(self):
+        a, n = 100_000, 2_000_000
+        self.res.script = [{"drop": 700_000}]
+        span = self.tmp / "s.span"
+        sv.fetch_resumable(self.url, span, n, offset=a, sleep=lambda s: None)
+        self.assertEqual(span.read_bytes(), self.data[a:a + n])
+        self.assertEqual(self.res.requests, [f"bytes={a}-{a + n - 1}", f"bytes={a + 700_000}-{a + n - 1}"])
+
+    def test_a_server_that_ignores_range_is_an_error_not_a_restart(self):
+        self.res.ignore_range = True
+        with self.assertRaises(RuntimeError):
+            sv.fetch_resumable(self.url, self.tmp / "s.span", 1000, offset=5000, sleep=lambda s: None)
+        self.assertEqual(len(self.res.requests), 1)
+        with self.assertRaises(ValueError):                                      # a local path has no byte-range fetch
+            sv.fetch_resumable(str(self.src), self.tmp / "t.span", 1000, offset=5000)
 
 
 class RunWithDownloads(unittest.TestCase):
