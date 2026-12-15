@@ -209,6 +209,45 @@ class Loop(Base):
         self.assertEqual(c, {"done": 0, "failed": 0, "skipped": 3, "claimed_elsewhere": 0})
         self.assertEqual(stamps, {p: p.stat().st_mtime_ns for p in (self.tmp / "corpus" / "shared").rglob("*") if p.is_file()})
 
+    def test_a_scan_lists_done_once_instead_of_asking_for_each_part(self):
+        """A restart over a queue whose parts are all done: the done markers come from listings of done/, not one exists() per part (on S3 each
+        exists() is a HEAD request, per part, per scan, per worker)."""
+        self.run_once()
+        asked, listed = [], []
+        store = self.store
+
+        class Counting(sv.LocalStore):
+            def exists(self, key):
+                asked.append(key)
+                return super().exists(key)
+
+            def names(self, prefix):
+                listed.append(prefix)
+                return super().names(prefix)
+        self.store = Counting(store.root)
+        c = self.run_once()
+        self.assertEqual(c, {"done": 0, "failed": 0, "skipped": 3, "claimed_elsewhere": 0})
+        self.assertEqual([k for k in asked if k.startswith("done/")], [])
+        self.assertIn("done/", listed)
+
+    def test_done_parts_falls_back_to_exists_where_a_listing_cannot_answer(self):
+        """A part id with a '/' keeps its marker in a sub-folder of done/, which names() does not list; a store without names() is asked per part."""
+        self.store.put_json("done/a.json", {})
+        self.store.put_json("done/sub/b.json", {})
+        q = [{"part": "a"}, {"part": "sub/b"}, {"part": "c"}]
+        self.assertEqual(sv.done_parts(self.store, q), {"a", "sub/b"})
+
+        class NoNames:
+            def __init__(self, inner):
+                self.inner, self.asked = inner, []
+
+            def exists(self, key):
+                self.asked.append(key)
+                return self.inner.exists(key)
+        plain = NoNames(self.store)
+        self.assertEqual(sv.done_parts(plain, q), {"a", "sub/b"})
+        self.assertEqual(plain.asked, ["done/a.json", "done/sub/b.json", "done/c.json"])
+
     def test_killed_run_resumes(self):
         third = self.parts[2]["part"]
 
@@ -800,8 +839,33 @@ class FakeS3:
             data = self.objects[Key][0]
         return {"Body": io.BytesIO(data), "ETag": self.etag(data)}
 
+    def list_objects_v2(self, Bucket, Prefix="", Delimiter=None, ContinuationToken=None, MaxKeys=1000):
+        """S3's listing: keys under Prefix in key order, at most MaxKeys a page; with Delimiter, keys below a further '/' are left out
+        (S3 reports them as CommonPrefixes, which S3Store does not read)."""
+        self.list_calls = getattr(self, "list_calls", 0) + 1
+        with self.lock:
+            keys = sorted(k for k in self.objects if k.startswith(Prefix) and not (Delimiter and Delimiter in k[len(Prefix):]))
+        start = int(ContinuationToken or 0)
+        page = keys[start:start + MaxKeys]
+        r = {"Contents": [{"Key": k, "Size": len(self.objects[k][0])} for k in page]}
+        if start + MaxKeys < len(keys):
+            r["NextContinuationToken"] = str(start + MaxKeys)
+        return r
+
 
 class S3(Base):
+    def test_names_pages_through_a_listing_of_more_than_one_page(self):
+        fake = FakeS3()
+        store = sv.S3Store("s3://b/corpus/shared", client=fake)
+        for i in range(2500):
+            store.put_json(f"done/p{i:04d}.json", {})
+        store.put_json("done/sub/q.json", {})
+        names = store.names("done/")
+        self.assertEqual(len(names), 2500)                                       # three pages of 1,000; the sub-folder's key is not listed
+        self.assertEqual(fake.list_calls, 3)
+        q = [{"part": f"p{i:04d}"} for i in range(0, 3000, 7)] + [{"part": "sub/q"}]
+        self.assertEqual(sv.done_parts(store, q), {p["part"] for p in q if p["part"] == "sub/q" or int(p["part"][1:]) < 2500})
+
     def test_s3_store_end_to_end_with_a_stub_client(self):
         fake = FakeS3()
         self.store = sv.S3Store("s3://bucket/corpus/shared/run1", client=fake)
