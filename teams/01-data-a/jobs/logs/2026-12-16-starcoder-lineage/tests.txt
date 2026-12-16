@@ -1,0 +1,59 @@
+1. The 5 new tests on main's code (main 33f1b039 with only the test file of this branch)
+
+$ python3 -m pytest -q -p no:cacheprovider --tb=line teams/01-data-a/shards/tests/test_streaming_provenance.py -k 'starcoderdata or commitpackft'
+FFFFF                                                                    [100%]
+=================================== FAILURES ===================================
+E   TypeError: the JSON object must be str, bytes or bytearray, not NoneType
+---------------------------- Captured stdout setup -----------------------------
+
+
+
+----------------------------- Captured stdout call -----------------------------
+written  train/pk-b/part-00000.parquet: 1 shard(s), 2 docs, 48 tokens, 0.1 s, 281.1 MiB peak
+E   assert 0 != 0
+----------------------------- Captured stdout call -----------------------------
+written  train/pk-b/part-00000.parquet: 1 shard(s), 2 docs, 48 tokens, 0.0 s, 281.1 MiB peak
+teams/01-data-a/shards/tests/test_streaming_provenance.py:1386: assert 0 != 0
+E   assert 0 != 0
+----------------------------- Captured stdout call -----------------------------
+written  train/pk-b/part-00000.parquet: 1 shard(s), 2 docs, 48 tokens, 0.0 s, 281.1 MiB peak
+teams/01-data-a/shards/tests/test_streaming_provenance.py:1386: assert 0 != 0
+E   KeyError: 'repos'
+----------------------------- Captured stdout call -----------------------------
+written  train/pk-b/part-00000.parquet: 1 shard(s), 1 docs, 60 tokens, 0.0 s, 281.1 MiB peak
+teams/01-data-a/shards/tests/test_streaming_provenance.py:1396: KeyError: 'repos'
+E   KeyError: 'bigcode/starcoderdata'
+teams/01-data-a/shards/tests/test_streaming_provenance.py:1401: KeyError: 'bigcode/starcoderdata'
+=========================== short test summary info ============================
+FAILED teams/01-data-a/shards/tests/test_streaming_provenance.py::test_starcoderdata_rows_keep_their_repository_and_file
+FAILED teams/01-data-a/shards/tests/test_streaming_provenance.py::test_a_starcoderdata_shard_without_its_repository_or_file_fails_admission[max_stars_repo_name]
+FAILED teams/01-data-a/shards/tests/test_streaming_provenance.py::test_a_starcoderdata_shard_without_its_repository_or_file_fails_admission[max_stars_repo_path]
+FAILED teams/01-data-a/shards/tests/test_streaming_provenance.py::test_commitpackft_rows_keep_their_repositories_files_and_licence
+FAILED teams/01-data-a/shards/tests/test_streaming_provenance.py::test_the_release_profile_needs_the_repository_and_file_of_starcoderdata_and_commitpackft
+5 failed, 94 deselected in 2.16s
+
+2. The same tests on this branch
+
+$ python3 -m pytest -q -p no:cacheprovider --tb=line teams/01-data-a/shards/tests/test_streaming_provenance.py -k 'starcoderdata or commitpackft'
+.....                                                                    [100%]
+5 passed, 94 deselected in 2.34s
+
+3. The suites that load shard_writer.py or verify_shards.py, one pytest call per group (the teams' conftest.py files clash in one call), in copies of main 33f1b039 and of this branch without .git. main's groups ran while another run used the laptop, so the two time columns do not compare.
+
+$ python3 -m pytest -q -p no:cacheprovider GROUP
+
+| Group | main | this branch |
+|---|---|---|
+| `01-data-a/shards/tests` | 747 passed, 4 skipped (1177.98 s) | 752 passed, 4 skipped (1176.46 s) |
+| `01-data-a/pipeline/tests` | 1116 passed, 11 skipped (453.95 s) | 1116 passed, 11 skipped (465.07 s) |
+| `01-data-a/tests/audit/test_check_dictionary_shard_writer.py 01-data-a/tests/audit/test_check_dictionary_shard.py` | 54 passed (10.26 s) | 54 passed (4.76 s) |
+| `01-data-a/spec_v1_1/tests/test_f1_org_email.py` | 88 passed (0.34 s) | 88 passed (0.27 s) |
+| `01-data-a/spec_v1_3/tests/test_f1_org_email.py` | 131 passed (0.27 s) | 131 passed (0.29 s) |
+| `02-data-b/pipeline/test_pack_stages.py 02-data-b/pipeline/test_stream_v1.py` | 258 passed, 12 subtests passed (79.51 s) | 258 passed, 12 subtests passed (77.65 s) |
+| `09-evaluation/val_bpb/tests/test_shard_contract_v6.py 09-evaluation/val_bpb/tests/test_val_bpb_indic3_real.py` | 39 passed, 9 skipped (21.14 s) | 39 passed, 9 skipped (14.39 s) |
+| `09-evaluation/decontam/tests/test_decode_shard_byte_table.py 09-evaluation/decontam/tests/test_decode_shard.py` | 102 passed, 6 skipped (2.37 s) | 102 passed, 6 skipped (5.50 s) |
+| `05-architecture/tests/test_piece_check_r5_writer.py` | 5 passed, 3 subtests passed (1.25 s) | 5 passed, 3 subtests passed (1.41 s) |
+| `12-quantization/tokenizer/test_encoder.py` | 7 passed (3.75 s) | 7 passed (2.90 s) |
+| `06-performance/correctness/test_mixture_eos_alone_refused.py 06-performance/correctness/test_mixture_eos_alone.py` | 10 passed (0.64 s) | 10 passed (1.19 s) |
+
+No test failed in either copy.
