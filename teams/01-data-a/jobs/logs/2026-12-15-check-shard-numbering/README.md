@@ -11,8 +11,9 @@ One laptop, CPU. Main is `33f1b039`.
 
 | File | What it holds |
 |---|---|
-| [`tests.txt`](tests.txt) | both auditors' test files, cold, in a checkout of this branch: 142 passed in 32.25 s; main's: 136 passed |
-| [`new_tests_on_main_auditor.txt`](new_tests_on_main_auditor.txt) | the 6 new tests with main's `check_shard.py`: 6 failed. Run in an export of main `2cc9ca14`, whose auditor, its tests, `run_shards.py` and `shard_writer.py` are the same as `33f1b039`'s. Temporary paths are shortened to `TMP/` and repository-relative paths |
+| [`tests.txt`](tests.txt) | both auditors' test files, cold, in a checkout of this branch: 143 passed in 30.36 s; main's: 136 passed |
+| [`split_names.txt`](split_names.txt) | the test that `check_shard.SHARD_SPLIT` (a copy, so the auditor does not import the writer) is `shard_writer.SHARD_SPLIT`, in an export of this branch: it passes, and fails when the writer's `heldout` maps to anything but `validation` |
+| [`new_tests_on_main_auditor.txt`](new_tests_on_main_auditor.txt) | the first 6 new tests with main's `check_shard.py`: 6 failed. Run in an export of main `2cc9ca14`, whose auditor, its tests, `run_shards.py` and `shard_writer.py` are the same as `33f1b039`'s. Temporary paths are shortened to `TMP/` and repository-relative paths |
 | [`real_summaries.py`](real_summaries.py) | the numbering and block rows of the map check, with main's auditor and with this branch's, on every `shards_summary.json` committed on main outside `tests/` (34). It reads the summaries only, so it runs the map check with `subset=True` (most shard files are not committed) |
 | [`real_summaries.txt`](real_summaries.txt) | its output: 149 numbering FAILs on main, 0 on this branch |
 

@@ -434,6 +434,16 @@ def test_a_held_out_part_is_numbered_as_validation_shards(tmp_path):
     assert (tmp_path / "code-go-validation-000001.json").exists()
 
 
+def test_the_split_names_are_the_writers():
+    """check_shard.SHARD_SPLIT is a copy of shard_writer.SHARD_SPLIT (the auditor does not import the writer and its tokenizers),
+    so the two must stay equal. The writer's value is read from its source, so this runs without torch or tokenizers."""
+    import ast
+    tree = ast.parse((TEAM / "shards" / "shard_writer.py").read_text(encoding="utf-8"))
+    found = [ast.literal_eval(n.value) for n in tree.body
+             if isinstance(n, ast.Assign) and [getattr(t, "id", None) for t in n.targets] == ["SHARD_SPLIT"]]
+    assert found == [cs.SHARD_SPLIT]
+
+
 def test_a_streamed_part_is_numbered_from_its_block(tmp_path):
     """A streamed part writes into its pack's block of numbers (run_shards.py --first-shard 64 --max-shards 64; stream_v1.py
     gives a pack's second part the block 64 to 127), so its shards start at 000064."""
