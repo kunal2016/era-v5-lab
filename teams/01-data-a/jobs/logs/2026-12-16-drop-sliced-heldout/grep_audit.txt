@@ -1,4 +1,4 @@
-Static audit of the lines this branch adds to teams/01-data-a/pipeline/run_pipeline.py (14 added lines: diff of main b4838a31 and this branch).
+Static audit of the lines this branch adds to teams/01-data-a/pipeline/run_pipeline.py (16 added lines, both commits: diff of main 5f5e5d46, the branch's base, and this branch).
 
 $ grep -nE '\.item\(\)|\.cpu\(\)|\.tolist\(\)|\.numpy\(\)|nonzero|torch\.unique|masked_select|synchronize|empty_cache' (added lines)
 no hits
@@ -11,6 +11,8 @@ no hits
 
 $ grep -nE '\bfor\b|\bwhile\b' (added lines)
 3:                         documents outside a validation slice), a part of a pack the shard stage was not asked for and a
-11:        shard stage was not asked for (not_selected) and a part without kept documents all stay.
+12:        shard stage was not asked for (not_selected) and a part without kept documents all stay.
+14:        unusable = {f"left_out:{r}" for r in reconcile_shards.REASONS}  # never left_out:not_in_slice, held out on purpose
 
-Both hits of the last pattern are the word "for" in docstrings: the change adds no loop.
+The hits of the last pattern are the word "for" in docstrings, and one set built once per drop from the 5 reasons of
+reconcile_shards.REASONS: no loop over rows, documents, tokens or pairs.

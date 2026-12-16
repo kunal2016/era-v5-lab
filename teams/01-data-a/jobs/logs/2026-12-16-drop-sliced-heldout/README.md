@@ -24,6 +24,13 @@ No run on main has been hit: every job config keeps its intermediates, and produ
 - **`teams/01-data-a/pipeline/tests/test_run_pipeline.py`:** `left_out:not_in_slice` joins the statuses that keep a part
   in the drop's own status test.
 
+**Commit 2 (review of `e117918a`).** `droppable_parts` names the reasons that may go, not the one that keeps a part: a
+`left_out:<reason>` with a reason of `reconcile_shards.REASONS` (`secret`, `empty`, `special`, `roundtrip`, `oversize`),
+the list reconcile builds each `left_out:<reason>` from. Any other `left_out` status keeps the part, so a reason the writer
+may add for data held back on purpose is kept by default. `test_part_invariants.py`'s test of the writer's list now ties
+`reconcile_shards.REASONS` to it too, and the drop's status test adds a made-up `left_out:held_back` (fails on `e117918a`).
+Same result today: the writer has no other reason.
+
 ## Results
 
 The runs were on one laptop, CPU, Python 3.12.10 (pytest 9.1.1, pyarrow 23.0.1), in copies of main at `b4838a31` and of
@@ -35,6 +42,8 @@ main with this change (no `.git`).
 | `test_pipeline_shards.py` whole (section 3) | 1 failed, 6 passed | 7 passed |
 | the suites that load `run_pipeline.py` (section 4) | 1,781 passed, 2 failed (the two above) | 1,783 passed |
 | `droppable_parts` on 5,000,000 kept documents, 200 train and 50 sliced held-out parts ([`timing.txt`](timing.txt)) | drops 250 parts, the 50 held-out ones too | drops the 200 train parts, leaves the 50 held-out ones |
+| commit 2: the changed tests on `e117918a` and on commit 2 ([`tests.txt`](tests.txt), section 5) | `e117918a`: 1 failed (`left_out:held_back`), 3 passed | 4 passed |
+| commit 2: `pipeline/tests`, `test_pipeline_shards.py` (section 6) | | 1052 passed, 9 skipped; 7 passed |
 
 ## Speed
 
@@ -45,6 +54,7 @@ main. The change adds one comparison per (part, status) group, not per document.
 |---|---:|---:|
 | `droppable_parts`, 5,000,000 kept documents, best of 3, two alternating runs | 0.22 s, 0.22 s | 0.22 s, 0.22 s |
 | `test_pipeline_shards.py` (7 tests, the new one with both fractions among them), one after the other | 54.47 s | 53.08 s |
+| commit 2: `droppable_parts`, the same 5,000,000 documents, `e117918a` and commit 2 alternating, twice | 0.21 s, 0.21 s | 0.21 s, 0.21 s |
 
 - **No Python loops over rows, documents, tokens or pairs:** yes.
 - **Static audit** ([`grep_audit.txt`](grep_audit.txt)): two hits of the loop pattern, the word "for" in docstrings.

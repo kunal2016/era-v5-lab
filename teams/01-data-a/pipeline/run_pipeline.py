@@ -1403,13 +1403,16 @@ class Run:
     def droppable_parts(self):
         """(the parts <split>/<pack>/<file> whose Parquet a drop deletes, how many parts with kept documents it leaves).
         A part goes only when reconcile_docs.parquet shows every kept document of it in a shard, or left out by the shard
-        writer as unusable (left_out:<reason>, but not not_in_slice), and the shard stage reports the part as written. So a
+        writer as unusable (left_out:<reason> with a reason of reconcile_shards.REASONS, the writer's LEFT_OUT lists; any
+        other left_out status keeps the part), and the shard stage reports the part as written. So a
         held-out part (not_sharded), a held-out part with documents outside a validation slice (left_out:not_in_slice: they
         are in no shard, final/heldout/ is their only filtered copy, and a larger slice takes them), a part of a pack the
         shard stage was not asked for (not_selected) and a part without kept documents all stay.
         Read a batch at a time: two columns of one row per kept document."""
         import pyarrow as pa, pyarrow.parquet as pq
         from collections import Counter
+        import reconcile_shards
+        unusable = {f"left_out:{r}" for r in reconcile_shards.REASONS}  # never left_out:not_in_slice, held out on purpose
         written = {name for name, e in load_json(self.output("shards") / "shards_summary.json").get("parts", {}).items()
                    if e.get("status") == "written"}
         ok, other = Counter(), Counter()
@@ -1418,8 +1421,7 @@ class Run:
                 groups = pa.Table.from_batches([batch]).group_by(["input_part", "shard_status"]).aggregate([([], "count_all")])
                 for g in groups.to_pylist():
                     status = g["shard_status"] or ""
-                    gone = status == "in_shard" or (status.startswith("left_out:") and status != "left_out:not_in_slice")
-                    (ok if gone else other)[g["input_part"]] += g["count_all"]
+                    (ok if status == "in_shard" or status in unusable else other)[g["input_part"]] += g["count_all"]
         parts = sorted(p for p in ok if p not in other and p in written)
         return parts, len(set(ok) | set(other)) - len(parts)
 

@@ -1683,8 +1683,8 @@ def test_drop_deletes_only_the_parts_whose_kept_documents_are_all_in_shards(tmp_
 
 def test_a_part_with_a_document_the_shards_do_not_hold_is_left(tmp_path, shard_config, monkeypatch):
     """A written part goes only when reconcile_docs.parquet shows all its kept documents in a shard or left out as
-    unusable: one row with any other status (not_in_slice too: a held-out document outside the validation slice is in no
-    shard) keeps the whole part. (reconcile itself stops a run on a missing
+    unusable (a reason of reconcile_shards.REASONS): one row with any other status keeps the whole part, not_in_slice too
+    (a held-out document outside the validation slice is in no shard) and any left_out reason the writer may add. (reconcile itself stops a run on a missing
     document; this is the drop's own reading of the statuses.)"""
     import pyarrow as pa
     rp.run(with_reconcile(shard_config, monkeypatch))
@@ -1694,7 +1694,8 @@ def test_a_part_with_a_document_the_shards_do_not_hold_is_left(tmp_path, shard_c
     docs = run / "reconcile" / "reconcile_docs.parquet"
     schema = pq.read_schema(docs)
     rows = pq.read_table(docs).to_pylist()
-    for status in ("not_selected", "not_sharded", "missing", "not_reached", "part_failed", None, "left_out:not_in_slice"):
+    for status in ("not_selected", "not_sharded", "missing", "not_reached", "part_failed", None, "left_out:not_in_slice",
+                   "left_out:held_back"):  # a reason the writer does not have today: kept by default
         for row in rows:
             if row["doc_id"] == "g5":
                 row["shard_status"] = status
