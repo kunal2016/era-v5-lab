@@ -66,6 +66,8 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
     if grep -q '<[A-Za-z_]*>' <(python3 -c "import json,sys;print(' '.join(a for s in json.load(open(sys.argv[1]))['stages'] for a in s['cmd']))" "$STAGES"); then echo "unfilled <...> value left in $STAGES" >&2; exit 1; fi
     # this node's worker ids for Team 8's r1_rules.py --expect-workers; with several nodes, join every node's file:
     #   cat <each node's LOG_DIR>/expect_workers_*.txt | paste -sd, -
+    # the join reads every PREFIX's file: delete files from earlier PREFIXes on the node first, or their workers page as never started (Nikhil, Team 8 review of #2125)
+    # give r1_rules.py --run-id the same RUN_ID as here: with #2181 it counts only that run's worker lines
     [ "${DRY:-0}" = 1 ] || for i in $(seq 1 "$N"); do echo "$PREFIX-w$i"; done > "$LOG_DIR/expect_workers_$PREFIX.txt"
     for i in $(seq 1 "$N"); do
       id=$PREFIX-w$i; work=$WORK_ROOT/$id; mkdir -p "$work"
