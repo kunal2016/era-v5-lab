@@ -15,6 +15,13 @@ LOG_DIR=${LOG_DIR:-$WORK_ROOT/logs}; mkdir -p "$LOG_DIR"
 case $cmd in
   start)
     N=${2:?usage: start_workers.sh start N}
+    # Team 8's worker-silence alarm (register row 3, #1934) reads each worker's worker.alive events: stream_v1 writes
+    # them only when V5_EVENTS_DIR is set, tagged with RUN_ID, so a real start needs both (DRY=1 starts nothing)
+    export V5_EVENTS_DIR=${V5_EVENTS_DIR:-/var/log/v5/events}
+    [ "${DRY:-0}" = 1 ] || export RUN_ID=${RUN_ID:?set RUN_ID (the data run id) for a real start: worker.alive events carry it}
+    # a node without the folder fails here, not 10 minutes later as a silent-worker page (Keshava, Team 2 review of #2125)
+    [ "${DRY:-0}" = 1 ] || { mkdir -p "$V5_EVENTS_DIR" 2>/dev/null && [ -w "$V5_EVENTS_DIR" ]; } || {
+      echo "V5_EVENTS_DIR=$V5_EVENTS_DIR cannot be written: workers would send no worker.alive events" >&2; exit 2; }
     : "${RUN:=teams/01-data-a/jobs/2026-12-07-corpus-v1-stream-v14/run_of_record}" "${DICTIONARY_SHA256:=12940ddad79d98e00068bdf351dbc34f73f44f40104ffba75be372df45189584}"   # defaults: the v1.4 run of record (7 Dec 2026; the v1.3 one is Team 1, #1382: cfg/clean.json v1.3 with minhash, next to pipeline_manifest.json) and the final indic3 dictionary sha (12940dda)
 : "${QUEUE:?}" "${STORE:?}" "${STAGES_TEMPLATE:?}" "${VERIFY_SAMPLE:?set VERIFY_SAMPLE (verify_sample.py plan --queue \$QUEUE --out FILE, before the stream)}" "${RUN:?}" "${DICT_DIR:?}" "${ENCODER:?}" "${DICTIONARY_SHA256:?}" "${DATASET_VERSION:?}" "${BYTE_TABLE_DIR:?set BYTE_TABLE_DIR (the plain byte table folder)}" "${BYTE_TABLE_SHA256:?set BYTE_TABLE_SHA256 (the pin of its byte_table.sha256)}"
     WORKER_CLASS=${WORKER_CLASS:-shared}
@@ -64,6 +71,11 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
       "<BYTE_TABLE_DIR>" "$BYTE_TABLE_DIR" "<BYTE_TABLE_SHA256>" "$BYTE_TABLE_SHA256" "<DICTIONARY_SHA256>" "$DICTIONARY_SHA256" \
       "<corpus version, e.g. corpus-v1>" "$DATASET_VERSION"
     if grep -q '<[A-Za-z_]*>' <(python3 -c "import json,sys;print(' '.join(a for s in json.load(open(sys.argv[1]))['stages'] for a in s['cmd']))" "$STAGES"); then echo "unfilled <...> value left in $STAGES" >&2; exit 1; fi
+    # this node's worker ids for Team 8's r1_rules.py --expect-workers; with several nodes, join every node's file:
+    #   cat <each node's LOG_DIR>/expect_workers_*.txt | paste -sd, -
+    # the join reads every PREFIX's file: delete files from earlier PREFIXes on the node first, or their workers page as never started (Nikhil, Team 8 review of #2125)
+    # give r1_rules.py --run-id the same RUN_ID as here: with #2181 it counts only that run's worker lines
+    [ "${DRY:-0}" = 1 ] || for i in $(seq 1 "$N"); do echo "$PREFIX-w$i"; done > "$LOG_DIR/expect_workers_$PREFIX.txt"
     for i in $(seq 1 "$N"); do
       id=$PREFIX-w$i; work=$WORK_ROOT/$id; mkdir -p "$work"
       # one live process per worker id and work folder: a second one would share the claims and the folder (LD-001); stream_v1 also refuses it
