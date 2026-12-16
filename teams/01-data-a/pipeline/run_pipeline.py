@@ -155,7 +155,8 @@ MANIFEST
 <out>/<run_id>/pipeline_manifest.json: the git commit, Python and pyarrow versions; per stage its mode, command, the script's
 sha256, its output folder's digest and file count, its counts, its checks and its seconds; all checks; totals (raw and dropped
 by clean when the ledger ran in mode B, cleaned, removed by dedup, dropped by F2, final, and shards_written when the shard
-stage ran), and by_pack: the same chain for every pack and split, from the ledger. At the end of a run the per-pack
+stage ran: the shard files it wrote, its summary's counts.shards; counts.written counts parts), and by_pack: the same
+chain for every pack and split, from the ledger. At the end of a run the per-pack
 table is also printed to stderr. A digest is the sha256 over the sorted relative path and sha256 of every file in the folder;
 JSON summaries are hashed without the fields that change between identical runs (timings, absolute paths, skip flags), so two
 runs on the same inputs give the same digests. The files are hashed in parallel threads, through the run's hash cache.
@@ -1543,7 +1544,7 @@ class Run:
             totals["dropped_by_f2"] = c["f2"]["dropped_by_f2"]
             totals["final"] = c["f2"]["kept"]
         if "shards" in c:
-            totals["shards_written"] = c["shards"]["written"]
+            totals["shards_written"] = c["shards"].get("shards")  # the shard files; "written" counts the parts written
         if "ledger" in c and self.done["ledger"].get("clean_mode") == "B":
             totals = {"raw": c["ledger"]["rows"], "dropped_by_clean": c["ledger"]["dropped_by_clean"], **totals}
         stages = [self.done[s] for s in STAGES if s in self.done]
