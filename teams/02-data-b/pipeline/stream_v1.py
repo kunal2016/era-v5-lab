@@ -551,11 +551,25 @@ def hf_urlopen(req, timeout=120):
 
 class RangeFile(io.RawIOBase):
     """A read-only seekable view of an http(s) file that reads only the byte ranges asked for (HTTP Range), with a small block cache:
-    pyarrow reads a parquet footer and then only the row groups it needs. A local path uses open_source() instead."""
+    pyarrow reads a parquet footer and then only the row groups it needs. A local path uses open_source() instead.
+    attach_span(start, path): reads inside [start, start + size of path) come from that local file, a span of the source fetched
+    in one request (extract_subpart: the footer and the selected row groups); every other read is a Range request of BLOCK bytes,
+    as before."""
     BLOCK = 1 << 20
 
     def __init__(self, url, size, opener=hf_urlopen, timeout=120):
         self.url, self.size, self.pos, self.opener, self.timeout, self.cache = url, int(size), 0, opener, timeout, {}
+        self.spans = []   # [(start, end, open local file)], one per attach_span
+
+    def attach_span(self, start, path):
+        fh = open(path, "rb")
+        self.spans.append((int(start), int(start) + os.fstat(fh.fileno()).st_size, fh))
+
+    def close(self):
+        for _, _, fh in self.spans:
+            fh.close()
+        self.spans = []
+        super().close()
 
     def readable(self): return True
     def seekable(self): return True
@@ -584,6 +598,16 @@ class RangeFile(io.RawIOBase):
             return 0
         out, p = bytearray(), self.pos
         while len(out) < n:
+            span = next((x for x in self.spans if x[0] <= p < x[1]), None)
+            if span:   # inside a fetched span: its local file
+                start, end, fh = span
+                fh.seek(p - start)
+                take = fh.read(min(n - len(out), end - p))
+                if not take:
+                    raise RuntimeError(f"{self.url}: the local span ends early at byte {p}")
+                out += take
+                p += len(take)
+                continue
             blk = p // self.BLOCK
             if blk not in self.cache:
                 a = blk * self.BLOCK
@@ -618,29 +642,75 @@ def subpart_name(name, first, last):
     return f"{name[:-len('.parquet')]}__rg{first:04d}-{last:04d}.parquet"   # no dot: part_signature.py names the signature files by the file name up to its first dot
 
 
-def extract_subpart(f, dest):
+def row_group_span(md, first, last):
+    """(start, end): the byte range [start, end) of a parquet file that holds the column chunks of row groups first..last, from its footer
+    metadata; None if the footer gives no usable offsets. A column chunk starts at its dictionary page when it has one, else at its first data page."""
+    lo, hi = None, 0
+    for i in range(first, last + 1):
+        rg = md.row_group(i)
+        for j in range(rg.num_columns):
+            c = rg.column(j)
+            start = c.dictionary_page_offset if (c.has_dictionary_page and c.dictionary_page_offset) else c.data_page_offset
+            if start is None or start < 0 or c.total_compressed_size is None or c.total_compressed_size <= 0:
+                return None
+            lo = start if lo is None else min(lo, start)
+            hi = max(hi, start + c.total_compressed_size)
+    return (lo, hi) if lo is not None and hi > lo else None
+
+
+def _fetch_footer(src, path, dl):
+    """A parquet footer larger than one RangeFile block, fetched with one request into `path` and attached to src: the footer of a big file
+    (about 9.4 MB for a 4.8 GB FineWeb-2 file of about 4,800 row groups) is otherwise read 1 MiB at a time, one request each."""
+    src.seek(src.size - 8)
+    tail = src.read(8)
+    if len(tail) != 8 or tail[4:] != b"PAR1":
+        return   # not a parquet tail: pyarrow says so when it reads the file
+    start = src.size - 8 - int.from_bytes(tail[:4], "little")
+    if 0 < start < src.size - src.BLOCK:   # the last block, already read, does not hold the whole footer
+        start = min(start, src.size - (64 << 10))   # pyarrow first reads the last 64 KiB whatever the footer's length: keep that read local too
+        fetch_resumable(src.url, path, src.size - start, offset=start, **dl)
+        src.attach_span(start, path)
+    src.seek(0)
+
+
+def extract_subpart(f, dest, **dl):
     """Write the row groups f['row_groups'] = [first, last] of the source file f['url'] as a standalone parquet file at dest (a temp file, then a rename:
-    a file at dest is always complete). Only those row groups are read from the source."""
+    a file at dest is always complete). Only those row groups are read from the source. For an http(s) source, the footer is read with a few small Range
+    requests, then the bytes of the selected row groups (row_group_span) are fetched with ONE resumable Range request (fetch_resumable, `dl`: its attempts,
+    backoff, sleep, opener, log) into <dest>.span, and the row groups are read from there. A footer larger than one block is fetched the same way first
+    (<dest>.footer). Both files are deleted at the end. Reading every 1 MiB block with its own request cost about 0.75 s of waiting per block on the Hub,
+    about 1 MB/s (rehearsal finding 8, #1979)."""
     import pyarrow.parquet as pq
     first, last = f["row_groups"]
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".tmp")
+    span_path, footer_path = dest.with_name(dest.name + ".span"), dest.with_name(dest.name + ".footer")
     # V5-PA-001: the selected row groups are streamed into the output file ONE AT A TIME, so the decoded memory is one row group, not the whole selection
     rows = 0
-    with open_source(f["url"], f["bytes"]) as src:
-        pf = pq.ParquetFile(src)
-        if pf.metadata.num_row_groups <= last:
-            raise ValueError(f"{f['url']}: has {pf.metadata.num_row_groups} row groups, the queue asks for {first}-{last}")
-        writer = pq.ParquetWriter(tmp, pf.schema_arrow, compression="zstd")
-        try:
-            for i in range(first, last + 1):
-                group = pf.read_row_group(i)
-                rows += group.num_rows
-                writer.write_table(group)
-                del group
-        finally:
-            writer.close()
+    try:
+        with open_source(f["url"], f["bytes"]) as src:
+            if isinstance(src, RangeFile):
+                _fetch_footer(src, footer_path, dl)
+            pf = pq.ParquetFile(src)
+            if pf.metadata.num_row_groups <= last:
+                raise ValueError(f"{f['url']}: has {pf.metadata.num_row_groups} row groups, the queue asks for {first}-{last}")
+            span = row_group_span(pf.metadata, first, last) if isinstance(src, RangeFile) else None
+            if span and span[1] <= src.size:
+                fetch_resumable(src.url, span_path, span[1] - span[0], offset=span[0], **dl)
+                src.attach_span(span[0], span_path)
+            writer = pq.ParquetWriter(tmp, pf.schema_arrow, compression="zstd")
+            try:
+                for i in range(first, last + 1):
+                    group = pf.read_row_group(i)
+                    rows += group.num_rows
+                    writer.write_table(group)
+                    del group
+            finally:
+                writer.close()
+    finally:
+        span_path.unlink(missing_ok=True)
+        footer_path.unlink(missing_ok=True)
     if f.get("rows") is not None and rows != f["rows"]:
         Path(tmp).unlink(missing_ok=True)
         raise ValueError(f"{f['url']}: row groups {first}-{last} hold {rows} rows, the queue says {f['rows']}")
@@ -1397,18 +1467,21 @@ class _DiskError(Exception):
     """A write to dest failed (full disk, permission): not a network error, so not retried."""
 
 
-def _http_attempt(url, dest, size, expected, timeout, opener):
+def _http_attempt(url, dest, size, expected, timeout, opener, offset=0):
     """One request: from byte `size` on (a Range request), appended to dest. Returns when the body ends or dest holds
     `expected` bytes; True if the server says the file on disk is the whole file. Network errors propagate; so do disk
-    errors (they are not retried)."""
+    errors (they are not retried). With `offset`, dest holds the source's bytes [offset, offset + expected): the request is
+    the closed range from offset + size, and a server that ignores Range (200) is an error, not a restart."""
     headers = {"User-Agent": USER_AGENT, **hf_auth_headers(url)}
-    if size:
+    if offset:
+        headers["Range"] = f"bytes={offset + size}-{offset + expected - 1}"
+    elif size:
         headers["Range"] = f"bytes={size}-"
     try:
         r = opener(urllib.request.Request(url, headers=headers), timeout=timeout)
     except urllib.error.HTTPError as e:
         try:
-            if e.code == 416 and size:
+            if e.code == 416 and size and not offset:
                 m = re.match(r"bytes \*/(\d+)", e.headers.get("Content-Range", "") if e.headers else "")
                 if m and int(m.group(1)) == size:
                     return True  # the server says the file is exactly what is on disk: complete (the caller checks)
@@ -1421,10 +1494,12 @@ def _http_attempt(url, dest, size, expected, timeout, opener):
         status = getattr(r, "status", None) or r.getcode()
         if status == 206:
             m = re.match(r"bytes (\d+)-", r.headers.get("Content-Range", "") or "")
-            if not m or int(m.group(1)) != size:
+            if not m or int(m.group(1)) != offset + size:
                 dest.unlink(missing_ok=True)
-                raise _Retry(f"206 with Content-Range {r.headers.get('Content-Range')!r}, asked for byte {size}")
+                raise _Retry(f"206 with Content-Range {r.headers.get('Content-Range')!r}, asked for byte {offset + size}")
             mode = "ab"
+        elif status == 200 and offset:
+            raise RuntimeError(f"{url}: the server ignored the Range request for bytes {offset}-{offset + expected - 1} (HTTP 200)")
         elif status == 200:
             mode, size = "wb", 0  # the server ignored Range: the body is the whole file
         else:
@@ -1451,7 +1526,7 @@ def _http_attempt(url, dest, size, expected, timeout, opener):
 
 
 def fetch_resumable(url, dest, expected_bytes, *, attempts=8, backoff=2.0, max_backoff=60, timeout=120,
-                    sleep=time.sleep, opener=hf_urlopen, log=None):
+                    sleep=time.sleep, opener=hf_urlopen, log=None, offset=0):
     """Download an http(s) url to dest, resuming from the bytes already in dest with an HTTP Range request (a partial
     file from an earlier attempt or process is continued, not restarted). Any network error, a 5xx or 429, or a short
     body is retried after a wait that doubles from `backoff` up to `max_backoff` seconds. `attempts` counts only
@@ -1459,9 +1534,12 @@ def fetch_resumable(url, dest, expected_bytes, *, attempts=8, backoff=2.0, max_b
     link still finishes. A 4xx other than 416 and 429 raises at once. A server that ignores Range (200) is written from
     byte 0; a 206 whose Content-Range does not start where asked, or a 416 for a partial file, restarts the file.
     Returns True if dest held bytes at the start or any request resumed it (so a checksum failure may be a splice of
-    two versions of the file), else False. A local path is copied as fetch() does."""
+    two versions of the file), else False. A local path is copied as fetch() does. With `offset`, dest gets only the
+    source's bytes [offset, offset + expected_bytes) (closed Range requests, resumed the same way; http(s) only)."""
     dest = Path(dest)
     if not url.startswith(("http://", "https://")):
+        if offset:
+            raise ValueError(f"{url}: a byte range (offset {offset}) is fetched from an http(s) url only")
         fetch(url, dest)
         return False
     expected = int(expected_bytes)
@@ -1477,7 +1555,7 @@ def fetch_resumable(url, dest, expected_bytes, *, attempts=8, backoff=2.0, max_b
     while size < expected:
         before, err = size, None
         try:
-            if _http_attempt(url, dest, size, expected, timeout, opener):
+            if _http_attempt(url, dest, size, expected, timeout, opener, offset):
                 break
         except urllib.error.HTTPError as e:
             if e.code != 429 and e.code < 500:
@@ -1517,7 +1595,7 @@ def download(part, folder, fetcher=fetch, **dl):
             continue
         if f.get("row_groups"):   # a sub-part: only its row groups are read from the source, and the file is complete or absent (extract_subpart renames)
             if not dest.exists():
-                extract_subpart(f, dest)
+                extract_subpart(f, dest, **dl)
             continue
         want = int(f["bytes"])
         if dest.exists() and dest.stat().st_size == want:
