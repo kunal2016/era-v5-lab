@@ -460,7 +460,7 @@ REQUIRED_ATTRS = {
     "nvidia/Nemotron-Pretraining-Code-v2": ("language", "seed_source"),
     "OpenCoder-LLM/opc-annealing-corpus": ("lang",),
     "bigcode/starcoderdata": ("max_stars_repo_name", "max_stars_repo_path", "source_parent"),
-    "bigcode/commitpackft": ("license", "repos", "new_file"),
+    "bigcode/commitpackft": ("license", "repos", "new_file", "commit"),
 }
 
 

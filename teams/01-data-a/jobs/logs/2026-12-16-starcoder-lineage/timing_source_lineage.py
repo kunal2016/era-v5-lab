@@ -1,5 +1,6 @@
 """Time shard_writer.source_lineage, the per-document call this change touches, on metas shaped like three converter rows:
-starcoderdata (the new keys), stack-v3-train (an element plus repository fields) and swallow-code-v2 (scalar rows). Best of 3.
+starcoderdata (the new keys), stack-v3-train (an element plus repository fields), swallow-code-v2 (scalar rows) and commitpackft
+(repos: a fifth of the commits in two repositories, a fifth naming one repository three times). Best of 3.
 
     python3 -I -B teams/01-data-a/jobs/logs/2026-12-16-starcoder-lineage/timing_source_lineage.py [--docs 1000000]
 
@@ -23,6 +24,10 @@ SHAPES = {
                                               "license_type": "permissive", "detected_licenses": ["mit"]}},
     "swallow-code-v2": lambda i: {"blob_id": f"b{i}", "path": f"lib/m{i}.py", "detected_licenses": ["bsd-3-clause"], "license_type": "permissive",
                                   "repo_name": "org/lib", "language": "Python", "_id": f"cid{i}", "_row": i, "_part": "data/t.jsonl"},
+    "commitpackft": lambda i: {"commit": f"{i:040x}", "old_file": f"lib/x{i}.py", "new_file": f"lib/y{i}.py", "subject": "Bump x",
+                               "message": "Bump x\n", "lang": "Python", "license": "mit",
+                               "repos": "acme/tool,fork/tool" if i % 5 == 0 else "acme/tool,acme/tool,acme/tool" if i % 5 == 1 else "acme/tool", "_id": f"{i:040x}", "_row": i,
+                               "_part": "data/python/data.jsonl"},
 }
 
 
@@ -39,7 +44,9 @@ def main():
             s = time.perf_counter() - t0
             best = s if best is None else min(best, s)
         with_attrs = sum(o["source_attrs"] is not None for o in out)
-        print(f"{name}: {n} docs, best of 3 {best:.2f} s ({best / n * 1e6:.2f} us a doc); with source_attrs: {with_attrs}")
+        with_parent = sum(o["source_attrs"] is not None and "source_parent" in json.loads(o["source_attrs"]) for o in out)
+        print(f"{name}: {n} docs, best of 3 {best:.2f} s ({best / n * 1e6:.2f} us a doc); with source_attrs: {with_attrs}; "
+              f"with source_parent: {with_parent}")
 
 
 if __name__ == "__main__":
