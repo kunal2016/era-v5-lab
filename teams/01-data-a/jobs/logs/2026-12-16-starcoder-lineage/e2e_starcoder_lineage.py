@@ -1,7 +1,8 @@
 """End to end on synthetic rows shaped like the converter evidence (pack_converters_v1.json): Team 02's general_to_part_v1 turns a
 starcoderdata file and a commitpackft file into parts, a streamed part is laid out as a stream_v1 worker leaves it (the provenance
 tests' stream_part), and the real run_shards.py writes and verifies the shards with --require-lineage. Prints, per run, the exit
-code, the documents written and how many of them carry the repository and the file in source_attrs.
+code, the documents written and how many of them carry the repository and the file in source_attrs, the commit sha (commitpackft)
+and the parent repository.
 
     python3 -I -B teams/01-data-a/jobs/logs/2026-12-16-starcoder-lineage/e2e_starcoder_lineage.py [--docs 20000]
 
@@ -70,7 +71,9 @@ def main():
              "id": f"sc{i:07d}", "content": f"package m{i % 97}\n\n// F{i} returns {i}.\nfunc F{i}() int {{ return {i} }}\n"} for i in range(n)]
     commits = [{"commit": f"{i:040x}", "old_file": f"lib/x{i}.py", "new_file": f"lib/y{i}.py", "old_contents": f"x = {i}\n",
                 "new_contents": f"x = {i + 1}\n", "subject": f"Bump x to {i + 1}", "message": f"Bump x to {i + 1}\n", "lang": "Python",
-                "license": "mit", "repos": f"acme/tool{i % 7}"} for i in range(max(1, n // 10))]
+                "license": "mit", "repos": (f"acme/tool{i % 7},fork{i % 3}/tool{i % 7}" if i % 5 == 0 else
+                                            ",".join([f"acme/tool{i % 7}"] * 3) if i % 5 == 1 else f"acme/tool{i % 7}")}
+               for i in range(max(1, n // 10))]   # a fifth in two repositories, a fifth naming one repository three times
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         table = folder / "pack_table.json"
@@ -106,7 +109,9 @@ def main():
                 print(f"  with max_stars_repo_name and max_stars_repo_path: {has('max_stars_repo_name', 'max_stars_repo_path')}; "
                       f"with source_parent: {has('source_parent')}; with no source_attrs: {sum(not a for a in attrs)}")
             else:
-                print(f"  with repos, old_file, new_file, license and lang: {has('repos', 'old_file', 'new_file', 'license', 'lang')}; "
+                one = sum(len(set(r["repos"].split(","))) == 1 for r in commits)
+                print(f"  with repos, old_file, new_file, license, lang and commit: {has('repos', 'old_file', 'new_file', 'license', 'lang', 'commit')}; "
+                      f"with source_parent: {has('source_parent')} (in one repository: {one}); "
                       f"with no source_attrs: {sum(not a for a in attrs)}")
 
 

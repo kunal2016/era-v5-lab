@@ -1353,17 +1353,17 @@ def convert_starcoder(tmp_path, drop=()):
     return [d for f in sorted((out / "train/pk-b").glob("*.parquet")) for d in pq.read_table(f).to_pylist()]
 
 
-def convert_commitpack(tmp_path):
+def convert_commitpack(tmp_path, repos="acme/tool", drop=()):
     """One commitpackft row through the @commit mode, as the cadj-commits converter row runs it."""
     sys.path.insert(0, str(HERE.parents[2] / "02-data-b/pipeline"))
     import general_to_part_v1 as gp
     raw, out = tmp_path / "rawc", tmp_path / "convc"
     raw.mkdir(exist_ok=True)
     row = {"commit": "f" * 40, "old_file": "lib/x.py", "new_file": "lib/y.py", "old_contents": "x = 1\n", "new_contents": "x = 2\n",
-           "subject": "Bump x", "message": "Bump x\n", "lang": "Python", "license": "mit", "repos": "acme/tool"}
+           "subject": "Bump x", "message": "Bump x\n", "lang": "Python", "license": "mit", "repos": repos}
     (raw / "data.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
     gp.convert("pk-b--data__python__data.jsonl", COMMITPACK, raw, out, split="train", text_column="@commit", id_column="commit",
-               lang_label="code", meta_drop=("old_contents", "new_contents"), max_text_bytes=65536, revision="r" * 40)
+               lang_label="code", meta_drop=("old_contents", "new_contents", *drop), max_text_bytes=65536, revision="r" * 40)
     return [d for f in sorted((out / "train/pk-b").glob("*.parquet")) for d in pq.read_table(f).to_pylist()]
 
 
@@ -1396,7 +1396,43 @@ def test_commitpackft_rows_keep_their_repositories_files_and_licence(cfg, table,
     assert (a["repos"], a["old_file"], a["new_file"], a["license"], a["lang"]) == ("acme/tool", "lib/x.py", "lib/y.py", "mit", "Python")
 
 
+@pytest.mark.parametrize("repos", ["acme/tool", "acme/tool,acme/tool,acme/tool"])
+def test_a_commitpackft_commit_in_one_repository_has_it_as_parent_and_keeps_its_sha(cfg, table, tmp_path, dictionary, repos):
+    """repos names every repository that holds the commit: "owner/name" (a real row: "amake/SuperTMXMerge", 02-data-b/pipeline/
+    test_general_to_part_v1.py), often the same name repeated with commas (214 rows of a 500-row sample of the cadj-commits pack).
+    The sha is source_id (the converter row's id_column is commit) and is kept in source_attrs too."""
+    rc, out = written_sidecar(tmp_path, cfg, table, dictionary, convert_commitpack(tmp_path, repos=repos))
+    assert rc == 0
+    side = pq.read_table(out / "pk-b-train-000000.docs.parquet").to_pylist()
+    a = json.loads(side[0]["source_attrs"])
+    assert side[0]["source_id"] == a["commit"] == "f" * 40 and a["source_parent"] == "repo_name:acme/tool"
+
+
+@pytest.mark.parametrize("repos", ["acme/tool,fork/tool", "acme/tool, fork/tool", "acme/tool,acme/tool,acme/to"])
+def test_a_commitpackft_commit_in_several_repositories_has_no_parent(cfg, table, tmp_path, dictionary, repos):
+    """Several repositories, or a value cut inside a name (the last case): which one is the parent is not known."""
+    rc, out = written_sidecar(tmp_path, cfg, table, dictionary, convert_commitpack(tmp_path, repos=repos))
+    assert rc == 0
+    a = json.loads(pq.read_table(out / "pk-b-train-000000.docs.parquet").to_pylist()[0]["source_attrs"])
+    assert a["repos"] == repos and "source_parent" not in a
+
+
+def test_a_commitpackft_part_without_id_keeps_the_sha_in_source_attrs():
+    """A 500-row sample of the cadj-commits pack has no "_id" in its meta, so its source_id is None: the sha is kept only as commit."""
+    import shard_writer as sw
+    meta = {"commit": "e" * 40, "old_file": "a.py", "new_file": "a.py", "subject": "Fix", "lang": "Python", "license": "mit",
+            "repos": "acme/tool,acme/tool", "_part": "data/python/data.jsonl"}
+    out = sw.source_lineage(json.dumps(meta), f"{COMMITPACK} | data/python/data.jsonl", "part", 0)
+    a = json.loads(out["source_attrs"])
+    assert out["source_id"] is None and a["commit"] == "e" * 40 and a["source_parent"] == "repo_name:acme/tool"
+
+
+def test_a_commitpackft_shard_without_its_commit_fails_admission(cfg, table, tmp_path, dictionary):
+    rc, out = written_sidecar(tmp_path, cfg, table, dictionary, convert_commitpack(tmp_path, drop=("commit",)))
+    assert rc != 0
+
+
 def test_the_release_profile_needs_the_repository_and_file_of_starcoderdata_and_commitpackft():
     import verify_shards as vs
     assert set(vs.REQUIRED_ATTRS[STARCODER]) == {"max_stars_repo_name", "max_stars_repo_path", "source_parent"}
-    assert set(vs.REQUIRED_ATTRS[COMMITPACK]) == {"license", "repos", "new_file"}
+    assert set(vs.REQUIRED_ATTRS[COMMITPACK]) == {"license", "repos", "new_file", "commit"}
