@@ -83,7 +83,7 @@ PACK=$PACK QUEUE=$QUEUE VERIFY_SAMPLE=$VERIFY_SAMPLE PILOT_LEDGER=$PILOT_LEDGER 
 log "queue: $(wc -l < "$QUEUE") part(s) of $PACK, run id $RUN_ID, free before: $((FREE_KB/1024/1024)) GB"
 
 # ---- 3. run the parts --------------------------------------------------------------------------------------------------------
-export QUEUE STORE WORK_ROOT DICT_DIR ENCODER SCRIPT_COMMIT PY BYTE_TABLE_DIR BYTE_TABLE_SHA256 VERIFY_SAMPLE PILOT_LEDGER
+export RUN_ID QUEUE STORE WORK_ROOT DICT_DIR ENCODER SCRIPT_COMMIT PY BYTE_TABLE_DIR BYTE_TABLE_SHA256 VERIFY_SAMPLE PILOT_LEDGER
 export RELEASE_PROFILE=1; unset ALLOW_UNADMITTED   # the release path never runs an unadmitted queue (V3-PK-002)
 if [ -n "${STAGES_TEMPLATE_OVERRIDE:-}" ]; then STAGES_TEMPLATE=$STAGES_TEMPLATE_OVERRIDE
 elif [ -f "teams/02-data-b/pipeline/stages_packs/stages_top1m_$PACK.json" ]; then STAGES_TEMPLATE=teams/02-data-b/pipeline/stages_packs/stages_top1m_$PACK.json

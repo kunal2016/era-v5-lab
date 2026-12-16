@@ -81,6 +81,14 @@ def test_a_real_start_without_run_id_is_refused_before_any_worker(repo):
     assert not (repo / "out/w/logs/expect_workers_n1.txt").exists()
 
 
+def test_a_real_start_with_an_events_dir_it_cannot_write_is_refused_before_any_worker(repo):
+    (repo / "afile").write_text("")                      # a folder under a regular file cannot be made, even as root
+    r = run(repo, "start", "2", RUN_ID="r", V5_EVENTS_DIR=str(repo / "afile" / "events"))
+    assert r.returncode == 2 and "V5_EVENTS_DIR" in r.stderr and "cannot be written" in r.stderr
+    assert not list((repo / "out/w/logs").glob("*.pid"))
+    assert not (repo / "out/w/logs/expect_workers_n1.txt").exists()
+
+
 def test_control_dry_run_and_status_need_no_run_id(repo):
     assert run(repo, "status").returncode == 0
     r = run(repo, "start", "1", DRY="1")
