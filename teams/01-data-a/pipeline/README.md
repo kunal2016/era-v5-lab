@@ -407,7 +407,7 @@ reconcile every kept document of a selected pack:  in_shard,  left_out:<reason> 
           (in the rehearsal: 77,661 kept = 76,795 in shards + 58 left out + 808 not sharded)
 ```
 
-The manifest's `totals` carry the headline: `cleaned → removed_by_dedup → dropped_by_f2 → final`, with `raw` and `dropped_by_clean` in front when the ledger ran in mode B, and `shards_written` when the shard stage ran.
+The manifest's `totals` carry the headline: `cleaned → removed_by_dedup → dropped_by_f2 → final`, with `raw` and `dropped_by_clean` in front when the ledger ran in mode B, and `shards_written` when the shard stage ran: the shard files it wrote, the shard summary's `counts.shards` (its `counts.written` counts parts, and a part rolls over into more shards when it holds more than `tokens`).
 
 ### Clean, overlap and dedup
 
@@ -886,7 +886,7 @@ With `"intermediates": "drop"`, the `part-NNNNN.parquet` files of the parts the 
   ],
   "checks": [ { "stage": "dedup", "check": "dedup used this overlap run", "ok": true, "detail": "…" }, … ],
   "totals": { "raw": …, "dropped_by_clean": …, "cleaned": …, "removed_by_dedup": …, "dropped_by_f2": …, "final": …,
-              "shards_written": … },   // raw and dropped_by_clean in mode B; shards_written when the shard stage ran
+              "shards_written": … },   // raw and dropped_by_clean in mode B; shards_written (shard files, not parts) when the shard stage ran
   "intermediates": { "mode": "keep" },   // after a drop: "state": "done", "parts", "folders" (see Intermediate Parquet)
   "by_pack": {                                                                          // from the ledger
     "sci-finepdfs": { "train":   { "cleaned": 6011, "removed_by_dedup": 2, "dropped_by_f2": 14, "final": 5995 },

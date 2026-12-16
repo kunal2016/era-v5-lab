@@ -560,7 +560,7 @@ def test_cli(tmp_path, config):
 @pytest.fixture
 def shard_config(tmp_path, tsai_outputs, config, monkeypatch):
     """A config with stages.shards, and the clean job's job_summary.json the shard stage needs. Returns the config path."""
-    for k in ("FAKE_SHARDS_FAIL", "FAKE_SHARDS_NONE", "FAKE_SHARDS_BAD_RUN", "FAKE_SHARDS_TRUNCATE"):
+    for k in ("FAKE_SHARDS_FAIL", "FAKE_SHARDS_NONE", "FAKE_SHARDS_BAD_RUN", "FAKE_SHARDS_TRUNCATE", "FAKE_SHARDS_PER_PART"):
         monkeypatch.delenv(k, raising=False)
     sys.path.insert(0, str(FAKE_SHARDS.parents[2] / "shards"))
     import verify_shards  # the stand-in writes dummy .bin files: the real verification is tested in shards/tests
@@ -589,6 +589,15 @@ def test_shards_run_after_f2_and_are_recorded(tmp_path, shard_config):
     assert json.loads((run / "shards" / "args.json").read_text(encoding="utf-8"))["workers"] == 3
     assert json.loads((run / "shards" / "args.json").read_text(encoding="utf-8"))["dataset_version"] == "sample"
     assert (run / "logs" / "shards.log").is_file() and s["digest"] and s["code_sha256"]
+
+
+def test_shards_written_counts_the_shard_files_not_the_parts(shard_config, monkeypatch):
+    """A part rolls over into more shards when it holds more than `tokens` (the 19 Nov 3-pack run: 4 parts written, 90
+    shards), so totals.shards_written is the shard summary's counts.shards, not its counts.written."""
+    monkeypatch.setenv("FAKE_SHARDS_PER_PART", "3")
+    m = rp.run(shard_config)
+    c = m["stages"][-1]["counts"]
+    assert (c["written"], c["shards"]) == (2, 6) and m["totals"]["shards_written"] == 6
 
 
 def test_without_stages_shards_the_run_stops_after_the_ledger(tmp_path, config):
