@@ -1636,6 +1636,7 @@ GUARDIAN_MARK = "axiom-stage-guardian"
 _GUARDIAN_SRC = """
 import os, signal, sys, threading, time
 pgid, grace = int(sys.argv[1]), float(sys.argv[2])
+HAVE_PROC = os.path.isdir('/proc')
 def members():
     out = set()
     try:
@@ -1647,7 +1648,7 @@ def members():
             try:
                 st = open('/proc/%s/stat' % d).read()
                 f = st[st.rindex(')') + 2:].split()
-                if int(f[2]) == pgid or int(f[3]) == pgid:
+                if f[0] not in ('Z', 'X') and (int(f[2]) == pgid or int(f[3]) == pgid):   # a zombie runs nothing: it is not alive
                     out.add(int(d))
             except (OSError, ValueError, IndexError):
                 pass
@@ -1661,7 +1662,8 @@ def group_alive():
     except PermissionError:
         return True
 def alive():
-    return group_alive() or any(m != os.getpid() for m in members())
+    # with /proc, a group whose only members are zombies is ended: killpg(pgid, 0) still succeeds on a zombie (the stage's own leader stays one until the worker reaps it)
+    return any(m != os.getpid() for m in members()) if HAVE_PROC else group_alive()
 def send(sig):
     try:
         os.killpg(pgid, sig)
@@ -1694,9 +1696,11 @@ for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
 """
 
 
-def _owned_pids(pgid):
-    """Pids whose process group or session is pgid (the stage's own), found through /proc; empty where /proc is missing. A child that moved to
-    another process group keeps the stage's session and is found here (V7-LD-001). One that starts a new session needs a host cgroup."""
+def _owned_pids(pgid, session=True):
+    """Pids of LIVE processes whose process group (or, with session, session) is pgid (the stage's own), found through /proc; empty where /proc is
+    missing. A child that moved to another process group keeps the stage's session and is found here (V7-LD-001). One that starts a new session
+    needs a host cgroup. A zombie is not counted: it runs nothing, and the stage's own leader stays one until this worker reaps it, which it does
+    not do while it is in its SIGTERM handler or a stage's cleanup (os.killpg(pgid, 0) still succeeds on it)."""
     out = set()
     try:
         names = os.listdir("/proc")
@@ -1707,12 +1711,26 @@ def _owned_pids(pgid):
             try:
                 st = open(f"/proc/{d}/stat").read()
                 f = st[st.rindex(")") + 2:].split()
-                if int(f[2]) == pgid or int(f[3]) == pgid:
+                if f[0] not in ("Z", "X") and (int(f[2]) == pgid or (session and int(f[3]) == pgid)):
                     out.add(int(d))
             except (OSError, ValueError, IndexError):
                 pass
     out.discard(os.getpid())
     return out
+
+
+def _group_alive(pgid, eperm=True):
+    """True while a live (not zombie) process is in the process group pgid. Without /proc, os.killpg(pgid, 0) decides (zombies included), and
+    `eperm` is the answer when it raises PermissionError: no process left in the group can be signalled."""
+    if os.path.isdir("/proc"):
+        return bool(_owned_pids(pgid, session=False))
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return eperm
 
 
 def end_owned(pgid, grace=STAGE_GRACE_S):
@@ -1721,14 +1739,7 @@ def end_owned(pgid, grace=STAGE_GRACE_S):
     import signal
 
     def alive():
-        try:
-            os.killpg(pgid, 0)
-            return True
-        except ProcessLookupError:
-            pass
-        except PermissionError:
-            return True
-        return bool(_owned_pids(pgid))
+        return _group_alive(pgid) or bool(_owned_pids(pgid))
 
     for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
         if not alive():
@@ -1797,9 +1808,9 @@ def kill_group(pgid, grace=STAGE_GRACE_S):
             return
         end = time.monotonic() + wait
         while time.monotonic() < end:
-            try:
-                os.killpg(pgid, 0)
-            except (ProcessLookupError, PermissionError):
+            # a group of zombies only is gone: waiting for it would last the whole grace (the worker reaps its leader later). eperm=False: a group
+            # this process may not signal is not waited for, SIGKILL could not reach it either
+            if not _group_alive(pgid, eperm=False):
                 return
             time.sleep(0.05)
 
@@ -1879,11 +1890,8 @@ def run_stage_process(cmd, log_path, out, env, deadline_s, stall_s, name="stage"
                     proc.wait()
                     raise StageTimeout(f"stage {name} {why}; its process group was ended (log {Path(log_path).name})")
         finally:
-            try:  # a stage that exited but left descendants: end them too
-                os.killpg(pgid, 0)
+            if _group_alive(pgid):  # a stage that exited but left descendants: end them too
                 kill_group(pgid, grace=2)
-            except (ProcessLookupError, PermissionError):
-                pass
             acknowledged = _release_guardian(guardian)
             # V9-LD-001: the group is unregistered only after the release is acknowledged AND no process of the stage's group or session is left. If the
             # guardian failed, timed out or could not be told, the same session-wide rule it applies (end_owned) runs here and the result is verified.
