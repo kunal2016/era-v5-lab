@@ -63,6 +63,23 @@ the tests read, are unchanged.
 Main's row is the count of hunks, so it tells nothing about the breaks it fails. It passes the computed `SPEC_PACKS` only
 because the added `SCOPE` line makes a third hunk.
 
+## Commit 4 (smitasasindran's review of `7ddcf5a4`)
+
+`card_problems`' `rest` dropped every line that starts with one of the four card names, and `value()` reads only the first
+`NAME = "..."` line, so a second `STATUS` or `RULE_ID` line in a card passed. `rest` now keeps each card line in its place as
+its name, and drops only `REPLACES`: a card must carry the same card lines as the report's, in the same places, once each.
+The checker's `in_place` edits those lines where they stand, so a correct swap passes. The card-check test on the made-up
+cards gains two cases, a second `STATUS` line and a second `RULE_ID` line (it fails on `7ddcf5a4`'s `rest`), and `breaks.py`
+adds a seventh break, a second `STATUS` line added to the card ([`breaks.txt`](breaks.txt), [`tests.txt`](tests.txt); exports of `7ddcf5a4`):
+
+| Test | the medicine test | `breaks.py`, 10 cases |
+|---|---|---|
+| `7ddcf5a4` | 10 passed | 9 of 10: the second `STATUS` line passes |
+| this commit | 10 passed | 10 of 10 (5.22 s) |
+
+`teams/01-data-a/tests/audit` with this commit: 290 passed; the one failure, the rollover test of `check_shard.py`, is the
+export's (no `.git`, so an empty `created_by`), not this file's.
+
 ## Speed and tests
 
 One laptop, CPU. Tests only; no pipeline code changes. Each run with an empty bytecode cache (a new `PYTHONPYCACHEPREFIX`

@@ -1,4 +1,4 @@
-"""Six deliberate breaks of the swap in audit/medicine_replacement_check.py, and two correct changes of the code-go report: the
+"""Seven deliberate breaks of the swap in audit/medicine_replacement_check.py, and two correct changes of the code-go report: the
 real-sheet test must fail on each break, and pass on the unbroken copy and on both report changes.
 
     python3 teams/01-data-a/jobs/logs/2026-12-15-medicine-test-fix/breaks.py      (from the repository root)
@@ -38,6 +38,7 @@ BREAKS = [
     ("a newline is added at the end of the sheet", CHECKER, END, '    return sheet + "\\n"\n\n\ndef run(', "fail"),
     ("the card keeps the new rule ID", CHECKER, NEW_ID, "    code = code", "fail"),
     ("a line is added to the report's code", CHECKER, RETURN, "    return code + 'garbage = 1\\n'\n\n\ndef swapped_sheet(", "fail"),
+    ("a second STATUS line is added to the card", CHECKER, RETURN, "    return code + 'STATUS = \"ADOPTED\"\\n'\n\n\ndef swapped_sheet(", "fail"),
     ("report change: DA-E4-011's STATUS is ADOPTED", REPORT, E4_STATUS, E4_STATUS.replace('"PROPOSAL"', '"ADOPTED"'), "pass"),
     ("report change: DA-A6-004's SPEC_PACKS is computed from a SCOPE", REPORT, A6_SPEC, A6_SPEC.replace(
         "SPEC_PACKS = {", 'SCOPE = {"DA-A6-001": frozenset({').replace("}\n", '})}\nSPEC_PACKS = SCOPE["DA-A6-001"]\n'), "pass"),

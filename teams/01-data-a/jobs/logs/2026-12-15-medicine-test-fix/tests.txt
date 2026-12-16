@@ -169,3 +169,18 @@ real 1.39
 user 1.15
 sys 0.21
 exit 0
+
+Commit 4 (review of 7ddcf5a4), exports of 7ddcf5a4 without .git:
+
+$ python3 -m pytest -q -p no:cacheprovider --tb=line teams/01-data-a/tests/audit/test_medicine_replacement_check.py
+7ddcf5a4: 10 passed in 0.34s
+this commit: 10 passed in 0.36s
+
+$ python3 -m pytest -q -p no:cacheprovider --tb=line teams/01-data-a/tests/audit
+this commit: 1 failed, 290 passed in 17.58s
+The one failure, test_check_shard.py::test_a_real_rollover_run_passes, is the export's: without .git the shard writer records an
+empty created_by, which check_shard.py fails. It is not this test file's; in a checkout it passes (291 passed above).
+
+The two new cases of test_the_card_check_finds_an_added_line_a_kept_id_a_kept_replaces_and_an_unswapped_card (a second
+STATUS and a second RULE_ID line), in 7ddcf5a4's test file with 7ddcf5a4's rest: 1 failed, 9 passed in 0.26s (AssertionError: STATUS = "ADOPTED").
+With this commit's rest: 10 passed (above).

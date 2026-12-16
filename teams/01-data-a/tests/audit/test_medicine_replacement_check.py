@@ -40,9 +40,12 @@ CARD_KEYS = ("REPLACES = ", "RULE_ID = ", "STATUS = ", "SPEC_PACKS = ")
 
 def card_problems(card, old, new):
     """What is wrong with `new`, the code the swap wrote into a card whose code was `old`, for the report card `card` (empty when
-    nothing is). Every line of the report's code is there, in order, except four: RULE_ID is the replaced rule's, STATUS is the
-    replaced card's, REPLACES is gone, and SPEC_PACKS is written out as the set the report card's gives."""
-    rest = lambda code: [l for l in code.splitlines() if not l.startswith(CARD_KEYS)]  # noqa: E731
+    nothing is). Every line of the report's code is there, in order, and the card lines in the same places, once each, with
+    their values changed: RULE_ID is the replaced rule's, STATUS is the replaced card's, REPLACES is gone, and SPEC_PACKS is
+    written out as the set the report card's gives. (A card line keeps its name in `rest`, so a second STATUS or RULE_ID line
+    is an extra line: value() reads only the first; smitasasindran's review.)"""
+    rest = lambda code: [next((k for k in CARD_KEYS if l.startswith(k)), l) for l in code.splitlines()  # noqa: E731
+                         if not l.startswith("REPLACES = ")]
     problems = [] if rest(new) == rest(card.code) else ["the code is not the report's"]
     if mrc.value(new, "RULE_ID") != card.old_id:
         problems.append(f"RULE_ID is {mrc.value(new, 'RULE_ID')}, not {card.old_id}")
@@ -123,6 +126,8 @@ def test_the_card_check_finds_an_added_line_a_kept_id_a_kept_replaces_and_an_uns
     assert card_problems(card, old, kept_id) == ["RULE_ID is DA-X-101, not DA-X-001"]
     assert card_problems(card, old, 'REPLACES = "DA-X-001"\n' + good) == ["the REPLACES line is still there"]
     assert card_problems(card, old, old) == ["the code is not the report's"]
+    for second in ('STATUS = "ADOPTED"', 'RULE_ID = "DA-X-101"'):  # a second card line: value() reads only the first
+        assert card_problems(card, old, good + second + "\n") == ["the code is not the report's"], second
 
 
 def test_the_swap_changes_only_the_two_blocks(cards):
