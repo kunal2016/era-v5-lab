@@ -1,14 +1,15 @@
-# with the fixed test file, in a checkout of main e4eb028a (with .git)
+# this branch, in its checkout (with .git)
 $ python3 -m pytest teams/01-data-a/tests/audit -q -rfE --tb=line -p no:cacheprovider
 ........................................................................ [ 24%]
 ........................................................................ [ 49%]
 ........................................................................ [ 74%]
 ........................................................................ [ 99%]
 .                                                                        [100%]
-289 passed in 18.72s
-real 19.40
-user 14.33
-sys 2.71
+289 passed in 26.64s
+real 28.00
+user 21.25
+sys 2.32
+exit 0
 
 $ python3 -m pytest teams/01-data-a/tests/audit/test_medicine_replacement_check.py -v --no-header --tb=line -p no:cacheprovider
 ============================= test session starts ==============================
@@ -23,11 +24,15 @@ teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_a_computed_
 teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_the_swap_changes_only_the_two_blocks PASSED [ 87%]
 teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_the_real_report_and_the_real_sheet PASSED [100%]
 
-============================== 8 passed in 0.26s ===============================
+============================== 8 passed in 3.33s ===============================
+real 4.29
+user 1.22
+sys 2.64
+exit 0
 
 # below: an export of main e4eb028a (no .git)
 
-# main e4eb028a, Data A audit tests (main's test file)
+# an export of main e4eb028a (no .git), main's test file
 $ python3 -m pytest teams/01-data-a/tests/audit -q -rfE --tb=line -p no:cacheprovider
 ........................................................................ [ 24%]
 ....................................................F................... [ 49%]
@@ -38,13 +43,13 @@ F                                                                        [100%]
 E   AssertionError: assert {'cleaning_pi...p1536 or C3)'} == {'cleaning_pi...p1536 or C3)'}
       
       Extra items in the left set:
-      'no empty or placeholder values'
       'created_by is a full git commit hash'
+      'no empty or placeholder values'
       Use -v to get more diff
 ----------------------------- Captured stdout call -----------------------------
 not_sharded heldout/pk-a/part-00000.parquet: heldout parts are not sharded with --split train
-written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 2.7 s, 399.6 MiB peak
-written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 2.5 s, 392.8 MiB peak
+written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 5.7 s, 435.1 MiB peak
+written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 5.7 s, 422.4 MiB peak
 {"written": 2, "empty": 0, "all_left_out": 0, "failed": 0, "skipped": 0, "not_sharded": 1, "truncated": 0, "shards": 6}
 ----------------------------- Captured stderr call -----------------------------
 clean: {"rows": 9, "by_split": {"train": 6, "heldout": 3}}
@@ -61,58 +66,19 @@ total                 9       0    0      9
 teams/01-data-a/tests/audit/test_check_shard.py:484: AssertionError: assert {'cleaning_pi...p1536 or C3)'} == {'cleaning_pi...p1536 or C3)'}
 E   assert 2 == 3
      +  where 2 = len(['@@', '@@'])
-     +    where ['@@', '@@'] = <function findall at 0x100b399e0>('^@@', '--- \n+++ \n@@ -918,8 +918,11 @@\n \n HOMO = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")\n ...head = _strip_head(t[:end])\n     if head != t[:end]:\n         head = head.lstrip("\\n")\n     new = head + t[end:]\n', re.MULTILINE)
-     +      where <function findall at 0x100b399e0> = re.findall
+     +    where ['@@', '@@'] = <function findall at 0x104a8d3a0>('^@@', '--- \n+++ \n@@ -918,8 +918,11 @@\n \n HOMO = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")\n ...head = _strip_head(t[:end])\n     if head != t[:end]:\n         head = head.lstrip("\\n")\n     new = head + t[end:]\n', re.MULTILINE)
+     +      where <function findall at 0x104a8d3a0> = re.findall
      +      and   re.MULTILINE = re.M
 teams/01-data-a/tests/audit/test_medicine_replacement_check.py:104: assert 2 == 3
 =========================== short test summary info ============================
 FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_real_rollover_run_passes
 FAILED teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_the_real_report_and_the_real_sheet
-2 failed, 287 passed in 18.92s
-real 19.79
-user 14.64
-sys 3.00
+2 failed, 287 passed in 31.61s
+real 33.19
+user 24.68
+sys 2.86
+exit 1
 
-# the same tree with the fixed test file
-$ python3 -m pytest teams/01-data-a/tests/audit -q -rfE --tb=line -p no:cacheprovider
-........................................................................ [ 24%]
-....................................................F................... [ 49%]
-........................................................................ [ 74%]
-........................................................................ [ 99%]
-.                                                                        [100%]
-=================================== FAILURES ===================================
-E   AssertionError: assert {'cleaning_pi...p1536 or C3)'} == {'cleaning_pi...p1536 or C3)'}
-      
-      Extra items in the left set:
-      'created_by is a full git commit hash'
-      'no empty or placeholder values'
-      Use -v to get more diff
------------------------------ Captured stdout call -----------------------------
-not_sharded heldout/pk-a/part-00000.parquet: heldout parts are not sharded with --split train
-written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 2.7 s, 398.0 MiB peak
-written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 2.5 s, 399.0 MiB peak
-{"written": 2, "empty": 0, "all_left_out": 0, "failed": 0, "skipped": 0, "not_sharded": 1, "truncated": 0, "shards": 6}
------------------------------ Captured stderr call -----------------------------
-clean: {"rows": 9, "by_split": {"train": 6, "heldout": 3}}
-overlap: {"documents_all": 9, "parts": 3, "files_sha256": {"overlap_matches.csv": "2b26eaeb1d9e99b9d3e1de7db4a246b6842c4a78e6dce1bb8cb29c874a0ce2cf", "overlap_docs.parquet": "be9991be37bf1bb251782ba76a0ef8516e7bda59893b6e8c9ce4ede9ba7a9307"}}
-dedup: {"remove_list_rows": 0, "removed": 0, "heldout_removed": 0, "groups": 0}
-apply: {"rows": 9, "removed": 0, "kept": 9, "kept_by_split": {"train": 6, "heldout": 3}}
-f2: {"rows": 9, "kept": 9, "dropped_by_f2": 0, "errors": 0, "by_split": {"train": {"rows": 6, "kept": 6, "dropped_by_f2": 0, "errors": 0}, "heldout": {"rows": 3, "kept": 3, "dropped_by_f2": 0, "errors": 0}}}
-survivor_loss: {"total": 0, "with_survivor": 0, "without_survivor": 0, "with_several_survivors": 0, "lost": 0, "partly_hit": 0, "untouched": 0, "survivors_dropped_by_f2": 0}
-ledger: {"rows": 9, "rows_cleaned": 9, "kept": 9, "dropped_by_clean": 0, "removed_by_dedup": 0, "dropped_by_f2": 0, "f2_error": 0}
-pack   split    cleaned  -dedup  -f2  final
-pk-a   train          6       0    0      6
-pk-a   heldout        3       0    0      3
-total                 9       0    0      9
-teams/01-data-a/tests/audit/test_check_shard.py:484: AssertionError: assert {'cleaning_pi...p1536 or C3)'} == {'cleaning_pi...p1536 or C3)'}
-=========================== short test summary info ============================
-FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_real_rollover_run_passes
-1 failed, 288 passed in 19.82s
-real 20.51
-user 15.24
-sys 3.01
-
-# main e4eb028a, the medicine test alone (main's test file)
 $ python3 -m pytest teams/01-data-a/tests/audit/test_medicine_replacement_check.py -v --no-header --tb=line -p no:cacheprovider
 ============================= test session starts ==============================
 collecting ... collected 8 items
@@ -129,15 +95,58 @@ teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_the_real_re
 =================================== FAILURES ===================================
 E   assert 2 == 3
      +  where 2 = len(['@@', '@@'])
-     +    where ['@@', '@@'] = <function findall at 0x1029f99e0>('^@@', '--- \n+++ \n@@ -918,8 +918,11 @@\n \n HOMO = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")\n \n+# A Go test file or a file under testdata/: its odd letters can be the point of the test, so the rule leaves it alone.\n TEST_FILE = re.compile(r"(?:^|/)testdata/|_test\\.go$")\n \n+# Only a Latin word with single, separate Cyrillic letters in it (a typo for a look-alike). A word with two Cyrillic letters in a row is\n+# real Cyrillic text stuck to a Latin character (`\\nИли`, `IP_сервера`, `%sПогода`) and is left alone.\n MIXED = re.compile(r"\\b(?=\\w*[A-Za-z])(?=\\w*[Ѐ-ӿ])(?!\\w*[Ѐ-ӿ]{2})\\w+\\b")\n \n CYRILLIC = re.compile("[\\u0400-\\u04ff]")  # the range MIXED asks for: every match holds one of these\n@@ -1978,13 +1981,57 @@\n def _is_licence(block):\n     return bool(LICENCE.search(block)) and block.count("\\n") >= 4\n \n+# The short Go header: a copyright line, then one licence sentence, in 2 or 3 `//` lines. Only that exact shape is removed;\n+# any extra words, a second sentence, or a first line that is not a copyright line keep the block.\n+COPYRIGHT = re.compile(r"(?i)(?:copyright|\\(c\\)|\\u00a9)\\b")\n+SENTENCE = re.compile(\n+    r"(?is)use of th... thousands of comment blocks.\n+    out, pos, before = [], 0, ""\n+    for m in BLOCK.finditer(head):\n+        gap = head[pos:m.start()]\n+        out.append(gap)\n+        if before is not None:\n+            before += gap\n+        block = m.group()\n+        if _is_licence(block) or (before is not None and _is_short_licence(block, before)):\n+            pass\n+        else:\n+            out.append(block)\n+            if before is not None:\n+                before += block\n+        if before is not None and len(before) > 2000:\n+            before = None\n+        pos = m.end()\n+    out.append(head[pos:])\n+    return "".join(out)\n+\n def medicine_e4(doc):\n     t = doc["text"]\n     if RESTRICTIVE.search("\\n".join(t.split("\\n")[:60])):\n         return ("drop", t)  # a restrictive licence: stripping the header would not make the code free to use\n     body = re.search(r"^(?:import|func|type|var|const)\\b", t, re.M)\n     end = body.start() if body else len(t)\n-    head = BLOCK.sub(lambda m: "" if _is_licence(m.group()) else m.group(), t[:end])\n+    head = _strip_head(t[:end])\n     if head != t[:end]:\n         head = head.lstrip("\\n")\n     new = head + t[end:]\n', re.MULTILINE)
-     +      where <function findall at 0x1029f99e0> = re.findall
+     +    where ['@@', '@@'] = <function findall at 0x104dcd3a0>('^@@', '--- \n+++ \n@@ -918,8 +918,11 @@\n \n HOMO = str.maketrans("аеорсухіјѕАВЕКМНОРСТХІЈЅ", "aeopcyxijsABEKMHOPCTXIJS")\n \n+# A Go test file or a file under testdata/: its odd letters can be the point of the test, so the rule leaves it alone.\n TEST_FILE = re.compile(r"(?:^|/)testdata/|_test\\.go$")\n \n+# Only a Latin word with single, separate Cyrillic letters in it (a typo for a look-alike). A word with two Cyrillic letters in a row is\n+# real Cyrillic text stuck to a Latin character (`\\nИли`, `IP_сервера`, `%sПогода`) and is left alone.\n MIXED = re.compile(r"\\b(?=\\w*[A-Za-z])(?=\\w*[Ѐ-ӿ])(?!\\w*[Ѐ-ӿ]{2})\\w+\\b")\n \n CYRILLIC = re.compile("[\\u0400-\\u04ff]")  # the range MIXED asks for: every match holds one of these\n@@ -1978,13 +1981,57 @@\n def _is_licence(block):\n     return bool(LICENCE.search(block)) and block.count("\\n") >= 4\n \n+# The short Go header: a copyright line, then one licence sentence, in 2 or 3 `//` lines. Only that exact shape is removed;\n+# any extra words, a second sentence, or a first line that is not a copyright line keep the block.\n+COPYRIGHT = re.compile(r"(?i)(?:copyright|\\(c\\)|\\u00a9)\\b")\n+SENTENCE = re.compile(\n+    r"(?is)use of th... thousands of comment blocks.\n+    out, pos, before = [], 0, ""\n+    for m in BLOCK.finditer(head):\n+        gap = head[pos:m.start()]\n+        out.append(gap)\n+        if before is not None:\n+            before += gap\n+        block = m.group()\n+        if _is_licence(block) or (before is not None and _is_short_licence(block, before)):\n+            pass\n+        else:\n+            out.append(block)\n+            if before is not None:\n+                before += block\n+        if before is not None and len(before) > 2000:\n+            before = None\n+        pos = m.end()\n+    out.append(head[pos:])\n+    return "".join(out)\n+\n def medicine_e4(doc):\n     t = doc["text"]\n     if RESTRICTIVE.search("\\n".join(t.split("\\n")[:60])):\n         return ("drop", t)  # a restrictive licence: stripping the header would not make the code free to use\n     body = re.search(r"^(?:import|func|type|var|const)\\b", t, re.M)\n     end = body.start() if body else len(t)\n-    head = BLOCK.sub(lambda m: "" if _is_licence(m.group()) else m.group(), t[:end])\n+    head = _strip_head(t[:end])\n     if head != t[:end]:\n         head = head.lstrip("\\n")\n     new = head + t[end:]\n', re.MULTILINE)
+     +      where <function findall at 0x104dcd3a0> = re.findall
      +      and   re.MULTILINE = re.M
 teams/01-data-a/tests/audit/test_medicine_replacement_check.py:104: assert 2 == 3
 =========================== short test summary info ============================
 FAILED teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_the_real_report_and_the_real_sheet
-========================= 1 failed, 7 passed in 0.38s ==========================
+========================= 1 failed, 7 passed in 0.52s ==========================
+real 1.57
+user 1.29
+sys 0.22
+exit 1
 
-# the same tree with the fixed test file
+# the same export with this branch's test file and code-go report
+$ python3 -m pytest teams/01-data-a/tests/audit -q -rfE --tb=line -p no:cacheprovider
+........................................................................ [ 24%]
+....................................................F................... [ 49%]
+........................................................................ [ 74%]
+........................................................................ [ 99%]
+.                                                                        [100%]
+=================================== FAILURES ===================================
+E   AssertionError: assert {'cleaning_pi...p1536 or C3)'} == {'cleaning_pi...p1536 or C3)'}
+      
+      Extra items in the left set:
+      'no empty or placeholder values'
+      'created_by is a full git commit hash'
+      Use -v to get more diff
+----------------------------- Captured stdout call -----------------------------
+not_sharded heldout/pk-a/part-00000.parquet: heldout parts are not sharded with --split train
+written  train/pk-a/part-00000.parquet: 3 shard(s), 3 docs, 58 tokens, 5.5 s, 430.0 MiB peak
+written  train/pk-a/part-00001.parquet: 3 shard(s), 3 docs, 58 tokens, 5.2 s, 445.1 MiB peak
+{"written": 2, "empty": 0, "all_left_out": 0, "failed": 0, "skipped": 0, "not_sharded": 1, "truncated": 0, "shards": 6}
+----------------------------- Captured stderr call -----------------------------
+clean: {"rows": 9, "by_split": {"train": 6, "heldout": 3}}
+overlap: {"documents_all": 9, "parts": 3, "files_sha256": {"overlap_matches.csv": "2b26eaeb1d9e99b9d3e1de7db4a246b6842c4a78e6dce1bb8cb29c874a0ce2cf", "overlap_docs.parquet": "be9991be37bf1bb251782ba76a0ef8516e7bda59893b6e8c9ce4ede9ba7a9307"}}
+dedup: {"remove_list_rows": 0, "removed": 0, "heldout_removed": 0, "groups": 0}
+apply: {"rows": 9, "removed": 0, "kept": 9, "kept_by_split": {"train": 6, "heldout": 3}}
+f2: {"rows": 9, "kept": 9, "dropped_by_f2": 0, "errors": 0, "by_split": {"train": {"rows": 6, "kept": 6, "dropped_by_f2": 0, "errors": 0}, "heldout": {"rows": 3, "kept": 3, "dropped_by_f2": 0, "errors": 0}}}
+survivor_loss: {"total": 0, "with_survivor": 0, "without_survivor": 0, "with_several_survivors": 0, "lost": 0, "partly_hit": 0, "untouched": 0, "survivors_dropped_by_f2": 0}
+ledger: {"rows": 9, "rows_cleaned": 9, "kept": 9, "dropped_by_clean": 0, "removed_by_dedup": 0, "dropped_by_f2": 0, "f2_error": 0}
+pack   split    cleaned  -dedup  -f2  final
+pk-a   train          6       0    0      6
+pk-a   heldout        3       0    0      3
+total                 9       0    0      9
+teams/01-data-a/tests/audit/test_check_shard.py:484: AssertionError: assert {'cleaning_pi...p1536 or C3)'} == {'cleaning_pi...p1536 or C3)'}
+=========================== short test summary info ============================
+FAILED teams/01-data-a/tests/audit/test_check_shard.py::test_a_real_rollover_run_passes
+1 failed, 288 passed in 26.50s
+real 28.07
+user 23.56
+sys 2.71
+exit 1
+
 $ python3 -m pytest teams/01-data-a/tests/audit/test_medicine_replacement_check.py -v --no-header --tb=line -p no:cacheprovider
 ============================= test session starts ==============================
 collecting ... collected 8 items
@@ -151,4 +160,8 @@ teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_a_computed_
 teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_the_swap_changes_only_the_two_blocks PASSED [ 87%]
 teams/01-data-a/tests/audit/test_medicine_replacement_check.py::test_the_real_report_and_the_real_sheet PASSED [100%]
 
-============================== 8 passed in 0.43s ===============================
+============================== 8 passed in 0.41s ===============================
+real 1.42
+user 1.17
+sys 0.21
+exit 0

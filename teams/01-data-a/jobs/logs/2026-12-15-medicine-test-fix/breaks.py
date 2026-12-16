@@ -1,9 +1,10 @@
-"""Five deliberate breaks of the swap in audit/medicine_replacement_check.py: the real-sheet test must fail on each, and pass on none.
+"""Six deliberate breaks of the swap in audit/medicine_replacement_check.py: the real-sheet test must fail on each, and pass on none.
 
     python3 teams/01-data-a/jobs/logs/2026-12-15-medicine-test-fix/breaks.py      (from the repository root)
 
 Each break is made in a copy of the files the test reads, in a temporary folder. The repository is not changed.
-Exit code 0 only when the unbroken copy passes and every break fails.
+Exit code 0 only when the unbroken copy passes and every break fails. A break counts as caught only when pytest exits 1 (a test
+failed); any other exit (an import error, no test collected) is reported as an error, not as a caught break.
 """
 import shutil
 import subprocess
@@ -19,6 +20,7 @@ COPY = [CHECKER, TEST, TEAM / "spec_v1_1" / "sheets" / "specv1_1.md", *sorted((T
 END = "    return sheet\n\n\ndef run("
 LOOP = "    for card in cards:\n        m = sheet_block(sheet, card.old_id)"
 SWAP = "        sheet = sheet[:m.start(1)] + in_place(card, m.group(1)) + sheet[m.end(1):]"
+RETURN = "    return code\n\n\ndef swapped_sheet("
 NEW_ID = "    code = code.replace(f'RULE_ID = \"{card.new_id}\"', f'RULE_ID = \"{card.old_id}\"', 1)"
 BREAKS = [
     ("none (control)", None, None, "pass"),
@@ -28,6 +30,7 @@ BREAKS = [
      '        sheet = sheet[:m.end(0)] + "\\n" + in_place(card, m.group(1)) + sheet[m.end(0):]', "fail"),
     ("a newline is added at the end of the sheet", END, '    return sheet + "\\n"\n\n\ndef run(', "fail"),
     ("the card keeps the new rule ID", NEW_ID, "    code = code", "fail"),
+    ("a line is added to the report's code", RETURN, "    return code + 'garbage = 1\\n'\n\n\ndef swapped_sheet(", "fail"),
 ]
 
 
@@ -46,7 +49,8 @@ def run_one(old, new):
                            cwd=tmp, capture_output=True, text=True)
         out = r.stdout.splitlines()
         why = next((l.strip() for l in out if l.startswith(">")), "")
-        return ("pass" if r.returncode == 0 else "fail"), (out[-1] if out else r.stderr.strip()), why
+        got = {0: "pass", 1: "fail"}.get(r.returncode, f"error (pytest exit {r.returncode})")
+        return got, (out[-1] if out else r.stderr.strip()), why
 
 
 def main():

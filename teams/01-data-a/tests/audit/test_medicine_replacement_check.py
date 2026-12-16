@@ -108,6 +108,11 @@ def test_the_real_report_and_the_real_sheet():
 
     # Checked byte for byte, not by counting diff hunks: the count depends on how far apart the changes inside a card are.
     assert outside(after) == outside(sheet), "the swap changed the sheet outside the code of the two cards"
-    same = [c.old_id for c in cards if mrc.sheet_block(after, c.old_id).group(1) == mrc.sheet_block(sheet, c.old_id).group(1)]
-    assert not same, f"the swap left these cards as they were: {same}"
+    # Each card holds the report's code, with the replaced rule's ID and STATUS and without the REPLACES line. "The card changed"
+    # is not enough: a swap that adds a line to the report's code changes the card too.
+    for c in cards:
+        old, new = (mrc.sheet_block(s, c.old_id).group(1) for s in (sheet, after))
+        expected = c.code.replace(f'REPLACES = "{c.old_id}"\n', "").replace(f'RULE_ID = "{c.new_id}"', f'RULE_ID = "{c.old_id}"')
+        expected = expected.replace('STATUS = "PROPOSAL"', f'STATUS = "{mrc.value(old, "STATUS")}"')
+        assert new == expected, f"{c.old_id}: the card does not hold the report's code"
     assert after.count('RULE_ID = "DA-A6-001"') == sheet.count('RULE_ID = "DA-A6-001"')  # the ID is kept, not duplicated
