@@ -459,6 +459,8 @@ REQUIRED_ATTRS = {
     "tokyotech-llm/swallow-code-v2": ("path", "language", "license_type", "detected_licenses", "repo_name", "source_parent"),
     "nvidia/Nemotron-Pretraining-Code-v2": ("language", "seed_source"),
     "OpenCoder-LLM/opc-annealing-corpus": ("lang",),
+    "bigcode/starcoderdata": ("max_stars_repo_name", "max_stars_repo_path", "source_parent"),
+    "bigcode/commitpackft": ("license", "repos", "new_file"),
 }
 
 

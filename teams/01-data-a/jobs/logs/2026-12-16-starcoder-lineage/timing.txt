@@ -1,0 +1,20 @@
+shard_writer.source_lineage, 1,000,000 documents per shape, best of 3; main 33f1b039 and this branch alternating, twice.
+
+$ python3 -I -B teams/01-data-a/jobs/logs/2026-12-16-starcoder-lineage/timing_source_lineage.py
+
+== main
+starcoderdata: 1000000 docs, best of 3 5.17 s (5.17 us a doc); with source_attrs: 0
+stack-v3-train: 1000000 docs, best of 3 11.96 s (11.96 us a doc); with source_attrs: 1000000
+swallow-code-v2: 1000000 docs, best of 3 10.35 s (10.35 us a doc); with source_attrs: 1000000
+== this branch
+starcoderdata: 1000000 docs, best of 3 8.56 s (8.56 us a doc); with source_attrs: 1000000
+stack-v3-train: 1000000 docs, best of 3 12.38 s (12.38 us a doc); with source_attrs: 1000000
+swallow-code-v2: 1000000 docs, best of 3 10.97 s (10.97 us a doc); with source_attrs: 1000000
+== main
+starcoderdata: 1000000 docs, best of 3 5.17 s (5.17 us a doc); with source_attrs: 0
+stack-v3-train: 1000000 docs, best of 3 11.89 s (11.89 us a doc); with source_attrs: 1000000
+swallow-code-v2: 1000000 docs, best of 3 10.54 s (10.54 us a doc); with source_attrs: 1000000
+== this branch
+starcoderdata: 1000000 docs, best of 3 8.42 s (8.42 us a doc); with source_attrs: 1000000
+stack-v3-train: 1000000 docs, best of 3 12.27 s (12.27 us a doc); with source_attrs: 1000000
+swallow-code-v2: 1000000 docs, best of 3 10.71 s (10.71 us a doc); with source_attrs: 1000000
