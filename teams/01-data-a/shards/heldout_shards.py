@@ -29,12 +29,16 @@ Output, in --out (a new or empty folder):
       (heldout_input, heldout_input_sha256, heldout_docs: the documents in the whole set) and the dictionary, its tokenizer and
       the encoder by sha256. capability_lane and language are --lane and --language (default heldout and mixed): Team 6's
       read_shards (dataio/mixture/shards.py), which the trainer reads shards through, refuses a manifest without them. heldout is
-      not one of the training lanes (pack_table.LANES), so a mix that selects by lane never takes the held-out set. Each manifest
+      not one of the training lanes (pack_table.LANES), so a mix that selects by lane never takes the held-out set. created_by is
+      the commit of the code that writes the shards: --script-commit, or else this git checkout's HEAD, as stream_v1.py pins it
+      in its done markers. Without either (an unpacked worker bundle has no .git), or with tracked files changed and not
+      committed, the run stops before it reads the set: the shard auditors fail a shard without that commit. Each manifest
       is written last for its shard.
   heldout_manifests.json   the set's manifest list, [{"path": <manifest>, "sha256": ...}] in shard order: the --manifest-list
       format of Team 9's shard contract (val_bpb/shard_contract.py). Written after every shard, so a set without it is incomplete.
 <set> is --set-id, by default the input's name without .jsonl; it is also the manifests' pack_id and dataset_version. Shards
-roll over at --tokens, as in shard_writer.py; a document is never split. Needs numpy, pyarrow, tokenizers and torch (shard_writer.py's imports).
+roll over at --tokens (at most 2^26, the most the shard auditors take in a shard of more than one document), as in
+shard_writer.py; a document is never split. Needs numpy, pyarrow, tokenizers and torch (shard_writer.py's imports).
 """
 import argparse
 import json
@@ -61,6 +65,8 @@ from dataio.loader import HEADER_BYTES, open_shard  # noqa: E402
 
 SPLIT = "validation"
 MANIFEST_LIST = "heldout_manifests.json"
+MAX_TOKENS = 2 ** 26  # audit/check_shard.py and check_dictionary_shard.py fail a shard of more tokens and more than one document
+HEX40 = re.compile(r"[0-9a-f]{40}")
 REASONS = ("secret", "empty", "oversize", "special", "roundtrip")  # shard_writer.LEFT_OUT's reasons, here each a reason to stop
 MAX_INPUT_BYTES = 1 << 30  # the whole set is read in one block and held in memory
 SHOWN = 20  # ids named per reason in the message; the rest are counted
@@ -84,6 +90,29 @@ class Stages:
 
     def line(self):
         return "stages: " + " | ".join(f"{n} {s:.2f} s" for n, s in self.rows) + f" | total {sum(s for _, s in self.rows):.2f} s"
+
+
+def script_commit_of(folder):
+    """(the commit of the git checkout that holds `folder`, None) for each manifest's created_by, as stream_v1.script_commit_of;
+    (None, why) when it is not a git checkout, git is not installed, or a tracked file has changes that are not committed (the
+    commit would not name the code that runs)."""
+    def git(*args):
+        try:
+            r = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
+        except OSError:
+            return None, "git is not installed"
+        return (r.stdout.strip(), None) if r.returncode == 0 else (None, f"git {args[0]} failed in {folder} ({r.stderr.strip()[:160]})")
+    head, why = git("rev-parse", "HEAD")
+    if head is None:
+        return None, why
+    changed, why = git("status", "--porcelain", "--untracked-files=no")
+    if changed is None:
+        return None, why
+    if changed:
+        lines = changed.splitlines()
+        return None, (f"{len(lines)} tracked file(s) have changes that are not committed (first: {lines[0].strip()}), so commit "
+                      f"{head[:12]} is not the code that runs")
+    return head, None
 
 
 def read_set(path):
@@ -245,7 +274,10 @@ def main(argv=None):
     sw.add_spec_arguments(ap)
     ap.add_argument("--max-doc-bytes", type=int, default=sw.DEFAULT_MAX_DOC_BYTES, help="a document of more UTF-8 bytes stops the run")
     ap.add_argument("--encode-timeout", type=float, default=sw.DEFAULT_ENCODE_TIMEOUT, help="seconds one encoder batch may take")
-    ap.add_argument("--tokens", type=int, default=2 ** 26, help="fill each shard up to this many tokens, then roll over")
+    ap.add_argument("--tokens", type=int, default=MAX_TOKENS, help="fill each shard up to this many tokens, then roll over (at most 2^26)")
+    ap.add_argument("--script-commit", help="the commit of the code that runs (40 hex), each manifest's created_by (default: this git "
+                    "checkout's HEAD; refused when a tracked file has changes that are not committed). Give it where there is no .git, "
+                    "as in an unpacked worker bundle")
     ap.add_argument("--out", type=Path, required=True, help="a new or empty folder")
     a = ap.parse_args(argv)
     stages = Stages()
@@ -258,8 +290,17 @@ def main(argv=None):
             fail(f"{name} {value!r} must be letters, digits, '_', '.' or '-', starting with a letter or digit")
     if a.out.exists() and (not a.out.is_dir() or any(a.out.iterdir())):
         fail(f"--out {a.out} is not empty: give a new folder")
-    if a.tokens < 2 or a.max_doc_bytes < 1:
-        fail("--tokens must be at least 2 and --max-doc-bytes at least 1")
+    if not 2 <= a.tokens <= MAX_TOKENS or a.max_doc_bytes < 1:
+        fail(f"--tokens must be 2 to 2^26 ({MAX_TOKENS:,}) and --max-doc-bytes at least 1: the shard auditors fail a shard of more "
+             "than 2^26 tokens and more than one document")
+    commit = a.script_commit
+    if commit is None:
+        commit, why = script_commit_of(sw.REPO)
+        if commit is None:
+            fail(f"{why}: each manifest's created_by is the commit of the code that writes it, and the shard auditors fail a shard "
+                 "without one. Give --script-commit <40 hex> (an unpacked worker bundle has no .git)")
+    if not HEX40.fullmatch(commit):
+        fail(f"--script-commit {commit!r} is not a 40-character lowercase hex commit")
     if not a.input.is_file():
         fail(f"--input {a.input} is not a file")
     input_sha = sw.sha(a.input)
@@ -320,7 +361,6 @@ def main(argv=None):
     n_bytes = pc.binary_length(pa.array(normed, type=pa.large_string())).to_numpy().astype(np.int64)
     meta = pa.table({"doc_id": ids, "input_row": pa.array(np.arange(len(counts), dtype=np.int64)), "n_tokens": pa.array(counts),
                      "n_chars": pa.array(n_chars), "n_bytes": pa.array(n_bytes), "n_raw_bytes": pa.array(raw_bytes)})
-    commit = subprocess.run(["git", "-C", str(sw.REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     ctx = {"spec": spec, "set_id": set_id, "dictionary_sha256": dic.sha, "tokenizer_sha256": sw.sha(dic.tokenizer_path),
            "encoder_sha256": enc_sha, "input_sha256": input_sha, "docs": len(counts), "commit": commit}
     a.out.mkdir(parents=True, exist_ok=True)

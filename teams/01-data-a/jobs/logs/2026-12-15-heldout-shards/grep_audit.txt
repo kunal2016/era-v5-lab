@@ -68,3 +68,19 @@ teams/01-data-a/shards/tests/test_heldout_shards.py:272:    want = [json.loads(l
 teams/01-data-a/shards/tests/test_heldout_shards.py:273:    assert ids.to_pylist() == [d["id"] for d in want] and texts.to_pylist() == [d["text"] for d in want]
 teams/01-data-a/shards/tests/test_heldout_shards.py:274:    sums = dict(line.split()[::-1] for line in (HELDOUT / "SHA256SUMS").read_text(encoding="utf-8").splitlines())
 
+
+Commit 3 (16 Dec): the 46 lines it adds to teams/01-data-a/shards/heldout_shards.py (diff of 1fc069a0 and commit 3).
+
+$ grep -nE '\.item\(\)|\.cpu\(\)|\.tolist\(\)|\.numpy\(\)|nonzero|torch\.unique|masked_select|synchronize|empty_cache' (added lines)
+no hits
+
+$ grep -nE 'for .* in range\(.*(expert|n_exp|num_exp|seq|T\b|tok|batch|B\b)' (added lines)
+no hits
+
+$ grep -nE 'for .* in .*(experts|tokens|rows|docs|documents)' (added lines)
+no hits
+
+$ grep -nE '\bfor\b|\bwhile\b' (added lines)
+10:    """(the commit of the git checkout that holds `folder`, None) for each manifest's created_by, as stream_v1.script_commit_of;
+
+The one hit is the word "for" in a docstring: the commit is looked up once a run, with two git commands.

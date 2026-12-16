@@ -125,13 +125,36 @@ The run with the final dictionary, on a host with the worker bundle's dictionary
         --byte-table <BYTE_TABLE_DIR> --byte-table-sha256 <BYTE_TABLE_SHA256> \
         --vocab-size 1287967 --eos-id 130822 \
         --tokenizer-sha256 12940ddad79d98e00068bdf351dbc34f73f44f40104ffba75be372df45189584 \
-        --special-start 130725 --special-end 131072 --rt-check --out <new folder>
+        --special-start 130725 --special-end 131072 --rt-check \
+        --script-commit <the commit the bundle was built from> --out <new folder>
+
+The bundle has no `.git`, so `--script-commit` names the commit (each manifest's `created_by`), as for `stream_v1.py`. In a
+git checkout with no uncommitted changes to tracked files, leave it out: the checkout's HEAD is used.
+
+## Commit 3 (16 Dec): the commit each shard names, and `--tokens` within 2^26
+
+Each manifest's `created_by` came from `git rev-parse HEAD` with its exit code unread, so outside a git checkout (an unpacked
+worker bundle) it was `""`, and the shard auditors fail a shard without a full commit hash (the review of #2227, which makes
+`check_dictionary_shard.py` audit these shards). `--tokens` took any value from 2, while the auditors fail a shard of more
+than 2^26 tokens and more than one document.
+
+- `--script-commit <40 hex>` is `created_by`; without it, the checkout's HEAD, refused when a tracked file has changes that are
+  not committed (`script_commit_of`, as `stream_v1.py`'s). Without either, the run stops before it reads the set.
+- `--tokens` is 2 to 2^26; the default stays 2^26. A shard written from a git checkout is the same as before.
+- The tests' `argv()` gives `--script-commit`, so they do not depend on the checkout's git state; 7 new cases.
+
+| Run (copies of `1fc069a0` without `.git`) | `1fc069a0` | commit 3 |
+|---|---|---|
+| `test_heldout_shards.py` ([`tests.txt`](tests.txt)) | 35 failed, 1 passed (no `--script-commit`) | 36 passed |
+| with #2227's auditor: its held-out tests and the dictionary auditor tests | | 92 passed |
+| `heldout_v1.jsonl`, stand-in, no `--script-commit` ([`e2e_commit3.log`](e2e_commit3.log)) | exit 0, `created_by: ""` | exit 1 before it reads the set, naming `--script-commit` |
+| the same with `--script-commit`, twice | | exit 0, 3.48 s and 3.23 s (script stages 2.13 s, 1.89 s); `created_by` the commit; `stand_in.py check` and #2227's auditor pass (42 PASS, 0 FAIL; set 4 PASS) |
 
 ## Not covered
 
-- Not run with the final dictionary and encoder. The encoder runs on Linux x86-64 only, and its dictionary archive is fetched
-  (`pipeline/worker_bootstrap_top1m.sh`), not in the repository. TSAI's hold of 8 Dec stops downloads. The stand-in's
-  normalizer is NFC only; the real run applies the dictionary's own p1536 normalizer, and the round-trip check covers it.
+- The run with the final dictionary and encoder is smitasasindran's (16 Dec, #2107's comment and #2216's
+  `evidence/14b-heldout-v1.txt`), from a git checkout. The stand-in's normalizer is NFC only; the real run applies the
+  dictionary's own p1536 normalizer, and the round-trip check covers it.
 - `audit/check_shard.py` and `shards/verify_shards.py` check a pipeline run's shards: its cleaning record, quality report and
   pack fields, which a held-out set does not have. These shards are checked against Team 9's shard contract and Team 6's
   `read_shards` instead.

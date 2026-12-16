@@ -13,6 +13,8 @@ named with its reason, and nothing is written. The dictionary, byte table and en
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import sys
 import unicodedata
 from pathlib import Path
@@ -36,6 +38,7 @@ from dataio.mixture.shards import doc_tables, read_shards  # noqa: E402  (Team 6
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake encoder is a shell script here")
 HELDOUT = REPO / "teams" / "05-architecture" / "heldout_v1" / "data"
+COMMIT = "c" * 40  # --script-commit in every run here, so a test does not depend on this checkout's git state
 DOCS = [("h-000", " w1 w2 w5"), ("h-001", "<EMAIL> w3 <PHONE>"), ("h-002", "The tide rises twice a day.\nSecond line, with café."),
         ("h-003", "café w4"), ("h-004", " w1"), ("h-005", "ಕನ್ನಡ ಪಠ್ಯ, ଓଡ଼ିଆ")]  # h-003: NFD input, NFC output
 
@@ -65,8 +68,9 @@ def write_set(folder, docs=DOCS, lines=None):
     return path
 
 
-def argv(dic, path, out, *, input_sha=None, extra=()):
-    return ["--input", str(path), "--input-sha256", input_sha or sha(path),
+def argv(dic, path, out, *, input_sha=None, extra=(), commit=COMMIT):
+    """heldout_shards.py's arguments for the stand-in; commit None leaves --script-commit out (the checkout's HEAD)."""
+    return ["--input", str(path), "--input-sha256", input_sha or sha(path), *(["--script-commit", commit] if commit else []),
             "--dictionary", str(dic.package), "--encoder", str(dic.program), "--threads", "2",
             "--byte-table", str(dic.byte_table), "--byte-table-sha256", dic.pin,
             "--vocab-size", str(len(dic.rows)), "--eos-id", str(dic.eos_id), "--tokenizer-sha256", dic.dictionary_sha256,
@@ -219,6 +223,58 @@ def test_every_document_that_stops_the_run_is_named(tmp_path, dic):
 
 
 # --- inputs that are refused before any encoding
+
+
+def test_the_commit_given_is_each_manifests_created_by(tmp_path, dic):
+    path, out = write_set(tmp_path), tmp_path / "out"
+    hs.main(argv(dic, path, out, extra=["--tokens", "80"]))
+    manifests, _ = shards_of(out)
+    assert len(manifests) > 1 and {m["created_by"] for m in manifests} == {COMMIT}
+
+
+def test_without_a_commit_the_run_stops_before_it_writes(tmp_path, dic, monkeypatch):
+    """No --script-commit and no git checkout (an unpacked worker bundle has no .git): the shard auditors would fail every shard."""
+    monkeypatch.setattr(hs, "script_commit_of", lambda folder: (None, f"git rev-parse failed in {folder} (not a git repository)"))
+    path, out = write_set(tmp_path), tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        hs.main(argv(dic, path, out, commit=None))
+    assert "not a git repository" in str(e.value) and "--script-commit" in str(e.value) and not out.exists()
+
+
+@pytest.mark.parametrize("commit", ["abc123", "C" * 40, "g" * 40])
+def test_a_commit_that_is_not_40_lowercase_hex_is_refused(tmp_path, dic, commit):
+    path, out = write_set(tmp_path), tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        hs.main(argv(dic, path, out, commit=commit))
+    assert "not a 40-character lowercase hex commit" in str(e.value) and not out.exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_the_commit_of_a_checkout_is_its_head_unless_a_tracked_file_changed(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"]):
+        subprocess.run(["git", "-C", str(repo), *args], check=True)
+    (repo / "f.txt").write_text("a\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "f.txt"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a"], check=True)
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    assert hs.script_commit_of(repo) == (head, None)
+    (repo / "new.txt").write_text("b\n", encoding="utf-8")  # an untracked file does not count, as in stream_v1.py
+    assert hs.script_commit_of(repo) == (head, None)
+    (repo / "f.txt").write_text("changed\n", encoding="utf-8")
+    commit, why = hs.script_commit_of(repo)
+    assert commit is None and "not committed" in why and "f.txt" in why
+    commit, why = hs.script_commit_of(tmp_path / "not-a-checkout")
+    assert commit is None and "failed" in why
+
+
+def test_more_than_2_26_tokens_a_shard_is_refused(tmp_path, dic):
+    """The shard auditors fail a shard of more than 2^26 tokens and more than one document."""
+    path, out = write_set(tmp_path), tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        hs.main(argv(dic, path, out, extra=["--tokens", str(hs.MAX_TOKENS + 1)]))
+    assert "--tokens must be 2 to 2^26" in str(e.value) and not out.exists()
 
 
 def test_another_input_file_is_refused(tmp_path, dic):
