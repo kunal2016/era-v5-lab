@@ -28,9 +28,15 @@ the sheet both pass, because each adds the third hunk it counts (`breaks.txt`).
 The hunk count is replaced by two checks, each with a message that says what went wrong:
 
 - the sheet with the code of the two cards cut out is the same before and after the swap, byte for byte;
-- each of the two cards holds the report's code, with the replaced rule's ID and STATUS and without the `REPLACES` line (a
-  failure names the card). A check that the card only changed would pass a swap that adds a line to the report's code, and would
-  fail once the sheet already holds a medicine in full.
+- each of the two cards holds the report's code (`card_problems`): every line of it, in order, except four. `RULE_ID` is the
+  replaced rule's, `STATUS` is the replaced card's, the `REPLACES` line is gone, and `SPEC_PACKS` holds the report card's set,
+  written out. A failure names the card and what is wrong.
+
+A check that the card only changed would pass a swap that adds a line to the report's code, and would fail once the sheet
+already holds a medicine in full. A check against an expected copy built with the checker's own replacements would fail on a
+correct report: a card whose `STATUS` is not `PROPOSAL`, or whose `SPEC_PACKS` is computed from a `SCOPE`. Two more tests, on
+the made-up cards, check `card_problems` itself: it takes a computed `SPEC_PACKS` and a `STATUS` of `ADOPTED`, and it finds an
+added line, a kept new ID, a kept `REPLACES` line and an unswapped card.
 
 `import re` is dropped (it was used only by the count). The sheet and the checker are not changed. A separate commit
 (`31706fd6`) updates the text of the code-go report: `DA-A6-004` is marked as adopted through #767. Its code blocks, which
@@ -41,9 +47,21 @@ the tests read, are unchanged.
 | File | What |
 |---|---|
 | `history.txt` | main's test and this branch's, on the files of `57557cc6`, `cbbd2664` and `e4eb028a` |
-| `breaks.py`, `breaks.txt` | six deliberate breaks of the swap, each in a temporary copy, plus the unbroken copy; a break counts as caught only when pytest exits 1. This branch's test gives 7 of 7 as expected (checkout and export); the test as first proposed here (`32968cf0`) 6 of 7, as it passes a line added to the report's code. Main's test gives 4 of 7, but it fails the unbroken copy too, so its failures show nothing; it passes two breaks |
+| `breaks.py`, `breaks.txt` | the unbroken copy, six deliberate breaks of the swap and two correct changes of the code-go report, each in a temporary copy; a break counts as caught only when pytest exits 1. For each failure the log gives the line of the test that failed and the message it reported |
 | `tests.txt` | `teams/01-data-a/tests/audit` and the medicine test alone (verbose): the fix in a checkout, then main and the fix in an export |
 | `grep_audit.txt` | the speed rule's static grep on the changed file |
+
+`breaks.py`, by version of the test (9 cases: the unbroken copy and the two report changes must pass, the six breaks fail):
+
+| Test | As expected | Wrong on |
+|---|---|---|
+| this branch (checkout and export) | 9 of 9 | none |
+| `2a3d2f6b` (the card against an expected copy) | 7 of 9 | both report changes fail |
+| `32968cf0` (the card only changed) | 8 of 9 | a line added to the report's code passes |
+| main (the hunk count) | 5 of 9 | fails the unbroken copy and the `STATUS` change; passes a changed heading and an added newline |
+
+Main's row is the count of hunks, so it tells nothing about the breaks it fails. It passes the computed `SPEC_PACKS` only
+because the added `SCOPE` line makes a third hunk.
 
 ## Speed and tests
 
@@ -53,16 +71,16 @@ branch's test file and code-go report; the fix is also run in a checkout of this
 
 | Run | main (export) | with the fix (export) | with the fix (checkout) |
 |---|---|---|---|
-| `python3 -m pytest teams/01-data-a/tests/audit -q -rfE --tb=line -p no:cacheprovider` | 2 failed, 287 passed in 31.61 s | 1 failed, 288 passed in 26.50 s | 289 passed in 26.64 s |
-| the medicine test alone | 1 failed, 7 passed in 0.52 s | 8 passed in 0.41 s | 8 passed in 3.33 s |
-| `python3 teams/01-data-a/jobs/logs/2026-12-15-medicine-test-fix/breaks.py` | 4 of 7 as expected, exit 1, 9.21 s | 7 of 7 as expected, exit 0, 12.07 s | 7 of 7 as expected, exit 0, 9.66 s |
+| `python3 -m pytest teams/01-data-a/tests/audit -q -rfE --tb=line -p no:cacheprovider` | 2 failed, 287 passed in 27.37 s | 1 failed, 290 passed in 24.22 s | 291 passed in 31.49 s |
+| the medicine test alone | 1 failed, 7 passed in 0.50 s | 10 passed in 0.41 s | 10 passed in 0.45 s |
+| `python3 teams/01-data-a/jobs/logs/2026-12-15-medicine-test-fix/breaks.py` | 5 of 9 as expected, exit 1, 12.25 s | 9 of 9 as expected, exit 0, 10.96 s | 9 of 9 as expected, exit 0, 11.11 s |
 
-The differences in time are run-to-run noise. The checkout's medicine test alone took 3.33 s, but its user CPU time (1.22 s)
-is the export's (1.17 s); the rest is system time (2.64 s). The change adds no measurable time.
+The differences in time are run-to-run noise: the audit tests used 22.4 to 22.6 s of user CPU time in all three. The change
+adds no measurable time.
 
 The export's other failure, `test_check_shard.py::test_a_real_rollover_run_passes`, is the same on main and with the fix: its
 manifest check reports `created_by is a full git commit hash` and `no empty or placeholder values`, as the export has no `.git`.
 It passes in the checkout.
 
-No Python loop over rows, documents or tokens: the new loops run over the report's two cards and over the sheet before and after
-the swap, inside the test. No GPU code, so there is no CUDA sync check.
+No Python loop over rows, documents or tokens: the new loops run over a card's lines, the report's two cards, the made-up
+cards, and the sheet before and after the swap, inside the test. No GPU code, so there is no CUDA sync check.
