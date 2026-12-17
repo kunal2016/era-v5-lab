@@ -64,6 +64,11 @@ for f in sorted(a.input.glob("*/*/*.parquet")):
         counts["written"] += 1
         counts["shards"] += len(sids)
         counts["truncated"] += cut
+count = os.environ.get("FAKE_SHARDS_COUNT")  # "missing": a summary without counts.shards; a number: that count instead
+if count == "missing":
+    del counts["shards"]
+elif count:
+    counts["shards"] = int(count)
 manifest = json.loads(a.manifest.read_text(encoding="utf-8"))
 (a.out / "args.json").write_text(json.dumps({"tokens": a.tokens, "packs": a.pack, "any_tokenizer": a.any_tokenizer, "dataset_version": a.dataset_version, "workers": a.workers,
                                              "pack_table": str(a.pack_table), "vocab_size": a.vocab_size, "eos_id": a.eos_id,
