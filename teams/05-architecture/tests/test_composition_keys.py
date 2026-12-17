@@ -6,6 +6,7 @@ loader here has MixtureLoader's composition interface (composition, tables, supp
 `RealLoaderTests` runs it on Team 6's real loader when G6_MIXTURE_CONFIG names a config.
 """
 
+import inspect
 import itertools
 import json
 import os
@@ -42,9 +43,11 @@ class CompositionLoader(StandInLoader):
     def __init__(self, rows, seq_len):
         super().__init__(rows, seq_len)
         self.calls = []
+        self.hashes = []   # the hashes= argument of each composition() call
 
-    def composition(self, n, sha=None, batch=None, rows_sha=None, by_bytes=None):
+    def composition(self, n, sha=None, batch=None, rows_sha=None, by_bytes=None, hashes=True):
         self.calls.append((n, batch))
+        self.hashes.append(hashes)
         by_pack = tokens_of(n)
         return {"batch": n, "tokens": sum(by_pack.values()), "by_pack": by_pack,
                 "by_pack_bytes": {p: 3 * t if p.startswith("ind-") else t for p, t in by_pack.items()}}
@@ -75,6 +78,26 @@ class CompositionRowTests(unittest.TestCase):
         self.assertAlmostEqual(row["lane_share_bytes"]["indic"], 240 / 1200)
         self.assertEqual(row["data_tokens_seen"], 1000.0)
         self.assertNotIn("_batch_counts", row)
+
+    def test_the_keys_ask_the_loader_for_no_hashes(self):
+        # Team 1's task 8 (#2039): the keys read only by_pack and by_pack_bytes, so the per-step call asks Team 6's
+        # loader for no rows_sha256 / batch_sha256 and the batch is not hashed for them, with the composition log off too.
+        loader = CompositionLoader(2, 8)
+        stream = mixture_source.MixtureStream(loader, 2, 8)
+        for _ in range(2):
+            stream.next("cpu")
+            stream.composition_row()
+        self.assertEqual(loader.hashes, [False, False])
+
+    def test_teams_6_loader_takes_the_hashes_argument(self):
+        # The stand-in's composition() matches MixtureLoader's: hashes is a parameter there, on by default (#2039), so
+        # composition_row's call does not fail on the real loader.
+        if str(mixture_source.TEAM6) not in sys.path:
+            sys.path.insert(0, str(mixture_source.TEAM6))
+        from dataio.mixture import MixtureLoader
+        parameter = inspect.signature(MixtureLoader.composition).parameters.get("hashes")
+        self.assertIsNotNone(parameter)
+        self.assertIs(parameter.default, True)
 
     def test_data_tokens_seen_grows_by_each_batch(self):
         stream = mixture_source.MixtureStream(CompositionLoader(2, 8), 2, 8)
