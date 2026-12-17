@@ -43,4 +43,4 @@ Thresholds: code 0.5, code-adjacent 0.6, english 0.6, indic 0.6, math 0.8, scien
 | math | 46,637 | 293.7 | 337.4 | 31.8 | 127.3 | 0.54 |
 | science | 6,074 | 180.1 | 199.7 | 16.2 | 51.5 | 0.38 |
 
-LSH: 229,236 candidates (10.8 s). Sign wall 1.1 s, total wall 52.4 s.
+LSH: 229,236 candidates (10.8 s). Sign wall 1.1 s, total wall 52.4 s: a rerun on the stored signatures (`reload_s` 15.2 in the JSON), not the pass's wall time.

@@ -22,7 +22,9 @@ Machine for every number: one 16-CPU machine (WSL). IDs, counts and timings only
 - **MinHash, LSH, Jaccard:** main's `dedup/minhash_overlap.py` (`hash_params`, `signature`, `band_pairs`,
   `exact_jaccard`), 128 hashes, 32 bands x 4, seed 20261122, max bucket 2000. Only the shingles differ from v1.
 - **Reference:** v1's overlap run on the cleaned tokenizer sample v0 (`overlap_tsai`): 1,416,236 documents, 38 packs,
-  33,014 stored pairs (word Jaccard >= 0.5) and its duplicate decisions (`overlap_matches.csv`: H1 98, H2 2,612).
+  33,016 stored pairs (word Jaccard >= 0.5) and its duplicate decisions (`overlap_matches.csv`: H1 98, H2 2,613). This
+  sample reaches 33,014 of the pairs and 2,612 of the H2 matches: 2 pairs and 1 match have a document outside it
+  (`pairs_skipped_doc_not_in_sample`, `v1_match_documents_not_in_sample` in the summaries).
 - **Lanes follow v1's domains** (`overlap_rules.domain`): `code-*` is code (Pygments rule); `cadj-*` (commits,
   notebooks, StackExchange) is prose to v1, so it is its own lane, `code-adjacent`, not code.
 - **v1's guards** apply to token matches as in v1: prose, both documents >= 50 words; math, identical signed number
@@ -75,6 +77,9 @@ on the same pack's raw part:
 | --- | --- | --- | --- |
 | en-dclm part 0 (45,369 cleaned documents) | 69.9 s | 77 s (9 Dec), 106 s (11 Dec) | about 0.7x to 0.9x |
 | code-js-ts part 0 (85,595 cleaned documents) | 65.1 s | 42.8 s (11 Dec) | about 1.5x |
+
+The two per-part times are from the run's console lines for those parts; `results/cost_3_workers.md` keeps the lane
+totals over the 8 parts.
 
 Per MB of cleaned text: 0.29 s (en-dclm), 0.27 s (code-js-ts), 0.21 s (ind-hi-indiccorp). The comparison is rough
 (cleaned parts here, raw parts in #1803, other days), but it gives the order: **the separate pass costs about as much
