@@ -26,7 +26,7 @@ result are written in the receipt (steps 2, 3 and 8).
 | `$FORCED_ROWS`, `$FORCED_START`, `$FORCED_PLACEHOLDERS` | the forced placeholder rows (#1522) | indic3: 12, 1131072, the dictionary's `spec.json` or `MANIFEST.json`; p1536: leave all three out |
 | `$PACK_TABLE` | the pack metadata table | the run's `pack_metadata.json` |
 | `$SAMPLE` | the verify sample: one part per pack whose cleaned part is kept | a file made in step 2, e.g. `out/<run>/verify_sample.json`; `VERIFY_SAMPLE` for `start_workers.sh` |
-| `$FINISH_CONFIG` | `finish_data_a.py`'s config: the values above as JSON | steps 5 to 9 |
+| `$FINISH_CONFIG` | `finish_data_a.py`'s config: the values above as JSON | steps 5 to 8 |
 
 ## 0. Before the run: everything pinned
 
