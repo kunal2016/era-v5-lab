@@ -285,6 +285,33 @@ and `t2.yaml`, `tests/check_strip_team5.py`, `logs/check_strip_team5.log`) the s
 loads strictly and gives the saved probe bits; a commit sharded by FSDP2 over 2 ranks strips to exactly the full
 tensors. The design and the numbers per 1B parameters are in `../eval_server_design.md`, sections 4 and 6.
 
+## Bits per byte of every commit (`val_bpb_lab:team5`, #2057)
+
+The benchmark scorers stop at the final dictionary's vocabulary (#1945). `val_bpb_lab:team5` gives each store commit a
+bits-per-byte score at any vocabulary, so the watcher keeps scoring the main run with no person in the loop. It is the
+scoring of `val_bpb.py --shards` (one loop, `val_bpb.score_shards`), behind `run_lab_ckpt.py`'s scorer contract, with
+`lm_eval_lab`'s run check, model and probe. Records: one per pack (`val_bpb.<pack>`), one per lane
+(`val_bpb.lane.<lane>`) and the total (`val_bpb`, primary), metric `bpb` (lower is better).
+
+An eval profile is bound to ONE checkpoint file (#1795), and the watcher scores many commits, so this scorer takes one
+**run profile** (schema `eval-run-profile/1`), pinned once per run with
+`shard_contract.py make-run-profile --run-id <run_id> ... --out <file>`. It is bound to the `run_id` that every commit's
+MANIFEST.json records, so a profile from another run is refused. Team 9 chose it over a profile per commit (15 Dec):
+nobody owns writing a profile at every commit, and a missed one would lose that commit's score.
+
+```bash
+python teams/09-evaluation/harness_lab/eval_watcher.py --run-dir <store>/<run> --label bpb --slot-lock <lock> \
+    --scorer val_bpb_lab:team5 -- --device cuda --model-config <run manifest.json> \
+    --tokenizer <tokenizer.json> --tokenizer-sha256 <sha256> --byte-table <dictionary>/byte_table \
+    --duplicate-rows <duplicate_rows.tsv> --pos-dim <ke_max_pos> --shards <validation store> --manifest-list <pin> \
+    --dictionary-sha256 <sha256> --encoder-sha256 <sha256> --max-batch-tokens 16384 \
+    --run-profile <eval_run_profile.json>
+python -m pytest teams/09-evaluation/harness_lab/tests/test_val_bpb_lab.py -q   # CPU tests
+```
+
+The profile is checked against the loaded tokenizer, byte table, EOS id and native pins in `bind()`, before the export.
+`run_lab_ckpt.py` calls a scorer's `bind(facts, run_dir)` when it has one; the other scorers are unchanged.
+
 ## What is and is not done
 
 | | State |
@@ -297,6 +324,7 @@ tensors. The design and the numbers per 1B parameters are in `../eval_server_des
 | Team 5 `checkpoint.pt` + `manifest.json` layout (section 6, last paragraph): dry run 1 | Done: `--team5-run <folder>` in `run_lab_ckpt.py` and `eval_watcher.py` (below). Tested on a stub model; the real run is the job request `../jobs/2026-11-15-eval-watcher-dry-run-1.md` |
 | `--run-name` for queue jobs (`<job_run_id>/<arm>`) | Done, not tested on a real queue job |
 | `strip_ckpt.py` and `run_lab_ckpt.py --weights` (one strip per commit) | Done, 24 tests (one on a 2-rank FSDP2 commit, one that the export and `--weights` write the same v1 record) and the real Team 5 model check, measured on a commit of dry run 2's split (`logs/strip_bench.log`). The watcher does not call it yet (after #896 and #902) |
+| Bits per byte of every commit (`val_bpb_lab:team5`, #2057) | Done, CPU tests on a Team 5 model in Team 7's layout (equal to `val_bpb.py --weights-safetensors` on its strip). Not run on a GPU or by a real watcher yet. |
 
 ## Schema point to confirm
 
