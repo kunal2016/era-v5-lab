@@ -22,6 +22,10 @@ lineage column, or a document without its source or its source's required attrib
     that cannot be read fails the row and says why.
 - **`audit/check_dictionary_shard.py`:** `--require-lineage`, passed to `check_shard.run_checks` (production's streamed shards
   are dictionary shards).
+- **`pipeline/RUNBOOK_streamed_run.md`**, step 8 (asked in the Team 1 review): the independent audit, `check_dictionary_shard.py`
+  on each sampled part's committed upload folder, with `--require-lineage` for the packs in a new variable `$LINEAGE_PACKS`
+  (the packs whose shards stage runs the writer with it: 58 of the 76 per-pack stage files). On a streamed part's folder the
+  audit needs #2137 (a part's block of shards from `--first-shard`) and #2141 (a sliced validation shard's left-out rows).
 - **`tests/audit/test_check_shard_lineage.py`** (a new file: #2090, #2137 and #2141 edit `test_check_shard.py`), 49 tests:
   good and legacy sidecars with and without the profile; each malformed column; a document without its source, without
   its source's attribute, or without `source_attrs`; a source the profile does not list; an unreadable profile; both command
@@ -39,6 +43,7 @@ One laptop, CPU, Python 3.12.10 (pytest 9.1.1, pyarrow 23.0.1), in exports of ma
 | the real writer's stack-v3 shard, whole and with `license_type` dropped (section 4) | the same 54 rows for both: no lineage row | fails the second with `--require-lineage`, as the writer's own `--require-lineage` refuses it |
 | `teams/01-data-a/tests/audit` (section 2) | 287 passed, 2 failed | 336 passed, the same 2 failed |
 | the same on main with 17 open PRs merged, this branch applied (section 3) | | 414 passed |
+| the runbook's audit step, as written, on the 2 parts of the 4 Dec stream-v13 store, with #2137 and #2141 ([`runbook_step_trial.txt`](runbook_step_trial.txt)) | `--require-lineage`: exit 2 (no such flag) | runs on both parts, one JSON each; the map passes; the flag adds the lineage FAIL of a legacy sidecar; the other 4 FAILs are that run's age, the same on main |
 | the shards of a real shard stage run ([`real_shards.txt`](real_shards.txt)) | no lineage row | well formed in 4 of 4; with `--require-lineage`, 15 documents without a source, as `verify_shards.py --require-lineage` finds |
 
 The 2 failures in both are `test_check_shard.py::test_a_real_rollover_run_passes` (an export has no `.git`, so the writer
@@ -76,4 +81,8 @@ From the repository root:
 - **Real streamed shards:** TSAI's hold of 8 Dec stops shard runs. The writer's shards here come from the real converter and
   writer on made-up rows (stack-v3's shape), and from the real shard stage on made-up parts.
 - **Which audits pass `--require-lineage`:** the auditor does not know which profile a shard was written under (the shard does
-  not record it), so the flag is the auditor's call, as it is the writer's.
+  not record it), so the flag is the auditor's call, as it is the writer's. The runbook passes it for the packs in
+  `$LINEAGE_PACKS`, taken from the stage files.
+- **The runbook step in dictionary mode:** the trial's store holds p1536 shards; `--dictionary $DICT_DIR` was not run there.
+- **The runbook step on a part whose shards start past `000000`, or with a sliced validation shard:** both trial parts start at
+  `000000` and have no validation shard, so #2137's and #2141's cases were not exercised there; their own tests cover them.
