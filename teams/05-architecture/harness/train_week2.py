@@ -322,6 +322,19 @@ class LossSpikeGuard:
         self.window.append(loss)
 
 
+def _checkpoint_cache_root(out, override, store):
+    """Keep disposable local retention away from the durable checkpoint tree."""
+    cache_path = override if override is not None else Path(out) / "checkpoint-cache"
+    cache_root = Path(cache_path).expanduser().resolve()
+    if store and not store.startswith("s3://"):
+        store_root = Path(store).expanduser().resolve()
+        if (cache_root == store_root
+                or cache_root in store_root.parents
+                or store_root in cache_root.parents):
+            raise ValueError("Checkpoint cache and local checkpoint store must be separate, non-overlapping paths")
+    return cache_root
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in [
@@ -481,6 +494,11 @@ def main():
         "design task 3). A resume inside the window continues the saved one and ignores this flag.",
     )
     resume.add_argument("--growth-initial", type=Path, help="Verified converted step-zero initializer for a new scientific stage")
+    p.add_argument(
+        "--checkpoint-cache-dir", type=Path,
+        help="Local G7 checkpoint cache root (G7 appends the run ID). "
+             "Default: OUT/checkpoint-cache. Launcher owns placement and cleanup.",
+    )
     p.add_argument("--local-retain", type=int, default=0, help="Local single-writer checkpoint retention; 0 disables")
     p.add_argument("--reserve-gib", type=float, default=3.0)
     p.add_argument("--family-distinct", action="store_true", help="During the routing window choose distinct parent families")
@@ -496,6 +514,12 @@ def main():
     args = p.parse_args()
     if not math.isfinite(args.final_checkpoint_timeout_s) or args.final_checkpoint_timeout_s <= 0:
         p.error("--final-checkpoint-timeout-s must be a positive finite number")
+    if args.checkpoint_cache_dir is not None and not args.checkpoint_store:
+        p.error("--checkpoint-cache-dir requires --checkpoint-store")
+    try:
+        cache_root = _checkpoint_cache_root(args.out, args.checkpoint_cache_dir, args.checkpoint_store)
+    except (OSError, RuntimeError, ValueError) as error:
+        p.error(str(error))
     exposure = None
     exposure_restored = False
     if args.exposure_budget or args.paid_launch or os.environ.get("AXIOM_PAID_LAUNCH", "").strip().lower() in ("1", "true", "yes"):
@@ -1091,7 +1115,7 @@ def main():
                 probe_model.train(training)
 
         checkpointer = Checkpointer(
-            run_id, str(args.out / "checkpoint-cache"), args.checkpoint_store,
+            run_id, str(cache_root), args.checkpoint_store,
             config_path=str(args.config), seed=seed,
             **({"keep_local": args.local_retain} if args.local_retain else {}),
             frozen_keys=("embedding.rows", "embedding.lengths") + (("codec.G", "codec.Phi") if hasattr(model, "codec") else ()), code_paths=source_files,
@@ -1111,6 +1135,7 @@ def main():
         progress = CheckpointProgress(stream, identity_hash, run_id, allow_change=args.resume_allow_change,
                                       train_sha256=train_hash if mixture is None else None)
         manifest["team7_checkpoint"] = {
+            "cache_root": str(cache_root),
             "store": args.checkpoint_store,
             "run_id": run_id,
             "interval_s": args.checkpoint_interval_s,
