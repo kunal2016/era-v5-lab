@@ -103,7 +103,11 @@ view folder that is not empty and has no FROZEN.json, from a freeze that stopped
 copies of done markers and a link to the store's out/). A receipt in <out> for another config is refused.
 
 --plan checks the config and prints every step's command, without running or writing anything.
-EXIT 0 when every step passed, 1 when a step failed, 2 when the config is refused.
+WHERE IT RUNS  In the trainer environment: step 1 (part_invariants.py) checks every shard header with Team 6's
+dataio.loader.open_shard, steps 6 and 8 import Team 6's code too, and Team 6's loader imports torch. Before anything is
+written, the finish checks that dataio.loader and dataio.mixture.shards import (python -I) and refuses with exit 2 if not.
+
+EXIT 0 when every step passed, 1 when a step failed, 2 when the config is refused or Team 6's loader does not import.
 """
 from __future__ import annotations
 
@@ -115,6 +119,7 @@ from pathlib import Path  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
+PERFORMANCE = REPO / "teams" / "06-performance"
 sys.path.insert(0, str(HERE))
 import store_layout  # noqa: E402  (a part's upload folder comes from its done marker's keys, #1604)
 import verify_sample as vs  # noqa: E402
@@ -473,8 +478,20 @@ def run_command(cmd, log):
     return rc
 
 
+def loader_importable():
+    """None when Team 6's loader imports here as the steps run it (python -I), else the error's last line."""
+    code = (f"import sys; sys.path.insert(0, {str(PERFORMANCE)!r}); "
+            "import dataio.loader, dataio.mixture.shards")
+    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    return None if r.returncode == 0 else ((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1])
+
+
 def finish(config_path):
     cfg, r2b = load_config(config_path)
+    err = loader_importable()
+    if err:
+        raise Refused(f"Team 6's loader does not import here ({err}): step 1 checks every shard header with it and step 9 "
+                      "computes the loader pins with it, so run the finish in the trainer environment (torch)")
     parts = queue_parts(cfg["queue"])
     sample = sample_of(cfg, parts)
     out = path_of(cfg["out"])

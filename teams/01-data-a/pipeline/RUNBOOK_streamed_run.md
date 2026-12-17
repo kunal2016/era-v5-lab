@@ -98,8 +98,9 @@ from the one before (the parts count, the queue's sha256, the drop list's sha256
 and the reason). Resume: run the same command again (the sync uploads only the stamped manifests, whose bytes differ
 from the upload list; a second run uploads the same bytes again). The bucket's credentials come from boto3's own chain. With `"s3": null` the
 last step does not run (the receipt records it as `skipped`): then sync `parts/**` up and run step 8's `s3_readback.py` by
-hand. Step 5's read-back before dedup is not in it. The freeze runs where Team 6's loader imports (the trainer
-environment, torch): the two loader pins are Team 6's own values, and without them the step fails (step 9). The config (every key required, no defaults; a relative path is from
+hand. Step 5's read-back before dedup is not in it. Run it in the trainer environment (torch): the store
+check reads every shard header with Team 6's loader, and the freeze's two loader pins are Team 6's own values (step 9).
+Without it the finish refuses before any step, with exit 2. The config (every key required, no defaults; a relative path is from
 the repository root):
 
 ```json

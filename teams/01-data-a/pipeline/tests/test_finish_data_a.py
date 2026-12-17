@@ -840,3 +840,14 @@ def test_in_the_attempt_layout_only_the_committed_attempts_stamped_manifests_are
     objects, plan_problems, _ = rb.store_plan(store, queue, S3)
     assert plan_problems == [] and sum(bool(o.get("restamped")) for o in objects) == 3
     assert not any(STALE in o["key"] for o in objects)
+
+
+def test_without_team_6s_loader_the_finish_refuses_before_any_step(setup, monkeypatch, capsys):
+    """Step 1 reads every shard header with Team 6's loader and step 9 computes its pins: no torch, nothing runs."""
+    path, config = setup
+    assert fin.loader_importable() is None            # these tests run where it imports (pytestmark)
+    monkeypatch.setattr(fin, "loader_importable", lambda: "ModuleNotFoundError: No module named 'torch'")
+    assert fin.main(["--config", str(path)]) == 2
+    err = capsys.readouterr().err
+    assert "Team 6's loader does not import here" in err and "torch" in err and "trainer environment" in err
+    assert not (REPO / config["out"]).exists()
