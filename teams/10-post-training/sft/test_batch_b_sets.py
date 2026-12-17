@@ -452,3 +452,57 @@ def test_hendrycks_math_train_only_pair_and_allowed_row():
     src = convert.ADAPTERS["sft-math-hendrycks-math-train"][2][1]
     assert "train" in src and "test" not in src
     convert.check_allowed(convert.licence_row("sft-math-hendrycks-math-train"))
+
+
+O1_IDS = ("sft-indic-samvaad-hi-all", "sft-indic-math-aryabhatta-orca-hi-all", "sft-math-openmathinstruct-2-all", "sft-math-numinamath-cot-all",
+          "sft-math-numinamath-tir-all", "sft-code-ultrainteract-sft-all", "sft-chat-dolci-think-sft-no-wildchat", "sft-indic-tamil-open-instruct-all",
+          "sft-tool-hermes-reasoning-tool-use-all", "sft-math-s1k-1-1-all", "sft-math-deepmath-103k-all")
+
+
+def test_job_o_batch_one_sets_have_allowed_rows():
+    for sid in O1_IDS:
+        assert sid in convert.ADAPTERS
+        convert.check_allowed(convert.licence_row(sid))
+
+
+def test_job_o_pair_adapters():
+    assert convert.question_answer_caps({"Question": "q", "Answer": "a"})[1]["content"] == "a"
+    assert convert.problem_generated_solution({"problem": "p", "generated_solution": "s"})[0]["content"] == "p"
+    with pytest.raises(convert.Skip):
+        convert.instruction_response({"instruction": "x", "response": " "})
+    got = convert.instruction_input_output({"instruction": "fix", "input": "text", "output": "ok"})
+    assert got[0]["content"] == "fix\n\ntext" and convert.instruction_input_output({"instruction": "a", "input": None, "output": "b"})[0]["content"] == "a"
+
+
+def test_job_o_s1k_hermes_and_dolci():
+    out = convert.s1k_think({"question": "q", "deepseek_thinking_trajectory": "t", "deepseek_attempt": "a"})
+    assert out[1]["think"] == "t" and out[1]["content"] == "a"
+    with pytest.raises(convert.Skip):
+        convert.s1k_think({"question": "q", "deepseek_thinking_trajectory": "", "deepseek_attempt": "a"})
+    conv = [{"from": "human", "value": "hi"}, {"from": "gpt", "value": "<think>\nx\n</think>\nyes"}]
+    assert convert.hermes_think_chat({"conversations": conv})[1]["think"] == "x"
+    assert convert.not_wildchat({"source": "Dolci Think OpenThoughts3 Math"}) and not convert.not_wildchat({"source": "Dolci Think WildChat"})
+
+
+O3_IDS = ("sft-indic-math-orca-math-hi-all", "sft-math-numinamath-1-5-all", "sft-chat-puffin-all", "sft-reasoning-sky-t1-all",
+          "sft-reasoning-generalthought-430k-all", "sft-tool-apigen-function-calling-all", "sft-agentic-afm-webagent-sft-all",
+          "sft-indic-telugu-multitask-77k-all", "sft-indic-gsm8k-tamil-all", "sft-safety-nemotron-sft-v2-all", "sft-code-nemotron-cp-v2-all")
+
+
+def test_job_o_group_c_sets_have_allowed_rows():
+    for sid in O3_IDS:
+        assert sid in convert.ADAPTERS
+        convert.check_allowed(convert.licence_row(sid))
+
+
+def test_job_o_group_c_adapters():
+    out = convert.generalthought({"question": "q", "model_reasoning": "t", "model_answer": "a"})
+    assert out[1]["think"] == "t" and out[1]["content"] == "a"
+    with pytest.raises(convert.Skip):
+        convert.generalthought({"question": "q", "model_reasoning": None, "model_answer": "a"})
+    keep = convert.numinamath_15_valid
+    assert keep({"problem_is_valid": "Yes", "solution_is_valid": "Yes"}) and not keep({"problem_is_valid": "Yes", "solution_is_valid": "No"})
+    got = convert.afm_webagent_sft({"instruction": "rules", "input": "q", "output": "<think>x</think> a"})
+    assert [m["role"] for m in got] == ["system", "user", "assistant"] and "<think>" not in got[2]["content"]
+    assert convert.enhanced_prompt_completion({"enhanced_prompt": "p", "enhanced_completion": "c"})[1]["content"] == "c"
+    assert convert.question_answer({"question": "q", "answer": "a"})[0]["content"] == "q"
