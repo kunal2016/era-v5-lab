@@ -516,3 +516,12 @@ def test_a_folder_with_no_shard_and_another_json_file_keeps_every_check(emptied)
     problems, _ = vs.verify(emptied.out, emptied.run / "pipeline_manifest.json", BASE, emptied.table, emptied.summary, spec=SPEC)
     assert any("is not a shard manifest" in x for x in problems) and any("no shard manifest" in x for x in problems)
     assert any("cleaning_pipeline.json is missing" in x for x in problems)
+
+
+@pytest.mark.parametrize("suffix", [".bin", ".idx.npy", ".docs.parquet", ".quality_report.json"])
+def test_a_folder_with_no_shard_manifest_but_a_shard_file_keeps_every_check(emptied, suffix):
+    """A shard file left without its manifest (a stray payload, index, docs or quality report): the folder is not one with
+    no shard, so "no shard manifest" and the missing cleaning_pipeline.json are reported, as on main."""
+    (emptied.out / f"pk-a-train-000000{suffix}").write_bytes(b"left over")
+    problems, _ = vs.verify(emptied.out, emptied.run / "pipeline_manifest.json", BASE, emptied.table, emptied.summary, spec=SPEC)
+    assert any("no shard manifest" in x for x in problems) and any("cleaning_pipeline.json is missing" in x for x in problems)
