@@ -26,7 +26,7 @@ result are written in the receipt (steps 2, 3 and 8).
 | `$FORCED_ROWS`, `$FORCED_START`, `$FORCED_PLACEHOLDERS` | the forced placeholder rows (#1522) | indic3: 12, 1131072, the dictionary's `spec.json` or `MANIFEST.json`; p1536: leave all three out |
 | `$PACK_TABLE` | the pack metadata table | the run's `pack_metadata.json` |
 | `$SAMPLE` | the verify sample: one part per pack whose cleaned part is kept | a file made in step 2, e.g. `out/<run>/verify_sample.json`; `VERIFY_SAMPLE` for `start_workers.sh` |
-| `$FINISH_CONFIG` | `finish_data_a.py`'s config: the values above as JSON | steps 5 to 8 |
+| `$FINISH_CONFIG` | `finish_data_a.py`'s config: the values above as JSON | steps 5 to 9 |
 
 ## 0. Before the run: everything pinned
 
@@ -83,7 +83,7 @@ files), upload (`*.parquet` and `*.dump.md` included), and the `done/` marker la
 Copy `$S3_STORE` to `$STORE`: every `out/<part id>/` (shards, part manifests under `parts/`, `shards_summary.json`,
 signature files under `minhash/`) and `done/`, plus `queue.jsonl`.
 
-## Steps 5 to 8 as one command (Team 1)
+## Steps 5 to 9 as one command (Team 1)
 
 ```bash
 python -I teams/01-data-a/pipeline/finish_data_a.py --config $FINISH_CONFIG --plan   # check the config, print the commands
@@ -91,18 +91,21 @@ python -I teams/01-data-a/pipeline/finish_data_a.py --config $FINISH_CONFIG
 ```
 It runs the store check (step 5's `part_invariants.py`), R2b, the reconcile check and stamp, the stamped check,
 `verify_shards.py --final` on the sampled parts, and last the sync of the stamped part manifests back up with the S3
-read-back of the whole store (`s3_readback.py --sync-stamped`, steps 7 and 8), in that order. It stops at the first failure, checks that each step follows
+read-back of the whole store (`s3_readback.py --sync-stamped`, steps 7 and 8), and last the freeze of the verified store
+into the training view (`frozen_store_view.py`, step 9: TSAI's row 28a ruling on #1996), in that order. It stops at the first failure, checks that each step follows
 from the one before (the parts count, the queue's sha256, the drop list's sha256 in every report), and writes one receipt,
 `<out>/finish_receipt.json`, for the run record (rewritten after every step; `status` `complete` or `failed` with the step
 and the reason). Resume: run the same command again (the sync uploads only the stamped manifests, whose bytes differ
 from the upload list; a second run uploads the same bytes again). The bucket's credentials come from boto3's own chain. With `"s3": null` the
 last step does not run (the receipt records it as `skipped`): then sync `parts/**` up and run step 8's `s3_readback.py` by
-hand. Step 5's read-back before dedup is not in it. The config (every key required, no defaults; a relative path is from
+hand. Step 5's read-back before dedup is not in it. The freeze runs where Team 6's loader imports (the trainer
+environment, torch): the two loader pins are Team 6's own values, and without them the step fails (step 9). The config (every key required, no defaults; a relative path is from
 the repository root):
 
 ```json
 {"store": "$STORE", "queue": "$QUEUE", "r2b_config": "$R2B_CONFIG", "run_of_record": "$RUN_OF_RECORD",
- "expect_pins": "$PINS", "pack_table": "$PACK_TABLE", "verify_sample": "$SAMPLE", "out": "$CHECKS", "s3": "$S3_STORE",
+ "expect_pins": "$PINS", "pack_table": "$PACK_TABLE", "verify_sample": "$SAMPLE", "out": "$CHECKS", "view": "$RUN/train_view",
+ "s3": "$S3_STORE",
  "shards": {"tokenizer": null, "dictionary": "$DICT_DIR", "encoder": "$ENCODER_BINARY", "threads": $THREADS,
             "byte_table": "$BYTE_TABLE_DIR", "byte_table_sha256": "$BYTE_TABLE_SHA256",
             "tokenizer_sha256": "$DICTIONARY_SHA256", "vocab_size": 1287967, "eos_id": 130822,
@@ -214,6 +217,20 @@ team channel which part and why** (the receipt's `reason`, `logs/verify_shards.l
 In both modes: `finish_receipt.json` with `status` `complete` and `completion` `s3_verified` (step 8), and the
 `store_check` report.
 
+**The training view (TSAI on #1996, row 28a: "complete release. The finish step freezes the verified store once and writes
+the view path and both pins into the finish receipt. Later parts at a stage boundary are not used.").** The finish's last
+step freezes the store it has just checked into `view` (`$RUN/train_view`) with `frozen_store_view.py freeze`, then
+`check`s it, and links the view to the steps before: `FROZEN.json` names this store, its parts are the queue's, every copied
+done marker is the store's byte for byte, and both loader pins are there. The receipt's `training_view` is the hand-over:
+`view`, `split`, `shards`, `shard_list_sha256`, `catalog_sha256` (the stage config's `shards:` block: `roots: [<view>]` and
+the two pins) and `frozen_sha256`. Team 6 points `shards.roots` at the view, never at the store. On a resume, a view this
+store already froze is only checked, never frozen again; parts committed later are not in it.
+
+The step runs for the main run's case, MinHash off and dictionary mode (indic3). Otherwise the receipt lists `freeze` as
+`skipped` with the reason, and `training_view` is `null`: with MinHash on, the stamp rewrites the part manifests in place,
+so they no longer match their done markers and `frozen_store_view.py` refuses the store; in p1536 tokenizer mode the shards
+name no `dictionary_sha256`, and Team 6's loader reads only dictionary shards.
+
 | MinHash (run of record) | Also handed over | Team 6's loader |
 |---|---|---|
 | on | `drop_list.csv` and its sha256, `global_dedup_summary.json`, `reconcile.json`, the `stamped_check` report, and the receipt's `stamped_manifests` (the stamped keys, bound to each part's original manifest, its done marker and the drop list) | applies the drop list at read time by `(pack_id, split, part, doc_id)` (#1322); its `config_sha256` includes the drop list's sha256, so a resumed run with another list is refused |
@@ -240,7 +257,8 @@ missing, `freeze` still makes the view and says so, and `frozen_store_view.py pi
 
 Freeze once per stage, and let every restart reuse the same view folder. A freeze on restart (for example in a node's start-up script) makes
 a new, larger view, and the resume is refused again. A launch script should freeze only when the view folder does not exist yet:
-`freeze` refuses a folder that is not empty, so a second freeze into the same path fails instead of making a new view. Parts committed
+`freeze` refuses a folder that is not empty, so a second freeze into the same path fails instead of making a new view. For the
+main run the finish makes this view (step 9, the receipt's `training_view`): use it, do not freeze another. Parts committed
 later join only through a new view and a new loader configuration at a planned point (as a drop list does); when is TSAI's and Team 6's
 decision.
 
@@ -258,4 +276,7 @@ decision.
 | 8, `verify_shards` on the sample | a sampled part's shards do not match its kept part, or a sampled part has no `final_sample/` | stop; tell the team channel which part (the receipt's `reason`); do not hand over |
 | training, loader refuses at start: `shards.catalog_sha256 pins ...` or `shards.shard_list_sha256 pins ...` | the pin is not this root's: the roots are the live store and another part committed, or the pin was copied from `store_catalog_sha256` | point `shards.roots` at the frozen view and copy the pins from `loader_pins` (`frozen_store_view.py pins --view ...` prints them); do not change a pin to whatever the live store gives |
 | training, loader refuses the resume: `state manifest ... is not this loader's shard list` | the loader read the live store and another part committed since the state was saved, or the view was frozen again on restart | do not change the state; point the run at the frozen view the state was saved on (step 9, "Training while the stream still commits parts"); report which run and when |
+| 9, `freeze`: the view has no loader pins | Team 6's loader did not import where the finish ran (no torch), or it cannot read the view's train shards (the receipt's `reason` says which) | run the finish in the trainer environment; remove the view folder (copies of done markers and a link to `out/`) and run the same command again |
+| 9, `freeze`: exit 2, the view folder is not empty | a freeze stopped before it wrote `FROZEN.json` | remove the view folder and run the same command again |
+| 9, `freeze`: the view holds other parts, another store, or a done marker differs from the store's | the view is not the store the steps before checked | do not hand it over; report it with the receipt |
 | `finish_data_a.py` refuses the config | the sample is not the rule's choice for the queue (the queue changed after step 2) | make the sample again from this queue only if no part has streamed yet; otherwise report |

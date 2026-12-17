@@ -124,7 +124,7 @@ def setup(area, tmp_path, cfg, dictionary):
     spec = dict(zip(spec_argv(dictionary)[0::2], spec_argv(dictionary)[1::2]))
     config = {"_comment": "test", "store": rel(store), "queue": rel(store / "queue.jsonl"), "r2b_config": rel(r2b),
               "run_of_record": str(cfg.parent.parent), "expect_pins": str(pins), "pack_table": str(table),
-              "verify_sample": rel(sample), "out": rel(area / "finish"), "s3": None,
+              "verify_sample": rel(sample), "out": rel(area / "finish"), "view": rel(area / "train_view"), "s3": None,
               "shards": {"tokenizer": str(dictionary), "dictionary": None, "encoder": None, "threads": None,
                          "byte_table": None, "byte_table_sha256": None,
                          "tokenizer_sha256": spec["--tokenizer-sha256"],
@@ -150,7 +150,8 @@ def test_every_step_runs_in_order_and_the_receipt_links_them(setup, capsys):
     r = receipt(config)
     assert r["status"] == "complete" and list(r["steps"]) == list(fin.STEPS)
     assert r["steps"]["s3_readback"] == {"status": "skipped", "reason": "s3 is null: the S3 read-back did not run"}
-    ran = {k: v for k, v in r["steps"].items() if k != "s3_readback"}
+    assert r["steps"]["freeze"] == {"status": "skipped", "reason": fin.STAMPED_STORE} and r["training_view"] is None
+    ran = {k: v for k, v in r["steps"].items() if k not in ("s3_readback", "freeze")}
     assert all(s["status"] == "passed" and set(s["exit"]) == {0} for s in ran.values())
     s = {k: v["checked"] for k, v in ran.items()}
     dl = REPO / json.loads((REPO / config["r2b_config"]).read_text())["out"] / "drop_list.csv"
@@ -184,7 +185,8 @@ def test_the_steps_read_a_store_in_the_attempt_layout_and_leave_a_stale_attempt_
     assert len(stale) == 3 and fin.main(["--config", str(path)]) == 0
     r = receipt(config)
     assert r["status"] == "complete" and r["steps"]["s3_readback"]["status"] == "skipped"   # s3 null: no S3 here
-    ran = {k: v for k, v in r["steps"].items() if k != "s3_readback"}
+    assert r["steps"]["freeze"] == {"status": "skipped", "reason": fin.STAMPED_STORE} and r["training_view"] is None
+    ran = {k: v for k, v in r["steps"].items() if k not in ("s3_readback", "freeze")}
     assert all(s["status"] == "passed" and set(s["exit"]) == {0} for s in ran.values())
     s = {k: v["checked"] for k, v in ran.items()}
     assert s["store_check"]["parts"] == s["r2b"]["documents_in"] // 3 == s["reconcile_check"]["parts"] == 3
@@ -290,6 +292,10 @@ def test_another_drop_list_in_r2b_out_is_caught_by_the_link(setup, monkeypatch):
     (lambda c: c["shards"].update(threads=0), "threads must be an integer >= 1"),
     (lambda c: c.update(queue=c["store"] + "/other.jsonl"), "queue: .* does not exist"),
     (lambda c: c.pop("s3"), "missing keys \\['s3'\\]"),
+    (lambda c: c.pop("view"), "missing keys \\['view'\\]"),
+    (lambda c: c.update(view=c["store"]), "view must be its own folder, not the store"),
+    (lambda c: c.update(view=c["out"]), "view must be its own folder, not the out"),
+    (lambda c: c.update(view=""), "view must be a non-empty string"),
     (lambda c: c.update(s3="made-up-bucket/store"), "s3 must be s3://"),
     (lambda c: c.update(s3="s3://made-up-bucket"), "s3 must be s3://"),
     (lambda c: c.update(s3=""), "s3 must be s3://"),
@@ -330,6 +336,7 @@ def test_plan_prints_every_command_and_writes_nothing(setup, capsys):
     assert out.count("verify_shards.py") == 2 and "--stamp" in out and "--stamped" in out
     assert "--special-start" not in out and "--forced-rows" not in out
     assert "(does not run: s3 is null)" in out and "s3_readback.py" not in out
+    assert f"(does not run: {fin.STAMPED_STORE})" in out and "frozen_store_view.py freeze" not in out
     write(path, {**config, "s3": "s3://made-up-bucket/corpus/shared/run"})
     assert fin.main(["--config", str(path), "--plan"]) == 0
     out = capsys.readouterr().out
@@ -480,6 +487,8 @@ def test_minhash_off_skips_the_dedup_steps_and_keeps_the_store_check_and_the_sha
     for step in fin.DEDUP_STEPS:
         assert r["steps"][step]["status"] == "skipped" and "minhash off" in r["steps"][step]["reason"]
     assert r["steps"]["store_check"]["status"] == "passed" and r["steps"]["verify_shards"]["status"] == "passed"
+    assert r["steps"]["freeze"] == {"status": "skipped", "reason": fin.TOKENIZER_MODE} and r["training_view"] is None
+    assert not (REPO / config["view"]).exists()     # p1536 shards: nothing for the loader to read, so no view is made
     assert "r2b skipped (minhash off)" in capsys.readouterr().out
 
 
@@ -754,7 +763,7 @@ def test_with_minhash_off_the_whole_phase_against_s3_uploads_nothing_and_reads_e
         write(path, {**config, "s3": S3})
         assert fin.main(["--config", str(path)]) == 0
         r = receipt(config)
-        assert r["status"] == "complete" and [s for s in fin.STEPS if r["steps"][s]["status"] == "skipped"] == list(fin.DEDUP_STEPS)
+        assert r["status"] == "complete" and [s for s in fin.STEPS if r["steps"][s]["status"] == "skipped"] == [*fin.DEDUP_STEPS, "freeze"]   # freeze: p1536 here
         step = r["steps"]["s3_readback"]
         assert step["status"] == "passed" and step["checked"]["restamped"] == 0 and step["checked"]["synced"] == 0
         rb = json.loads((REPO / config["out"] / "s3_readback" / "receipt.json").read_text(encoding="utf-8"))
