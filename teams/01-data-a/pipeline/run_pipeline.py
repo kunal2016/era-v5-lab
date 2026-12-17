@@ -121,8 +121,9 @@ CHECKS (any failure stops the run; exit code 1)
             "not_testable" (no gold ID in the input) and "not_run" (no gold_dirs) go on; the stage counts record which,
             with the gold IDs found in the input. Every pack of the run is in the dedup config's licence_usable map
             (licence_default_used_for is empty): a pack left out takes default_licence_usable, and with false its whole
-            train split is removed. In a production run (with "inventory") the harm check must have run: "not_run" or no
-            harm check stops it, and a "not_testable" is recorded as its own check, with 0 gold IDs in the input
+            train split is removed. In a production run of this runner (with "inventory") the harm check must have run:
+            "not_run" or no harm check stops it, and a "not_testable" is recorded as its own check, with 0 gold IDs in the
+            input. These are this runner's checks: a streamed run (stream_v1.py) has no dedup stage
   apply     rows = the cleaned rows; removed = the remove list (apply_dedup.py also checks every listed row)
   f2        per split: its rows = apply's kept rows; every part's report names, as input_sha256, the sha256 apply wrote;
             one fingerprint set; kept + dropped + errors = rows; no errors; no stale Parquet under final/<split>

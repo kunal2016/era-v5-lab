@@ -390,6 +390,7 @@ dedup     status = complete
           harm_check.status != fail     (pass, not_testable, not_run go on)
           licence_default_used_for = []     (every pack of the run is in licence_usable)
           with inventory:  harm_check.status = pass or not_testable     (a not_testable is a check of its own)
+          (this runner's checks: a streamed run, stream_v1.py, has no dedup stage)
 
 apply     rows = clean.rows,  removed = rows(remove_list.csv)
 
