@@ -2932,7 +2932,7 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
     dl = dict(download_opts or {}, attempts=download_attempts)
     dl.setdefault("log", log)
     counts = Counts(done=0, failed=0, claimed_elsewhere=0,
-                    skipped=sum(1 for p in read_queue(queue_path) if store.exists(f"done/{p['part']}.json")))
+                    skipped=len(done_parts(store, read_queue(queue_path))))
     failed, tries, claim_errors = set(), {}, {}
     dl_seconds = {}   # part id -> seconds of its last claim + download (filled by the prefetch thread)
     receipts = VerifiedReceipts(verify_dir if verify_dir is not None else work.parent / ".verified", store, verify_ttl)
@@ -2954,10 +2954,11 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
             for p in queue:
                 ident[p["part"]] = part_identity(p, stages, upload, skip, expected, fp_cache, code)
                 claims.fingerprints[p["part"]] = ident[p["part"]][0]
+            done_now = done_parts(store, queue)   # one listing of done/, not one exists() per part
             for p in queue:
                 if p["part"] in failed:
                     continue
-                if store.exists(f"done/{p['part']}.json"):
+                if p["part"] in done_now:
                     if p["part"] not in reusable:
                         marker = store.get_json(f"done/{p['part']}.json")
                         bad = done_pins_differ(marker, expected) if expected else ""  # #1502 follow-up: done with this run's pins?
@@ -3127,6 +3128,21 @@ def _run_locked(queue_path, store, stages, work, *, worker_class, upload, record
             sleep(poll)
 
 
+def done_parts(store, queue):
+    """The ids of the queue's parts that have a done marker, from ONE listing of done/ (store.names: 1 request per 1,000 markers on S3) instead
+    of one exists() per part. Every worker scans the whole queue at its start and on every pass, and an idle worker every `poll` seconds: one
+    HEAD request per part per scan per worker, all on the one done/ prefix, which S3 serves at about 5,500 requests a second. A part id with a '/' (its marker in a sub-folder of done/) and a store without names() are asked with exists(), as before. A part
+    is still checked with exists() right before it is claimed (_download_state), so a marker written after the listing is never missed."""
+    names = getattr(store, "names", None)
+    listed = {n[:-len(".json")] for n in names("done/") if n.endswith(".json")} if names is not None else None
+    out = set()
+    for p in queue:
+        pid = p["part"]
+        if (pid in listed) if (listed is not None and "/" not in pid) else store.exists(f"done/{pid}.json"):
+            out.add(pid)
+    return out
+
+
 def _give_up(pwork):
     """A part given up: delete its raw files and stage outputs, keep its stage logs (<NN>-<stage>.log, named in the
     error), and remove the folder if nothing is left."""
@@ -3149,9 +3165,11 @@ def _held_by_others(queue_path, store, claims, failed, counts, log):
     """The parts that are not done and not failed and whose claim belongs to another worker: logged with the claim's
     expiry, and counted as claimed_elsewhere."""
     held = {}
-    for p in read_queue(queue_path):
+    queue = read_queue(queue_path)
+    done_now = done_parts(store, queue)
+    for p in queue:
         pid = p["part"]
-        if pid in failed or store.exists(f"done/{pid}.json"):
+        if pid in failed or pid in done_now:
             continue
         cur, _ = store.get_json_etag(f"claims/{pid}.json")
         if cur and cur.get("status") == "claimed" and cur.get("worker") != claims.worker:
