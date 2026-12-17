@@ -18,21 +18,32 @@ runs the gold harm test with both.
 
 ## Results
 
-| Run | Cleaner | sci-finepdfs gold | sci-finepdfs | Log |
-|---|---|---|---|---|
-| **both PRs** | `e74d0305` | #1847's, 199 rows | 1 changed (`eb6ad9726f2d7ddd`, `DA-C7-004`), 0 dropped, limit 1: **PASS**. 28 of 28 rules alone pass | [`both_prs.log`](both_prs.log) |
-| **both PRs**, `--rule C7` (#1878's own command) | `e74d0305` | #1847's, 199 rows | 1 changed, 0 dropped, limit 1: **PASS** | [`both_prs_rule_c7.txt`](both_prs_rule_c7.txt) |
-| #1878 alone | `e74d0305` | main's, 202 rows | 4 changed (`4b958ac1f45443b5`, `920855df51f37db8`, `d0a0a41263e845f5`, `eb6ad9726f2d7ddd`), limit 2: FAIL. `DA-C7-004` alone changes 3: FAIL | [`pr1878_alone.log`](pr1878_alone.log) |
-| #1847 alone | `34b4e63e` (main) | #1847's, 199 rows | 1 changed (`eb6ad9726f2d7ddd`), 1 dropped (`b6fd81dbf90b0d17`, `DA-C7-005`), limit 1: FAIL | [`pr1847_alone.log`](pr1847_alone.log) |
+Each result is given twice, as [`specv1_3.md`](../../../spec_v1_3/sheets/specv1_3.md) does: as measured by the unchanged
+`harm_test.py`, and with the gold contradictions left out (the Data A lead agreed: a gold document that holds the disease
+its rule targets is left out of that rule's count). The recorded contradictions are those of `specv1_3.md`'s Gold
+contradictions row: math-finemath `2d328b828fa97706` (`DA-A8-001`) and `0f119a596e8b7f63` (`DA-C9-003`); sci-finepdfs
+`920855df51f37db8` (`DA-A7-001`), and `4b958ac1f45443b5`, `d0a0a41263e845f5`, `eb6ad9726f2d7ddd` (`DA-C7-004`). Each one
+here is changed or dropped by its own rule, run alone.
 
-- **sci-finepdfs passes only with both PRs.** With #1878 alone, three of the four changed documents are the ones #1847
-  takes out of the gold set. With #1847 alone, main's `DA-C7-005` drops `b6fd81dbf90b0d17`, which #1878's narrowed rule
-  keeps. The one change left with both, `eb6ad9726f2d7ddd`, is a gold contradiction, recorded and not edited
-  ([`specv1_3.md`](../../../spec_v1_3/sheets/specv1_3.md), Gold contradictions).
-- **math-finemath is the same in all three runs, and as on main:** `clean()` changes `2d328b828fa97706` (`DA-A8-001`) and
-  drops `0f119a596e8b7f63` (`DA-C9-003`), limit 1: FAIL; no rule alone fails. Both are gold contradictions in the same `specv1_3.md` row,
-  and the two documents #1763 recorded when the hold on the pack was lifted.
-- **Merge order:** #1847, then #1878, back to back. With only one of them on main, the sci-finepdfs gold harm fails.
+| Run | Cleaner | sci-finepdfs gold | sci-finepdfs, measured | sci-finepdfs, contradictions left out | Log |
+|---|---|---|---|---|---|
+| **both PRs** | `e74d0305` | #1847's, 199 rows | 1 changed (`eb6ad9726f2d7ddd`), 0 dropped, limit 1: **PASS**. 28 of 28 rules alone pass | 0/198: **PASS** | [`both_prs.log`](both_prs.log) |
+| **both PRs**, `--rule C7` (#1878's own command) | `e74d0305` | #1847's, 199 rows | 1 changed, 0 dropped, limit 1: **PASS** | 0/198: **PASS** | [`both_prs_rule_c7.txt`](both_prs_rule_c7.txt) |
+| #1878 alone | `e74d0305` | main's, 202 rows | 4 changed (`4b958ac1f45443b5`, `920855df51f37db8`, `d0a0a41263e845f5`, `eb6ad9726f2d7ddd`), limit 2: FAIL. `DA-C7-004` alone changes 3: FAIL | 0/198: PASS | [`pr1878_alone.log`](pr1878_alone.log) |
+| #1847 alone | `34b4e63e` (main) | #1847's, 199 rows | 1 changed (`eb6ad9726f2d7ddd`), 1 dropped (`b6fd81dbf90b0d17`, `DA-C7-005`), limit 1: FAIL | 1/198 (`b6fd81dbf90b0d17`): PASS | [`pr1847_alone.log`](pr1847_alone.log) |
+
+math-finemath is the same in all three runs, and as on main: `clean()` changes `2d328b828fa97706` (`DA-A8-001`) and drops
+`0f119a596e8b7f63` (`DA-C9-003`), limit 1, measured FAIL; both are recorded contradictions, so 0/84, PASS. No rule alone
+fails.
+
+- **As measured, sci-finepdfs passes only with both PRs.** With #1878 alone, three of the four changed documents are the
+  ones #1847 takes out of the gold set; with #1847 alone, main's `DA-C7-005` drops `b6fd81dbf90b0d17`.
+- **With the contradictions left out, every run passes.** The one gold document left in any count is `b6fd81dbf90b0d17`
+  with #1847 alone: the false positive that #1878's narrowed `DA-C7-005` keeps. With both PRs, no gold document outside
+  the recorded contradictions is changed or dropped in either pack.
+- **Merge them back to back, in either order.** With only one of them on main, the measured sci-finepdfs result is FAIL,
+  whichever it is. With the contradictions left out, main passes in between either way (1/198 after #1847 first, 0/198
+  after #1878 first).
 
 ## Commands
 
