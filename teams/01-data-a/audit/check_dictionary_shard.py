@@ -39,6 +39,10 @@ folder mode the whole set is checked too (heldout_set_rows): heldout_manifests.j
 set once, in file order; with --subset only what some of the shards can show. A manifest that has any of the pipeline's fields
 is checked as a pipeline shard.
 
+Keep a held-out set in its own folder (heldout_shards.py's --out), and leave out --expect-dataset-version or give the set's
+id: a held-out shard's dataset_version is its set's id, not corpus-v1. In a run's folder with a shards_summary.json, the map
+check FAILs the held-out shards as not listed in the summary.
+
 A sha256 compared with another is printed in full when the two differ, and as its first 16 characters when they match.
 
 Like check_shard.py it imports nothing from shards/ or pipeline/, reads the .bin in fixed-size chunks, and prints IDs,
