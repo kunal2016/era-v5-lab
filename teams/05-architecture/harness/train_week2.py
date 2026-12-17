@@ -231,6 +231,24 @@ def checked_step_losses(micro_losses, grad_norm, model=None):
     return tuple(sum(losses[i::3]) for i in range(3))
 
 
+def update_weight_ratio(before, params):
+    """Team 8 dashboard (G2): how far one optimizer step moved the weights, ||W_after - W_before||_2 / ||W_before||_2.
+
+    One number over every trained parameter, the same definition as Team 8's
+    metrics_logger.compute_update_weight_ratio. None when the weights before the step are all zero or not finite.
+    Overwrites `before` in place (it ends up holding W_before - W_after), so the step needs no second copy;
+    the caller drops `before` right after.
+    """
+    with torch.no_grad():
+        weight_norm = torch.stack([n.double() for n in torch._foreach_norm(before)]).norm()
+        torch._foreach_sub_(before, [p.detach() for p in params])
+        step_norm = torch.stack([n.double() for n in torch._foreach_norm(before)]).norm()
+        step_norm, weight_norm = torch.stack((step_norm, weight_norm)).tolist()
+    if weight_norm == 0 or not math.isfinite(weight_norm):
+        return None
+    return step_norm / weight_norm
+
+
 def model_hash(model):
     h = hashlib.sha256()
     for name, value in sorted(model.state_dict().items()):
@@ -1656,6 +1674,9 @@ def main():
             set_lr_scale(optimizer, scale)
             if growth_stage is not None and device.type == "cuda":
                 torch.cuda.synchronize()
+            # Team 8 dashboard (G2): on the sampled steps only, keep a copy of the weights the step moves.
+            uwr_params = [q for q in model.parameters() if q.requires_grad] if sample_expert_load else None
+            uwr_before = [q.detach().clone() for q in uwr_params] if sample_expert_load else None
             optimizer_tick = time.perf_counter()
             optimizer.step()
             if growth_stage is not None and device.type == "cuda":
@@ -1750,6 +1771,9 @@ def main():
                 for i, (peak, rms) in enumerate(model.finish_activation_stats()):
                     row[f"act/absmax_layer_{i}"] = peak
                     row[f"act/rms_layer_{i}"] = rms
+                # Team 8 private panel 24 and its ema_z rule read update_weight_ratio.
+                row["update_weight_ratio"] = update_weight_ratio(uwr_before, uwr_params)
+                uwr_before = None
                 families=[]
                 for layer, block in enumerate(model.blocks):
                     stats=getattr(block.moe, "_growth_family_stats", None)
