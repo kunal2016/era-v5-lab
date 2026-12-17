@@ -1438,7 +1438,7 @@ def main():
             row = dict(
                 step=0,
                 **evaluate(
-                    model, val, 1, device, amp, max_batch_tokens=args.eval_batch_tokens
+                    model, val, 1, device, amp, max_batch_tokens=args.eval_batch_tokens, head_chunk=head_chunk or None
                 ),
             )
             row["attempt_id"] = attempt["id"]
@@ -1733,7 +1733,7 @@ def main():
             ):
                 row.update(
                     evaluate(
-                        model, val, 1, device, amp, max_batch_tokens=args.eval_batch_tokens
+                        model, val, 1, device, amp, max_batch_tokens=args.eval_batch_tokens, head_chunk=head_chunk or None
                     )
                 )
                 if device.type == "cuda":
