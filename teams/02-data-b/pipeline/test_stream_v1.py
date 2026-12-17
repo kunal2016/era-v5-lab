@@ -2979,6 +2979,74 @@ class StageLimits(Base):
         time.sleep(0.5)
         self.assertFalse(_alive(child), "stop left the stage's descendant running")
 
+    @unittest.skipUnless(os.path.isdir("/proc"), "needs /proc: without it a zombie still counts as alive")
+    def test_stop_ends_the_worker_in_seconds_not_after_the_grace_times(self):
+        """The stage's leader is the worker's child, so once ended it stays a zombie until the worker reaps it, which the SIGTERM handler and the
+        stage's cleanup do not do. A zombie must not count as alive: else every wait for the group lasts its whole grace (3 + 5 s in the handler,
+        2 + 5 s in the cleanup, then the guardian's 10 + 5 s), about 37 s in all, past start_workers.sh stop's 30 s before its SIGKILL."""
+        import signal
+        raw = self.tmp / "raw"
+        raw.mkdir()
+        script = self.tmp / "w.py"
+        script.write_text(f"import sys, signal\nsys.path.insert(0, {str(HERE)!r})\nimport stream_v1 as sv\n"
+                          "signal.signal(signal.SIGTERM, lambda *a: (sv.kill_live_groups(), sys.exit(1)))\n"
+                          f"sv.run_stages({self.parts[0]!r}, __import__('pathlib').Path({str(raw)!r}), __import__('pathlib').Path({str(self.tmp / 'w')!r}), {BLOCKED!r})\n")
+        p = subprocess.Popen([sys.executable, str(script)])
+        pidfile = self.tmp / "w" / "00-blocked" / "child.pid"
+        for _ in range(100):
+            if pidfile.exists() and pidfile.read_text():
+                break
+            time.sleep(0.1)
+        child = int(pidfile.read_text())
+        t0 = time.monotonic()
+        p.send_signal(signal.SIGTERM)
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+            self.fail("the worker took more than 10 s to stop after SIGTERM")
+        self.assertLess(time.monotonic() - t0, 10)
+        time.sleep(0.5)
+        self.assertFalse(_alive(child), "stop left the stage's descendant running")
+
+    @unittest.skipUnless(os.path.isdir("/proc"), "needs /proc")
+    def test_a_group_of_zombies_only_is_ended(self):
+        """os.killpg(pgid, 0) succeeds on a zombie; the stage's liveness checks do not count it, so kill_group and end_owned return at once."""
+        proc = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+        try:
+            for _ in range(200):   # wait until it has exited; not reaped, so it is a zombie
+                if Path(f"/proc/{proc.pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                    break
+                time.sleep(0.02)
+            os.killpg(proc.pid, 0)   # the group still "exists" for the kernel: this does not raise
+            self.assertFalse(sv._group_alive(proc.pid))
+            self.assertEqual(sv._owned_pids(proc.pid), set())
+            t0 = time.monotonic()
+            sv.kill_group(proc.pid, grace=5)
+            sv.end_owned(proc.pid, grace=5)
+            self.assertLess(time.monotonic() - t0, 2)
+        finally:
+            proc.wait()
+
+    def test_without_proc_kill_group_returns_at_once_on_a_permission_error(self):
+        """Without /proc the check is os.killpg(pgid, 0). When it raises PermissionError, nothing left in the group can be signalled: kill_group
+        returns at once, with no grace wait and no SIGKILL. end_owned still counts such a group as alive (_group_alive's default)."""
+        import signal
+        sent, isdir = [], os.path.isdir
+
+        def killpg(pgid, sig):
+            sent.append(sig)
+            if sig == 0:
+                raise PermissionError(1, "Operation not permitted")
+        with unittest.mock.patch.object(sv.os.path, "isdir", lambda p: p != "/proc" and isdir(p)), \
+                unittest.mock.patch.object(sv.os, "killpg", killpg):
+            t0 = time.monotonic()
+            sv.kill_group(12345, grace=3)
+            self.assertLess(time.monotonic() - t0, 1)
+            self.assertEqual(sent, [signal.SIGTERM, 0])
+            self.assertTrue(sv._group_alive(12345))
+
 
 # V3-LD-003: a stage and an encoder-like descendant that both keep writing into the work folder
 WRITER = [{"name": "writer", "cmd": ["{python}", "-I", "-c",
