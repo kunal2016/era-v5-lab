@@ -295,7 +295,8 @@ def test_another_drop_list_in_r2b_out_is_caught_by_the_link(setup, monkeypatch):
     (lambda c: c.pop("view"), "missing keys \\['view'\\]"),
     (lambda c: c.update(view=c["store"]), "view must be its own folder, not the store"),
     (lambda c: c.update(view=c["out"]), "view must be its own folder, not the out"),
-    (lambda c: c.update(view=""), "view must be a non-empty string"),
+    (lambda c: c.update(view=""), "view must be a non-empty string or null"),
+    (lambda c: c.update(view=5), "view must be a non-empty string or null"),
     (lambda c: c.update(s3="made-up-bucket/store"), "s3 must be s3://"),
     (lambda c: c.update(s3="s3://made-up-bucket"), "s3 must be s3://"),
     (lambda c: c.update(s3=""), "s3 must be s3://"),
@@ -488,6 +489,7 @@ def test_minhash_off_skips_the_dedup_steps_and_keeps_the_store_check_and_the_sha
         assert r["steps"][step]["status"] == "skipped" and "minhash off" in r["steps"][step]["reason"]
     assert r["steps"]["store_check"]["status"] == "passed" and r["steps"]["verify_shards"]["status"] == "passed"
     assert r["steps"]["freeze"] == {"status": "skipped", "reason": fin.TOKENIZER_MODE} and r["training_view"] is None
+    assert r["training_handover"] == "blocked" and r["training_handover_reason"] == fin.TOKENIZER_MODE
     assert not (REPO / config["view"]).exists()     # p1536 shards: nothing for the loader to read, so no view is made
     assert "r2b skipped (minhash off)" in capsys.readouterr().out
 
@@ -851,3 +853,52 @@ def test_without_team_6s_loader_the_finish_refuses_before_any_step(setup, monkey
     err = capsys.readouterr().err
     assert "Team 6's loader does not import here" in err and "torch" in err and "trainer environment" in err
     assert not (REPO / config["out"]).exists()
+
+
+# #2309's per-pack finish (teams/02-data-b/pipeline/run/finish_pack.sh) writes this config, one pack at a time, on a local copy of the
+# pack's store that finish_all.sh deletes once the receipt is saved: these are its keys (lines 29 to 31 at a91c74fc) with "view": null,
+# as it writes "s3": s3 or None for the read-back. Kept in step with that script by the test after the next one.
+FINISH_PACK_KEYS = ("store", "queue", "r2b_config", "run_of_record", "expect_pins", "pack_table", "verify_sample", "out", "view", "s3",
+                    "shards")
+FINISH_PACK = REPO / "teams/02-data-b/pipeline/run/finish_pack.sh"
+
+
+def test_the_per_pack_finishs_config_with_view_null_passes_and_freezes_nothing_and_blocks_the_training_handover(minhash_off, setup,
+                                                                                                                 capsys):
+    """Integration regression for #2267 with #2309: the per-pack config (finish_pack.sh's keys, "view": null) is accepted, the finish
+    completes, step 8 is skipped with its reason, no view folder is made, and the receipt blocks the training handover."""
+    path, config = setup
+    config = {k: config[k] for k in FINISH_PACK_KEYS} | {"view": None}     # exactly finish_pack.sh's keys, no comment key
+    assert set(config) == set(fin.KEYS)
+    write(path, config)
+    fin.load_config(path)                                                    # accepted (it was refused: missing keys ['view'])
+    assert fin.main(["--config", str(path), "--plan"]) == 0
+    out = capsys.readouterr().out
+    assert f"(does not run: {fin.VIEW_NULL})" in out and "frozen_store_view.py" not in out
+    assert fin.main(["--config", str(path)]) == 0
+    r = receipt(config)
+    assert r["status"] == "complete" and r["completion"] == "local_only"
+    assert r["steps"]["freeze"] == {"status": "skipped", "reason": fin.VIEW_NULL}
+    assert r["training_view"] is None
+    assert r["training_handover"] == "blocked" and r["training_handover_reason"] == fin.VIEW_NULL
+    assert "training handover blocked: view is null" in capsys.readouterr().out
+    assert not any(p.name == "train_view" for p in (REPO / config["out"]).parent.iterdir())
+
+
+def test_a_per_pack_config_without_the_view_key_is_still_refused(setup):
+    """The key stays required: a config that leaves the choice out (#2309 before it writes "view": None) is refused."""
+    path, config = setup
+    write(path, {k: config[k] for k in FINISH_PACK_KEYS if k != "view"})
+    with pytest.raises(fin.Refused, match=r"missing keys \['view'\]"):
+        fin.load_config(path)
+
+
+@pytest.mark.skipif(not FINISH_PACK.is_file(), reason="finish_pack.sh is #2309's: this runs once both are on main")
+def test_finish_pack_sh_writes_every_key_the_finish_needs_and_view_null():
+    """Keeps #2309's config writer and this script in step: its config holds exactly KEYS, with "view": None next to "s3"."""
+    import re
+    text = FINISH_PACK.read_text(encoding="utf-8")
+    block = text[text.index("cfg = {"):text.index('"shards": {')]
+    assert set(re.findall(r'"(\w+)":', block)) | {"shards"} == set(fin.KEYS)
+    assert re.search(r'"view":\s*None', block), "finish_pack.sh must write \"view\": None (the per-pack copy is deleted after its receipt)"
+

@@ -98,8 +98,9 @@ from the one before (the parts count, the queue's sha256, the drop list's sha256
 and the reason). Resume: run the same command again (the sync uploads only the stamped manifests, whose bytes differ
 from the upload list; a second run uploads the same bytes again). The bucket's credentials come from boto3's own chain. With `"s3": null` the
 last step does not run (the receipt records it as `skipped`): then sync `parts/**` up and run step 8's `s3_readback.py` by
-hand. Step 5's read-back before dedup is not in it. Run it in the trainer environment (torch): the store
+hand. Step 5's read-back before dedup is not in it. Run it where Team 6's loader imports: the store
 check reads every shard header with Team 6's loader, and the freeze's two loader pins are Team 6's own values (step 9).
+Until #2274 merges that is the trainer environment (torch); after it, the loader's pin code imports without torch.
 Without it the finish refuses before any step, with exit 2. The config (every key required, no defaults; a relative path is from
 the repository root):
 
@@ -232,6 +233,16 @@ The step runs for the main run's case, MinHash off and dictionary mode (indic3).
 so they no longer match their done markers and `frozen_store_view.py` refuses the store; in p1536 tokenizer mode the shards
 name no `dictionary_sha256`, and Team 6's loader reads only dictionary shards.
 
+With `"view": null` the step does not run either, and the receipt says why. That is the per-pack finish (#2309's
+`finish_pack.sh`): it runs on a local copy of one pack's store, deleted after its receipt, so a view frozen there would link
+to a deleted `out/` and would not be the release's view. The key stays required: a config that leaves the choice out is
+refused. Where the release-wide view is made after #2309 is TSAI's to decide.
+
+**The training handover is blocked until a valid frozen view with both loader pins exists.** On a complete run the receipt's
+`training_handover` is `ready` only when `training_view` is set (step 8 froze or checked a view of this store, with both
+pins); otherwise it is `blocked`, with `training_handover_reason`. A blocked receipt can still be a data handover
+(`completion`), never a training one: do not point `shards.roots` at a store or a per-pack copy instead.
+
 | MinHash (run of record) | Also handed over | Team 6's loader |
 |---|---|---|
 | on | `drop_list.csv` and its sha256, `global_dedup_summary.json`, `reconcile.json`, the `stamped_check` report, and the receipt's `stamped_manifests` (the stamped keys, bound to each part's original manifest, its done marker and the drop list) | applies the drop list at read time by `(pack_id, split, part, doc_id)` (#1322); its `config_sha256` includes the drop list's sha256, so a resumed run with another list is refused |
@@ -253,8 +264,8 @@ python3 teams/01-data-a/pipeline/frozen_store_view.py check --view "$RUN/train_v
 `shards.roots` names `$RUN/train_view`, not the store. With `V5_PRODUCTION=1` (the main run, #1866) the loader also needs a pin of the
 shard set (#1939): `freeze` prints the stage config's `shards:` block with the view's two loader pins, `shard_list_sha256` and
 `catalog_sha256` (also in `FROZEN.json` under `loader_pins`). Copy those; `store_catalog_sha256` in `FROZEN.json` is the store-level value
-that `check` uses, not a loader pin, and the loader refuses it. Computing the pins needs the trainer environment (torch): where it is
-missing, `freeze` still makes the view and says so, and `frozen_store_view.py pins --view "$RUN/train_view"` prints the block later.
+that `check` uses, not a loader pin, and the loader refuses it. Computing the pins needs Team 6's loader importable (the trainer
+environment, torch, until #2274 merges): where it is missing, `freeze` still makes the view and says so, and `frozen_store_view.py pins --view "$RUN/train_view"` prints the block later.
 
 Freeze once per stage, and let every restart reuse the same view folder. A freeze on restart (for example in a node's start-up script) makes
 a new, larger view, and the resume is refused again. A launch script should freeze only when the view folder does not exist yet:
@@ -277,7 +288,8 @@ decision.
 | 8, `verify_shards` on the sample | a sampled part's shards do not match its kept part, or a sampled part has no `final_sample/` | stop; tell the team channel which part (the receipt's `reason`); do not hand over |
 | training, loader refuses at start: `shards.catalog_sha256 pins ...` or `shards.shard_list_sha256 pins ...` | the pin is not this root's: the roots are the live store and another part committed, or the pin was copied from `store_catalog_sha256` | point `shards.roots` at the frozen view and copy the pins from `loader_pins` (`frozen_store_view.py pins --view ...` prints them); do not change a pin to whatever the live store gives |
 | training, loader refuses the resume: `state manifest ... is not this loader's shard list` | the loader read the live store and another part committed since the state was saved, or the view was frozen again on restart | do not change the state; point the run at the frozen view the state was saved on (step 9, "Training while the stream still commits parts"); report which run and when |
-| 9, `freeze`: the view has no loader pins | Team 6's loader did not import where the finish ran (no torch), or it cannot read the view's train shards (the receipt's `reason` says which) | run the finish in the trainer environment; remove the view folder (copies of done markers and a link to `out/`) and run the same command again |
+| 9, `freeze`: the view has no loader pins | Team 6's loader did not import where the finish ran (no torch, until #2274 merges), or it cannot read the view's train shards (the receipt's `reason` says which) | run the finish where the loader imports (the trainer environment, until #2274 merges); remove the view folder (copies of done markers and a link to `out/`) and run the same command again |
+| 9, `freeze` skipped: `view is null`, `training_handover` `blocked` | a per-pack finish (#2309's `finish_pack.sh`), as intended: no view is frozen from a per-pack copy | none for the pack; the release's training view comes from the release-wide freeze (TSAI, #2309). Do not hand a training view over from this receipt |
 | 9, `freeze`: exit 2, the view folder is not empty | a freeze stopped before it wrote `FROZEN.json` | remove the view folder and run the same command again |
 | 9, `freeze`: the view holds other parts, another store, or a done marker differs from the store's | the view is not the store the steps before checked | do not hand it over; report it with the receipt |
 | `finish_data_a.py` refuses the config | the sample is not the rule's choice for the queue (the queue changed after step 2) | make the sample again from this queue only if no part has streamed yet; otherwise report |

@@ -34,8 +34,12 @@ STEPS (the step's report and log go to <out>/<step>/ and <out>/logs/<step>.log)
                       step freezes the verified store once and writes the view path and both pins into the finish receipt. Later
                       parts at a stage boundary are not used."). On a resume, a view this store already froze is only checked
                       (check --view), never frozen again. The pins are Team 6's own values (dataio.mixture.shards), so this step
-                      needs Team 6's loader importable (the trainer environment, torch); without it the view has no pins and the
-                      step fails. With "s3": null it still runs (on the local store the checks saw).
+                      needs Team 6's loader importable (the trainer environment, torch, until #2274 merges); without it the view
+                      has no pins and the step fails. With "s3": null it still runs (on the local store the checks saw).
+                      With "view": null it does not run, and the receipt says so: the per-pack finish (#2309's finish_pack.sh)
+                      runs on a local copy of one pack's store that is deleted after its receipt, so a view frozen there would
+                      link to a deleted out/ and would not be the release's view. Where the release-wide view is made after
+                      #2309 is TSAI's to decide; until a finish freezes it, no receipt hands a training view over.
                       It runs for the main run's case: MinHash off (the run of record's "minhash": false, since 7 Dec) and
                       dictionary mode (shards.dictionary set: indic3). Otherwise it is skipped with the reason, and the
                       receipt's training_view is null: with MinHash on, step 4's stamp rewrote the part manifests in place,
@@ -73,7 +77,10 @@ a comment; any other unknown key is refused. A relative path is relative to the 
                    cleaned part per pack, the first part by id, is kept by the stages and checked here)
   out              this script's folder: the step reports, the logs and finish_receipt.json
   view             the training view's folder (frozen_store_view.py --view): new, or one this store already froze (a
-                   resume). Not the store, not out. Team 6's loader reads it (shards.roots), never the live store.
+                   resume). Not the store, not out. Team 6's loader reads it (shards.roots), never the live store. Or null:
+                   then step 8 does not run and the receipt records it as skipped (the per-pack finish of #2309, whose
+                   store is a local copy deleted after its receipt). The key is still required: a config that leaves the
+                   choice out is refused.
   s3               the store's S3 prefix, s3://<bucket>/<store prefix> (the folder `store` is synced from), or null: then
                    step 7 does not run and the receipt records it as skipped. Credentials: boto3's own chain.
   shards           the shard values, as the stage file passed them to run_shards.py:
@@ -92,6 +99,10 @@ script's sha256, and per step its command, exit code, seconds, the sha256 of its
 "s3_verified" is a production handover (the local checks saw the synced copy, not S3).
 "training_view" (only on a complete run whose step 8 ran) is the hand-over to Team 6: the view's path, the split, its shard count, the two
 loader pins (shard_list_sha256, catalog_sha256: the stage config's shards: block) and FROZEN.json's sha256.
+"training_handover" (only on a complete run) is "ready" when training_view is set, that is when step 8 froze or checked a view
+of this store and both loader pins are in it; otherwise "blocked", with "training_handover_reason" (step 8's skip reason).
+A blocked receipt is still a data handover (completion), never a training one: the training handover stays blocked until a
+valid frozen view with both loader pins exists.
 The receipt's "verify_sample" holds the rule, the sample file's sha256 and {pack: part}; step 6 holds every sampled
 part's exit code. "status" is "complete" only when every step that runs passed; otherwise "failed" with the step and the
 reason. A failed step 6 stops the stage: tell the team channel which sampled part failed (the receipt and
@@ -103,9 +114,11 @@ view folder that is not empty and has no FROZEN.json, from a freeze that stopped
 copies of done markers and a link to the store's out/). A receipt in <out> for another config is refused.
 
 --plan checks the config and prints every step's command, without running or writing anything.
-WHERE IT RUNS  In the trainer environment: step 1 (part_invariants.py) checks every shard header with Team 6's
-dataio.loader.open_shard, steps 6 and 8 import Team 6's code too, and Team 6's loader imports torch. Before anything is
-written, the finish checks that dataio.loader and dataio.mixture.shards import (python -I) and refuses with exit 2 if not.
+WHERE IT RUNS  Where Team 6's loader imports: step 1 (part_invariants.py) checks every shard header with Team 6's
+dataio.loader.open_shard and steps 6 and 8 import Team 6's code too. Until #2274 merges, Team 6's loader imports torch, so
+that is the trainer environment; after it, dataio.loader.open_shard and dataio.mixture.shards import without torch. Before
+anything is written, the finish checks that dataio.loader and dataio.mixture.shards import (python -I) and refuses with
+exit 2 if not.
 
 EXIT 0 when every step passed, 1 when a step failed, 2 when the config is refused or Team 6's loader does not import.
 """
@@ -154,18 +167,33 @@ HEX64 = re.compile(r"[0-9a-f]{64}")
 STAMPED_STORE = ("minhash on: the stamp (step 4) rewrote every part manifest in place, so they differ from their done markers and "
                  "frozen_store_view.py refuses the store (the loader's store check would too); #1996 row 28a's freeze is for the "
                  "minhash-off run")
+VIEW_NULL = ("view is null: the per-pack finish (#2309's finish_pack.sh) runs on a local copy of one pack's store that is deleted "
+             "after its receipt, so no training view is frozen from it; the release-wide view is made once elsewhere (#2309, "
+             "TSAI): no training handover from this receipt")
 TOKENIZER_MODE = ("tokenizer mode (shards.tokenizer, p1536): the shards name no dictionary_sha256 and Team 6's loader reads only "
                   "dictionary shards (dataio.mixture.shards.read_shards), so there is no training view to freeze; #1996 row 28a's "
                   "freeze is for the dictionary-mode run (indic3)")
 
 
 def freeze_skipped(cfg, off):
-    """Why step 8 does not run for this config, or None when it runs (minhash off and dictionary mode: the main run)."""
+    """Why step 8 does not run for this config, or None when it runs (a view folder, minhash off and dictionary mode: the main run)."""
+    if cfg["view"] is None:
+        return VIEW_NULL
     if not off:
         return STAMPED_STORE
     if cfg["shards"]["dictionary"] is None:
         return TOKENIZER_MODE
     return None
+
+
+def training_handover(freeze_entry, training_view):
+    """The receipt's training handover: ready only with a training view (step 8 froze or checked a view of this store and its links
+    held, both loader pins among them); otherwise blocked, with step 8's reason. The training handover stays blocked until a valid
+    frozen view with both loader pins exists."""
+    if training_view and all(HEX64.fullmatch(str(training_view.get(k))) for k in ("shard_list_sha256", "catalog_sha256")):
+        return {"training_handover": "ready"}
+    return {"training_handover": "blocked",
+            "training_handover_reason": freeze_entry.get("reason") or "step 8 recorded no training view with both loader pins"}
 
 
 class Refused(Exception):
@@ -226,8 +254,10 @@ def load_config(path):
     if sh["tokenizer"] is not None and any(sh[k] is not None for k in DICTIONARY_ONLY):
         raise Refused(f"shards: with tokenizer, {', '.join(DICTIONARY_ONLY)} are null (they belong to dictionary mode)")
     for k in KEYS:
-        if k not in ("shards", "s3") and (not isinstance(cfg[k], str) or not cfg[k]):
+        if k not in ("shards", "s3", "view") and (not isinstance(cfg[k], str) or not cfg[k]):
             raise Refused(f"{k} must be a non-empty string")
+    if cfg["view"] is not None and (not isinstance(cfg["view"], str) or not cfg["view"]):
+        raise Refused("view must be a non-empty string or null")
     s3 = cfg["s3"]
     if s3 is not None and (not isinstance(s3, str) or not s3.startswith("s3://") or len(s3[5:].strip("/").split("/", 1)) != 2):
         raise Refused(f"s3 must be s3://<bucket>/<store prefix> or null, not {s3!r}")
@@ -253,10 +283,11 @@ def load_config(path):
             raise Refused(f"r2b_config's {k} is {r2b[k]}, not this run's {cfg[k]}")
     if path_of(cfg["out"]).resolve() == path_of(r2b["out"]).resolve():
         raise Refused("out must not be R2b's out folder")
-    view = path_of(cfg["view"]).resolve()
-    for k in ("store", "out"):
-        if view == path_of(cfg[k]).resolve():
-            raise Refused(f"view must be its own folder, not the {k}")
+    if cfg["view"] is not None:
+        view = path_of(cfg["view"]).resolve()
+        for k in ("store", "out"):
+            if view == path_of(cfg[k]).resolve():
+                raise Refused(f"view must be its own folder, not the {k}")
     return cfg, r2b
 
 
@@ -318,7 +349,7 @@ def commands(cfg, r2b, parts, sample):
             "stamped_check": [inv + ["--drop-list", dl, "--stamped", "--out", str(out / "stamped_check")]],
             "verify_shards": verify,
             "s3_readback": s3,
-            "freeze": freeze_commands(cfg, py)}
+            "freeze": freeze_commands(cfg, py) if cfg["view"] is not None else []}
 
 
 def freeze_commands(cfg, py):
@@ -491,7 +522,7 @@ def finish(config_path):
     err = loader_importable()
     if err:
         raise Refused(f"Team 6's loader does not import here ({err}): step 1 checks every shard header with it and step 9 "
-                      "computes the loader pins with it, so run the finish in the trainer environment (torch)")
+                      "computes the loader pins with it, so run the finish where it imports: the trainer environment (torch), until #2274 merges")
     parts = queue_parts(cfg["queue"])
     sample = sample_of(cfg, parts)
     out = path_of(cfg["out"])
@@ -565,6 +596,7 @@ def finish(config_path):
     receipt["training_view"] = None if fz is None else {"view": fz["view"], "split": fz["loader_pins"].get("split"), "shards": fz["loader_pins"].get("shards"),
                                 "shard_list_sha256": fz["loader_pins"]["shard_list_sha256"],
                                 "catalog_sha256": fz["loader_pins"]["catalog_sha256"], "frozen_sha256": fz["frozen_sha256"]}
+    receipt.update(training_handover(receipt["steps"]["freeze"], receipt["training_view"]))
     write_receipt(out, receipt)
     return receipt
 
@@ -600,6 +632,8 @@ def main(argv=None):
     if tv:
         print(f"finish_data_a: training view {tv['view']}: shard_list_sha256 {tv['shard_list_sha256']}, "
               f"catalog_sha256 {tv['catalog_sha256']} (the stage config's shards: block)")
+    else:
+        print(f"finish_data_a: training handover blocked: {r['training_handover_reason'].split(':')[0]}")
     if r["steps"]["r2b"].get("status") == "skipped":
         print(f"finish_data_a: complete ({r['completion']}); minhash off, no drop list, {r['queue_parts']} parts; "
               f"receipt {path_of(r['config']['out']) / RECEIPT}")

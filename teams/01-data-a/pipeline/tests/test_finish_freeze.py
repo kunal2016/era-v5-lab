@@ -156,4 +156,20 @@ def test_a_view_folder_left_by_a_freeze_that_stopped_is_refused(store):
 @pytest.mark.parametrize("minhash_off, dictionary, reason", [(False, "dict", fin.STAMPED_STORE), (True, None, fin.TOKENIZER_MODE),
                                                               (False, None, fin.STAMPED_STORE), (True, "dict", None)])
 def test_the_step_runs_only_for_the_main_runs_case_minhash_off_and_dictionary_mode(minhash_off, dictionary, reason):
-    assert fin.freeze_skipped({"shards": {"dictionary": dictionary}}, minhash_off) == reason
+    assert fin.freeze_skipped({"view": "train_view", "shards": {"dictionary": dictionary}}, minhash_off) == reason
+
+
+@pytest.mark.parametrize("minhash_off, dictionary", [(True, "dict"), (False, "dict"), (True, None), (False, None)])
+def test_with_view_null_the_step_never_runs_not_even_in_the_main_runs_case(minhash_off, dictionary):
+    """#2309's per-pack finish writes "view": null: its store is a local copy deleted after the receipt, so nothing is frozen from it."""
+    assert fin.freeze_skipped({"view": None, "shards": {"dictionary": dictionary}}, minhash_off) == fin.VIEW_NULL
+
+
+def test_the_training_handover_is_ready_only_with_a_view_and_both_loader_pins():
+    pins = {"shard_list_sha256": "a" * 64, "catalog_sha256": "b" * 64}
+    assert fin.training_handover({"status": "passed"}, {"view": "v", **pins}) == {"training_handover": "ready"}
+    for view in (None, {"view": "v"}, {"view": "v", **pins, "catalog_sha256": None}, {"view": "v", **pins, "shard_list_sha256": "x"}):
+        got = fin.training_handover({"status": "passed"}, view)
+        assert got["training_handover"] == "blocked" and got["training_handover_reason"]
+    assert fin.training_handover({"status": "skipped", "reason": fin.VIEW_NULL}, None) == {
+        "training_handover": "blocked", "training_handover_reason": fin.VIEW_NULL}
