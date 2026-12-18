@@ -304,6 +304,33 @@ main run the finish makes this view (step 9, the receipt's `training_view`): use
 later join only through a new view and a new loader configuration at a planned point (as a drop list does); when is TSAI's and Team 6's
 decision.
 
+### The leak check the trainer needs (`--leak-check`)
+
+A main run with `--mixture-config` needs `--leak-check`: `mainrun.sbatch` holds the job without it (#1866), and `train_week2.py` refuses
+to start unless the summary covers every shard the loader reads, lists the held-out file the run scores (`--heldout-data`, heldout_v1) with
+zero leaking pairs, and says it read dictionary shards with the dictionary's byte table (`mixture_source.check_leak_summary`). Team 5's
+`lab5/heldout_guard/heldout_leak_check.py` writes that summary; Data A's `shards/leak_check.py` compares train with validation shards, a
+different set, and its summary is refused. `view_leak_check.py` runs Team 5's check on the view's shard folders, listed the way the loader
+lists them (the done markers' committed manifests), in one process, so a full run's list of folders does not meet the shell's limit on
+the length of a command line:
+
+```bash
+python3 -I teams/01-data-a/pipeline/view_leak_check.py --view "$RUN/train_view" \
+  --heldout teams/05-architecture/heldout_v1/data/heldout_v1.jsonl --tokenizer "$TOKENIZER" \
+  --byte-table "$BYTE_TABLE_DIR" --out "$RUN/train_view_leak"
+# exit 0: no leak; 1: a leak (leaks.csv names each pair); 2: refused (the view or a shard does not check)
+```
+
+Then add `--leak-check=$RUN/train_view_leak/leak_summary.json` to `V5_TRAIN_ARGS_FILE`, next to `--mixture-config`.
+
+- Run it on the view the loader reads, after `freeze`: the summary covers that view's shards. A new view (later parts joining) needs a
+  new check and a new `--leak-check`.
+- `--heldout` must be the same file as the run's `--heldout-data`: the trainer compares its sha256.
+- The check reports; it removes nothing, and it is not part of `finish_data_a.py`. What a leak means for the corpus is #1990's question
+  (TSAI): with a leak, the trainer does not start, and the pairs in `leaks.csv` go to TSAI with the summary.
+- It reads every train shard and decodes each document with the byte table. On the full run's view it is a job of its own; measure it on
+  the rehearsal's shards before launch.
+
 ## If something fails
 
 | Where | What it means | What to do |
@@ -317,6 +344,8 @@ decision.
 | 8, `s3_readback` after the sync | an object in S3 differs from the upload list, is missing, or a stamped manifest is not there with its stamped bytes (`restamped` below the part count with MinHash on; above 0 with MinHash off) | rerun `finish_data_a.py` (the sync uploads the stamped manifests again); an object other than a part manifest that differs: re-upload that part's object from the worker's record, and report |
 | 8, `verify_shards` on the sample | a sampled part's shards do not match its kept part, or a sampled part has no `final_sample/` | stop; tell the team channel which part (the receipt's `reason`); do not hand over |
 | training, loader refuses at start: `shards.catalog_sha256 pins ...` or `shards.shard_list_sha256 pins ...` | the pin is not this root's: the roots are the live store and another part committed, or the pin was copied from `store_catalog_sha256` | point `shards.roots` at the frozen view and copy the pins from `loader_pins` (`frozen_store_view.py pins --view ...` prints them); do not change a pin to whatever the live store gives |
+| training, `mainrun.sbatch` holds: `--mixture-config needs --leak-check` | the job has no leak summary | run `view_leak_check.py` on the view the loader reads (section "The leak check the trainer needs") and add `--leak-check=` to `V5_TRAIN_ARGS_FILE` |
+| training, `train_week2.py` refuses `--leak-check: ...` | the summary is for another view or held-out file, was read without the byte table, or has a leak | a new view needs a new check; `--heldout` must be the run's `--heldout-data`; a leak goes to TSAI with `leaks.csv` (#1990) |
 | training, loader refuses the resume: `state manifest ... is not this loader's shard list` | the loader read the live store and another part committed since the state was saved, or the view was frozen again on restart | do not change the state; point the run at the frozen view the state was saved on (step 9, "Training while the stream still commits parts"); report which run and when |
 | 9, `freeze`: the view has no loader pins | Team 6's loader did not import where the finish ran (no torch, until #2274 merges), or it cannot read the view's train shards (the receipt's `reason` says which) | run the finish where the loader imports (the trainer environment, until #2274 merges); remove the view folder (copies of done markers and a link to `out/`) and run the same command again |
 | 9, `freeze` skipped: `view is null`, `training_handover` `blocked` | a per-pack finish (#2309's `finish_pack.sh`), as intended: no view is frozen from a per-pack copy | none for the pack; the release's training view comes from the release-wide freeze (TSAI, #2309). Do not hand a training view over from this receipt |
