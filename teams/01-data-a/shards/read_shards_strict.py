@@ -5,7 +5,8 @@
 A folder with no shard is an error. Per shard (<name>.bin with <name>.idx.npy and <name>.json): magic 20261025, version 2, header token count equal to the
 file length, dictionary sha256 in header slots 3 to 10 equal to the pin and to the manifest, every id below the dictionary size (V, not the padded width: ids
 V to V+96 exist only as padding of the head), one EOS per document, last token EOS, idx has documents + 1 offsets that start at 0, end at the token count and
-rise by 2 or more (the writer leaves an empty document out, so none is its EOS alone), payload and index sha256 equal to the manifest.
+rise by 2 or more (the writer leaves an empty document out, so none is its EOS alone), payload and index sha256 equal to the manifest,
+manifest token_count and doc_count equal to the file's tokens and documents (EOS tokens).
 Prints one JSON line per shard and a summary; the exit code is 0 only when every shard passes.
 """
 import argparse
@@ -88,6 +89,8 @@ def check_shard(bin_path, dictionary, vocab, eos):
             problems.append("index sha256 differs from the manifest")
         if m.get("token_count") != n:
             problems.append("manifest token_count differs from the file")
+        if m.get("doc_count") != docs:   # Team 6's loader refuses such a shard at training start (dataio/mixture/shards.py)
+            problems.append(f"manifest doc_count {m.get('doc_count')!r} differs from the file's {docs:,} documents (EOS tokens)")
     return problems, {"shard": os.path.basename(bin_path), "tokens": n, "docs": docs, "max_id": mx}
 
 
