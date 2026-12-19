@@ -893,12 +893,25 @@ def test_a_per_pack_config_without_the_view_key_is_still_refused(setup):
         fin.load_config(path)
 
 
-@pytest.mark.skipif(not FINISH_PACK.is_file(), reason="finish_pack.sh is #2309's: this runs once both are on main")
+@pytest.mark.skipif(not FINISH_PACK.is_file(), reason="finish_pack.sh is TSAI's (#2309, #2343): this runs once both are on main")
 def test_finish_pack_sh_writes_every_key_the_finish_needs_and_view_null():
-    """Keeps #2309's config writer and this script in step: its config holds exactly KEYS, with "view": None next to "s3"."""
+    """Keeps TSAI's per-pack config writer and this script in step: its config holds exactly KEYS, and "view" is None,
+    either in the dict itself (#2309) or added when the finisher declares the key (#2343: `if "view" in keys`)."""
     import re
     text = FINISH_PACK.read_text(encoding="utf-8")
     block = text[text.index("cfg = {"):text.index('"shards": {')]
-    assert set(re.findall(r'"(\w+)":', block)) | {"shards"} == set(fin.KEYS)
-    assert re.search(r'"view":\s*None', block), "finish_pack.sh must write \"view\": None (the per-pack copy is deleted after its receipt)"
+    in_block = re.search(r'"view":\s*None', block)
+    added = re.search(r'cfg\["view"\]\s*=\s*None', text)
+    assert in_block or added, "finish_pack.sh must write \"view\": None (the per-pack copy is deleted after its receipt)"
+    assert set(re.findall(r'"(\w+)":', block)) | {"shards"} | ({"view"} if added else set()) == set(fin.KEYS)
+
+
+def test_keys_stay_one_literal_tuple_named_keys():
+    """#2343's finish_pack.sh reads KEYS from this file's source (ast) to decide whether to write "view": keep KEYS one
+    literal tuple assigned once, with "view" in it."""
+    import ast
+    tree = ast.parse(Path(fin.__file__).read_text(encoding="utf-8"))
+    found = [n for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "KEYS" for t in n.targets)]
+    assert len(found) == 1
+    assert ast.literal_eval(found[0].value) == fin.KEYS and "view" in fin.KEYS
 
