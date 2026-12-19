@@ -105,6 +105,29 @@ def test_the_compiled_signer_writes_mains_files(kernel, tmp_path, pack, n):
     assert files["kernel"] == files["python"]
 
 
+@pytest.mark.parametrize("pack,n", [("code-go", 300), ("code-python", 40), ("code-rust", 60), ("en-dclm", 200)])
+def test_the_compiled_signer_with_the_fast_tokeniser_writes_the_fast_python_files(kernel, tmp_path, monkeypatch, pack, n):
+    """The fast tokeniser changes the code 5-grams, so the reference is main's PartSigner with code_shingles_fast."""
+    import fast_code_tokens as fct
+    rng = random.Random(11)
+    docs = [(2 * r + 1, pack, f"id{r}", text(rng, pack), None) for r in range(n)]
+    files = {}
+    for name in ("python_fast", "kernel_fast"):
+        if name == "python_fast":
+            with monkeypatch.context() as m:
+                m.setattr(ps, "code_shingles", fct.code_shingles_fast)
+                signer = ps.PartSigner({}, spool_dir=tmp_path / name / "spool")
+                for d in docs:
+                    signer.add(*d)
+        else:
+            signer = ks.KernelPartSigner({}, spool_dir=tmp_path / name / "spool", binary=kernel, batch=64,
+                                         tokens=fct.code_tokens_fast)
+            for d in docs:
+                signer.add(*d)
+        files[name] = signer.write(tmp_path / name, f"train/{pack}/part-00000.parquet", "train", pack, "0" * 64)["files"]
+    assert files["kernel_fast"] == files["python_fast"]
+
+
 def test_a_signer_without_a_binary_is_refused():
     with pytest.raises(ValueError):
         ks.KernelPartSigner({})
