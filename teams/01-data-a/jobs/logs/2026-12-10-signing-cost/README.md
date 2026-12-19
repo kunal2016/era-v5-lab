@@ -9,9 +9,11 @@ the point.
 **What can be reproduced from main.** Sections 1 and 2, and the memory fix (merged as #1802), use only code on main.
 The compiled signer's kernel is in this folder (`sigkernel/`, `sig_kernel.py`, `kernel_signer.py`; section 3b, added
 19 Dec), so its signing-path speed and its byte-identical files can be checked from main with `bench_signer_path.py`.
-Still *fork only*: the fast code tokeniser (`t01-signer-speed`), and the clean-stage figures of the compiled signer
-(`bench_sign_cost.py --also-fast` / `--kernel`, `code_tokens_eval.py`), because the clean job's workers import
-`dedup/part_signature.py` and using the kernel there is a pipeline change. No pipeline file uses anything in this folder.
+The fast code tokeniser is here too (`fast_code_tokens.py`, from `t01-signer-speed`), so `code_tokens_eval.py` (565 of
+568 pairs, and its tokenising times) runs from main. Still *fork only*: the clean-stage figures with the fast tokeniser
+or the compiled signer (`bench_sign_cost.py --also-fast` / `--kernel`), because the clean job's workers import
+`dedup/part_signature.py` and using either there is a pipeline change. No pipeline file uses anything in this folder;
+the fast tokeniser changes the method, so using it anywhere needs decision 4 (section 5).
 
 ## 1. What signing cost (reproduces #1582)
 
@@ -69,7 +71,7 @@ empty parts, one block and many), so signatures and drop lists cannot change.
 What remains is mostly fixed per part. On 200,000 made-up documents: 936 MB before, 114 MB after (about 4.6 KB to
 0.3 KB per extra document); at 2 million documents in one part, an estimated 0.7 GB against 9.4 GB.
 
-### Code: a fast tokeniser for signing (*fork only*: branch `t01-signer-speed`, prototype, not on main)
+### Code: a fast tokeniser for signing (`fast_code_tokens.py` in this folder; clean-stage figures *fork only*: branch `t01-signer-speed`)
 
 `fast_code_tokens.py` follows each Pygments lexer's rules (comments, docstrings, Rust doc comments, how each language
 cuts strings) with one compiled regular expression per language. It changes the code 5-grams, so it is a method
@@ -90,7 +92,7 @@ change. `code_tokens_eval.py` compared it with Pygments on the cleaned sample's 
 0.861, fast 0.831 to 0.842). A threshold of 0.84 would add 85 extra pairs, so the rule stays at 0.85. 36 documents count
 lines differently for the 20-line rule.
 
-With `"minhash": {"code_tokens": "fast"}` (the default is unchanged and the value is recorded, so `global_dedup.py`
+*Fork only:* with `"minhash": {"code_tokens": "fast"}` (a `part_signature.py` setting on the fork; the default is unchanged and the value is recorded, so `global_dedup.py`
 refuses parts signed both ways), the clean stage with signing on:
 
 | Part | Signing off | Signing on, Pygments | Signing on, fast tokeniser |
@@ -199,7 +201,8 @@ on one prose part and two code parts only.
 | `kernel_signer.py` | `KernelPartSigner`: main's `PartSigner` with the hashing and MinHash in sigkernel (evidence only) |
 | `test_kernel_signer.py` | The kernel and `KernelPartSigner` give main's hashes, signatures and files exactly |
 | `bench_signer_path.py` | Signing path (`add` + `write`) CPU per mode on a cleaned part, each mode in a fresh process; checks the files match |
-| `code_tokens_eval.py` | Pygments against `fast_code_tokens.py` on a cleaned sample's code packs (needs the `t01-signer-speed` branch) |
+| `fast_code_tokens.py`, `test_fast_code_tokens.py` | The fast code tokeniser (evidence; a method change, used by no stage) and its 36 tests against `code_shingles` |
+| `code_tokens_eval.py` | Pygments against `fast_code_tokens.py` on a cleaned sample's code packs (runs from main) |
 
 Run each from the repository root on Linux or WSL; outputs go under `out/` (counts and timings only, no document text):
 
@@ -208,5 +211,6 @@ Run each from the repository root on Linux or WSL; outputs go under `out/` (coun
     python teams/01-data-a/jobs/logs/2026-12-10-signing-cost/code_tokens_eval.py --docs <cleaned sample>/train
     (cd teams/01-data-a/jobs/logs/2026-12-10-signing-cost/sigkernel && cargo build --release --offline)
     python3 -B -m pytest teams/01-data-a/jobs/logs/2026-12-10-signing-cost/test_kernel_signer.py -q
+    python3 -B -m pytest teams/01-data-a/jobs/logs/2026-12-10-signing-cost/test_fast_code_tokens.py -q
     python teams/01-data-a/jobs/logs/2026-12-10-signing-cost/bench_signer_path.py <cleaned part.parquet> --pack en-dclm \
         --sigkernel teams/01-data-a/jobs/logs/2026-12-10-signing-cost/sigkernel/target/release/sigkernel --repeats 3
