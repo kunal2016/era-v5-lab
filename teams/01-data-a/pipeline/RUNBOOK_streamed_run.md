@@ -259,7 +259,7 @@ python3 -I teams/01-data-a/pipeline/view_leak_check.py --view "$RUN/train_view" 
   --heldout teams/05-architecture/heldout_v1/data/heldout_v1.jsonl --tokenizer "$TOKENIZER" \
   --byte-table "$BYTE_TABLE_DIR" --out "$RUN/train_view_leak"
 # exit 0: no leak; 1: a leak (leaks.csv names each pair); 2: refused (not a frozen view, the view changed since its freeze,
-# or a shard folder holds a manifest no done marker lists)
+# or a shard folder holds a manifest, or a JSON file with a manifest's fields under any name, that no done marker lists)
 ```
 
 Then add `--leak-check=$RUN/train_view_leak/leak_summary.json` to `V5_TRAIN_ARGS_FILE`, next to `--mixture-config`.

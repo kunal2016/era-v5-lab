@@ -10,7 +10,10 @@ command line. This first checks the view as frozen_store_view.py check does (its
 object is present at its size and sha256, the store catalog is the frozen one), so a live store or a view changed after its freeze is
 refused. It then lists the view's shard folders the way the loader does (store_layout.committed_manifests: only the shard manifests the
 done markers list) and refuses a folder that holds any other shard manifest, because heldout_leak_check reads every manifest of the
-folders it is given. Only then does it run heldout_leak_check in this process with that list. It writes nothing of its own:
+folders it is given. heldout_leak_check picks its train shards by content, not by name (train_shards: every *.json with the manifest
+fields and split train), so its own pick from those folders must then be exactly the view's committed train manifests: a JSON file
+under another name that no done marker lists, or a committed manifest it would leave out, is refused. Only then does it run
+heldout_leak_check in this process with that list. It writes nothing of its own:
 leak_summary.json and leaks.csv in --out are heldout_leak_check's. Any earlier leak_summary.json and leaks.csv in --out are removed
 before anything is checked, so a refused or failed run never leaves a summary from an earlier run for the trainer to read.
 
@@ -22,10 +25,12 @@ Usage (from the repository root, on the machine that has the view):
         --heldout teams/05-architecture/heldout_v1/data/heldout_v1.jsonl --tokenizer <the manifests' p1536 tokenizer.json> \
         --byte-table <the dictionary's plain byte table folder> --out <new folder>
 Exit code: heldout_leak_check's (0 no leak, 1 a leak, 2 refused), or 2 when the view does not check (not a frozen view, changed
-since its freeze, or a shard folder holding a manifest no done marker lists).
+since its freeze, or a shard folder holding a manifest no done marker lists, or a train shard heldout_leak_check would pick that is
+not the view's committed one).
 """
 import argparse
 import importlib.util
+import json
 import sys
 import time
 from pathlib import Path
@@ -51,6 +56,31 @@ def shard_folders(view):
         raise sl.StoreLayoutError(f"{len(unlisted)} shard manifest(s) in the view's folders are not listed by a done marker, "
                                   f"for example {unlisted[0]}")
     return [str(f) for f in folders]
+
+
+def check_pick(view, folders, hlc):
+    """heldout_leak_check's own pick of train shards from `folders` (hlc.train_shards) must be exactly the view's committed train
+    manifests, {shard_id: manifest} equal, so the summary covers the loader's train shards and nothing else. Raises
+    store_layout.StoreLayoutError when it is not, and heldout_leak_check's own Refused for a shard_id twice or no train shard."""
+    committed = {}
+    for p in sl.committed_manifests(view, sl.is_shard_manifest):
+        m = json.loads(Path(p).read_text(encoding="utf-8"))
+        if isinstance(m, dict) and m.get("split") == "train":
+            committed[m.get("shard_id")] = m
+    found = hlc.train_shards(folders)
+    picked = {sid: m for sid, (_, m) in found.items()}
+    extra = sorted(set(picked) - set(committed), key=str)
+    if extra:
+        raise sl.StoreLayoutError(f"heldout_leak_check would read {len(extra)} train shard(s) that no done marker lists (a JSON file with "
+                                  f"a manifest's fields), for example shard {extra[0]} in {found[extra[0]][0]}")
+    left_out = sorted(set(committed) - set(picked), key=str)
+    if left_out:
+        raise sl.StoreLayoutError(f"heldout_leak_check would leave out {len(left_out)} committed train shard(s) (a manifest without "
+                                  f"every field it needs), for example shard {left_out[0]}")
+    other = sorted((sid for sid in picked if picked[sid] != committed[sid]), key=str)
+    if other:
+        raise sl.StoreLayoutError(f"heldout_leak_check would read another file than the committed manifest for {len(other)} train "
+                                  f"shard(s), for example shard {other[0]} in {found[other[0]][0]}")
 
 
 def remove_old_outputs(out):
@@ -104,12 +134,21 @@ def main(argv=None):
     if not folders:
         print(f"refused: the view {a.view} lists no shard manifest")
         return 2
+    hlc = load_heldout_leak_check()
+    try:
+        check_pick(a.view, folders, hlc)
+    except sl.StoreLayoutError as e:
+        print(f"refused: the view does not check: {e}")
+        return 2
+    except hlc.L.Refused as e:
+        print("refused:", e)
+        return 2
     print(f"{len(folders)} shard folders in the view {a.view}")
     args = ["--train", *folders, "--heldout", a.heldout, "--tokenizer", a.tokenizer, "--out", a.out]
     if a.byte_table:
         args += ["--byte-table", a.byte_table]
     started = time.perf_counter()
-    code = load_heldout_leak_check().main(args)
+    code = hlc.main(args)
     print(f"heldout_leak_check: exit {code}, {len(folders)} shard folders, {time.perf_counter() - started:.1f} s "
           "(record this for the full-scale rehearsal in RUNBOOK_streamed_run.md)")
     return code
