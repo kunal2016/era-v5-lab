@@ -60,8 +60,10 @@ LINKS (checked after each step; a link that does not hold fails that step)
     and the restamped and synced counts equal to the queue's part count (every stamped part manifest is in S3 with its
     new bytes); with minhash off (no stamp), both are 0: a part manifest that differs from its upload list changed
     without a stamp, and stops the step
-  - the freeze (step 8): FROZEN.json names this store, its parts are the queue's parts, every copied done marker is the
-    store's marker byte for byte (the store the steps before checked), and loader_pins holds both pins (64 hex digits each)
+  - the freeze (step 8): FROZEN.json names this store, its parts are the queue's parts, the done markers in the view (the files
+    themselves, and FROZEN.json's markers_sha256) are exactly the queued parts, every one the store's marker byte for byte (the
+    store the steps before checked), and loader_pins holds both pins (64 hex digits each); on a resume after a freeze passed in
+    this out folder, FROZEN.json is the one that finish recorded (its frozen_sha256), so a view replaced since is refused
 
 CONFIG (JSON; every key is required, no value has a default: TSAI fills them in at run time. A key starting with "_" is
 a comment; any other unknown key is refused. A relative path is relative to the repository root.)
@@ -109,7 +111,9 @@ reason. A failed step 6 stops the stage: tell the team channel which sampled par
 logs/verify_shards.log say why).
 
 RESUME  Run the same command again. R2b keeps the jobs it finished (.done files); the stamp leaves a manifest that already
-names this drop list as it is; the checks run again; a view this store already froze is checked, not frozen again (a
+names this drop list as it is; the checks run again; a view this store already froze is checked, not frozen again, and only
+the view the last successful freeze in <out> recorded is accepted (the receipt's bound_frozen_sha256 keeps that sha256 across
+runs, also across a run that failed before step 8) (a
 view folder that is not empty and has no FROZEN.json, from a freeze that stopped, is refused: remove it, it holds only
 copies of done markers and a link to the store's out/). A receipt in <out> for another config is refused.
 
@@ -194,6 +198,16 @@ def training_handover(freeze_entry, training_view):
         return {"training_handover": "ready"}
     return {"training_handover": "blocked",
             "training_handover_reason": freeze_entry.get("reason") or "step 8 recorded no training view with both loader pins"}
+
+
+def bound_frozen_sha256(prev):
+    """The FROZEN.json sha256 a resumed freeze must find: the one the last successful freeze in this out folder recorded (its receipt's
+    step 8), or the binding an earlier receipt already carried. None before any freeze passed here."""
+    fz = (prev.get("steps") or {}).get("freeze") or {}
+    if fz.get("status") == "passed" and HEX64.fullmatch(str((fz.get("checked") or {}).get("frozen_sha256"))):
+        return fz["checked"]["frozen_sha256"]
+    b = prev.get("bound_frozen_sha256")
+    return b if HEX64.fullmatch(str(b)) else None
 
 
 class Refused(Exception):
@@ -461,6 +475,11 @@ def check_step(step, cfg, r2b, parts, state):
         f = view / FROZEN
         rec = read_json(f, step)
         link(step, rec.get("schema") == VIEW_SCHEMA, f"{f} is {rec.get('schema')}, not {VIEW_SCHEMA}")
+        bound = state.get("bound_frozen_sha256")
+        link(step, bound is None or sha256(f) == bound,
+             f"{f} has sha256 {sha256(f)}, not the {bound} that the last successful finish in this out folder recorded: the view was "
+             "replaced or frozen again since that finish handed it over, and a view is made once (#1996, row 28a). Restore that view, "
+             "or start a new finish with a new out folder and a new view")
         store = path_of(cfg["store"]).resolve()
         link(step, Path(str(rec.get("store"))).resolve() == store,
              f"the view was frozen from {rec.get('store')}, not this run's store {store}")
@@ -468,8 +487,15 @@ def check_step(step, cfg, r2b, parts, state):
              f"the view holds {rec.get('part_count')} parts, the queue has {n}"
              f" (not in the view: {sorted(set(parts) - set(rec.get('parts') or []))[:5]},"
              f" not queued: {sorted(set(rec.get('parts') or []) - set(parts))[:5]})")
-        changed = sorted(p for p, h in (rec.get("markers_sha256") or {}).items()
-                         if not (store / "done" / f"{p}.json").is_file() or sha256(store / "done" / f"{p}.json") != h)
+        held = sorted(m.stem for m in (view / "done").glob("*.json"))             # the frozen markers themselves, not what FROZEN.json says
+        listed = sorted(rec.get("markers_sha256") or {})
+        link(step, held == sorted(parts) and listed == sorted(parts),
+             f"the view's done markers are not exactly the queued parts: {len(held)} marker files, {len(listed)} in FROZEN.json's "
+             f"markers_sha256, {n} queued (queued, no marker: {sorted(set(parts) - set(held))[:5]}, marker, not queued: "
+             f"{sorted(set(held) - set(parts))[:5]}, FROZEN.json's markers_sha256 differs from the queue in: {sorted(set(listed) ^ set(parts))[:5]})")
+        changed = sorted(p for p in parts if not (store / "done" / f"{p}.json").is_file()
+                         or sha256(view / "done" / f"{p}.json") != sha256(store / "done" / f"{p}.json")
+                         or rec["markers_sha256"][p] != sha256(store / "done" / f"{p}.json"))
         link(step, not changed, f"done markers that differ from the store's now (the verified store): {changed[:5]}")
         pins = rec.get("loader_pins")
         note = str(rec.get("loader_pins_note"))
@@ -528,17 +554,21 @@ def finish(config_path):
     out = path_of(cfg["out"])
     config_sha = sha256(config_path)
     old = out / RECEIPT
+    prev = {}
     if old.is_file():
         prev = json.loads(old.read_text(encoding="utf-8"))
         if prev.get("config_sha256") != config_sha:
             raise Refused(f"{old} is the receipt of another config ({prev.get('config_sha256')}); use another out folder")
+    bound = bound_frozen_sha256(prev)
     (out / "logs").mkdir(parents=True, exist_ok=True)
     cmds = commands(cfg, r2b, parts, sample)
     receipt = {"tool": "finish_data_a.py", "code_sha256": sha256(__file__), "config": cfg, "config_sha256": config_sha,
                "scripts_sha256": {k: sha256(REPO / v) for k, v in SCRIPTS.items()}, "queue_parts": len(parts),
                "verify_sample": {"rule": vs.RULE, "file_sha256": sha256(path_of(cfg["verify_sample"])), "parts": sample},
                "status": "running", "steps": {}, "failed_step": None, "reason": None}
-    state = {"sample": sample}
+    if bound:
+        receipt["bound_frozen_sha256"] = bound     # every later receipt keeps it, so a failed run between two others does not lose it
+    state = {"sample": sample, "bound_frozen_sha256": bound}
     off = minhash_off(cfg)
     for step in STEPS:
         if off and step in DEDUP_STEPS:
