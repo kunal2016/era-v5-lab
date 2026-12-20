@@ -39,14 +39,19 @@ def _sha(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
-def commit(tmp_path, store, cfg, dic, pid, docs, index):
+def commit(tmp_path, store, cfg, dic, pid, docs, index, drop=()):
     """One part through Data A's writer in dictionary mode, committed to the store: out/<pid>/<attempt>/ and done/<pid>.json listing
-    every file (key, bytes, sha256). index is the part's first shard number: each part of a run has its own block of numbers.
+    every file (key, bytes, sha256). index is the part's first shard number: each part of a run has its own block of numbers. drop:
+    manifest keys taken out of its train shard manifests before the done marker is written (so the marker lists them as they are).
     Returns {shard_id: payload_sha256} of its train shards."""
     work = tmp_path / f"w-{pid}"
     W.sw.main(W.argv(dic, W.part(work, cfg, docs), cfg, work / "shards", extra=("--index", str(index))))
     folder = Path(store) / "out" / pid / "aaaaaaaaaaaa-000"
     shutil.copytree(work / "shards", folder)
+    for p in sorted(folder.glob("*.json")) if drop else ():
+        m = json.loads(p.read_text(encoding="utf-8"))
+        if sl.is_shard_manifest(p.name) and m.get("split") == "train":
+            p.write_text(json.dumps({k: v for k, v in m.items() if k not in drop}, indent=2) + "\n", encoding="utf-8")
     (Path(store) / "done").mkdir(parents=True, exist_ok=True)
     outs = [{"key": f"out/{pid}/aaaaaaaaaaaa-000/{p.name}", "bytes": p.stat().st_size, "sha256": _sha(p)}
             for p in sorted(folder.iterdir()) if p.is_file()]
@@ -139,6 +144,68 @@ def test_a_shard_manifest_no_done_marker_lists_is_refused(tmp_path, cfg, dic, le
     code, s = check_view(dic, view, leak_check, tmp_path / "leak")
     assert code == 2 and s is None
     assert "not listed by a done marker" in capsys.readouterr().out
+
+
+PICK = {   # case: the line view_leak_check refuses with
+    "new_shard_id": "heldout_leak_check would read 1 train shard(s) that no done marker lists",
+    "left_out": "heldout_leak_check would leave out 1 committed train shard(s)",
+    "replaced": "heldout_leak_check would read another file than the committed manifest for 1 train shard(s)",
+}
+
+
+@pytest.mark.parametrize("case", PICK)
+def test_a_train_shard_the_checker_would_pick_that_is_not_the_committed_one_is_refused(tmp_path, cfg, dic, leak_check, capsys, case):
+    """Review of 43ece438: shard_folders() finds unlisted manifests by name (<pack>-<split>-<6 digits>.json), but heldout_leak_check
+    picks train shards by content (every *.json with the manifest fields and split train). Its pick must be exactly the view's committed
+    train manifests. Two parts; the second's manifest is the one the case is about:
+      new_shard_id  extra.json, its fields with another shard_id, no done marker listing it: read as one more shard
+      left_out      its committed manifest has no sample_metadata_sha256 (a field the checker needs): the shard would be left out
+      replaced      as left_out, plus extra.json with that shard's full fields: the checker would read extra.json instead"""
+    store, view = tmp_path / "store", tmp_path / "view"
+    commit(tmp_path, store, cfg, dic, "pk-a--p0", CLEAN_A, 528)
+    second = commit(tmp_path, store, cfg, dic, "pk-a--p1", CLEAN_B, 560, drop=() if case == "new_shard_id" else ("sample_metadata_sha256",))
+    assert fsv.main(["freeze", "--store", str(store), "--view", str(view)]) == 0
+    manifest = next(Path(p) for p in sl.committed_manifests(view, sl.is_shard_manifest)
+                    if json.loads(Path(p).read_text(encoding="utf-8"))["shard_id"] in second)
+    m = json.loads(manifest.read_text(encoding="utf-8"))
+    if case == "new_shard_id":
+        (manifest.parent / "extra.json").write_text(json.dumps({**m, "shard_id": "pk-a-train-999998"}), encoding="utf-8")
+    elif case == "replaced":
+        full = {**m, "sample_metadata_sha256": _sha(manifest.parent / m["sample_metadata_uri"])}
+        (manifest.parent / "extra.json").write_text(json.dumps(full), encoding="utf-8")
+    code, s = check_view(dic, view, leak_check, tmp_path / "leak")
+    assert code == 2 and s is None
+    assert PICK[case] in capsys.readouterr().out
+
+
+def test_a_second_manifest_for_a_committed_shard_is_refused_before_the_check_runs(tmp_path, cfg, dic, leak_check, capsys):
+    """extra.json with a committed manifest's fields and the same shard_id: heldout_leak_check's train_shards() refuses a shard_id
+    twice. The wrapper now asks it before the check runs, so it is refused there, with the checker's own words, and the run
+    (its "shard folders in the view" line) never starts."""
+    store, view = tmp_path / "store", tmp_path / "view"
+    commit(tmp_path, store, cfg, dic, "pk-a--p0", CLEAN_A, 624)
+    assert fsv.main(["freeze", "--store", str(store), "--view", str(view)]) == 0
+    manifest = next(Path(p) for p in sl.committed_manifests(view, sl.is_shard_manifest)
+                    if json.loads(Path(p).read_text(encoding="utf-8"))["split"] == "train")
+    shutil.copy(manifest, manifest.parent / "extra.json")
+    code, s = check_view(dic, view, leak_check, tmp_path / "leak")
+    out = capsys.readouterr().out
+    assert code == 2 and s is None
+    assert "appears twice" in out and "shard folders in the view" not in out
+
+
+def test_a_json_file_that_is_not_a_train_manifest_beside_the_shards_is_not_refused(tmp_path, cfg, dic, leak_check):
+    """The near miss: a JSON file no done marker lists but without a manifest's fields (and the writer's quality reports) is not a
+    shard heldout_leak_check would read, so the view checks and the trainer accepts the summary for the loader's shards."""
+    store, view = tmp_path / "store", tmp_path / "view"
+    shards = commit(tmp_path, store, cfg, dic, "pk-a--p0", CLEAN_A, 592)
+    assert fsv.main(["freeze", "--store", str(store), "--view", str(view)]) == 0
+    folder = Path(sl.committed_manifests(view, sl.is_shard_manifest)[0]).parent
+    (folder / "notes.json").write_text(json.dumps({"shard_id": "pk-a-train-999997", "split": "train"}), encoding="utf-8")
+    assert any(p.name.endswith(".quality_report.json") for p in folder.iterdir())
+    code, s = check_view(dic, view, leak_check, tmp_path / "leak")
+    assert code == 0 and s["sets"]["train"]["shards"] == len(shards)
+    assert guard(leak_check, s, shards, dic) == []
 
 
 def test_a_refused_rerun_leaves_no_summary_from_an_earlier_passing_run(tmp_path, cfg, dic, leak_check, capsys):
