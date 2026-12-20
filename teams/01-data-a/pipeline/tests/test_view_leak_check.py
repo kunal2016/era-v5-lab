@@ -106,8 +106,61 @@ def test_only_the_views_parts_are_checked_not_a_part_committed_after_the_freeze(
     code, s = check_view(dic, view, leak_check, tmp_path / "leak-view")
     assert code == 0 and s["sets"]["train"]["shards"] == len(shards)
     assert guard(leak_check, s, shards, dic) == []
-    code, _ = check_view(dic, store, leak_check, tmp_path / "leak-store")    # the live store holds the planted part
-    assert code == 1
+
+
+def test_the_live_store_is_refused_only_a_frozen_view_is_checked(tmp_path, cfg, dic, leak_check, capsys):
+    store = tmp_path / "store"
+    commit(tmp_path, store, cfg, dic, "pk-a--p0", PLANTED, 400)             # the live store even holds a leak: it is still refused
+    code, s = check_view(dic, store, leak_check, tmp_path / "leak-store")
+    assert code == 2 and s is None
+    assert "not a frozen view (no FROZEN.json)" in capsys.readouterr().out
+
+
+def test_a_done_marker_changed_after_the_freeze_is_refused(tmp_path, cfg, dic, leak_check, capsys):
+    store, view = tmp_path / "store", tmp_path / "view"
+    commit(tmp_path, store, cfg, dic, "pk-a--p0", CLEAN_A, 464)
+    assert fsv.main(["freeze", "--store", str(store), "--view", str(view)]) == 0
+    marker = view / "done" / "pk-a--p0.json"
+    marker.write_text(marker.read_text(encoding="utf-8") + "\n", encoding="utf-8")   # same outputs, but not the frozen bytes
+    code, s = check_view(dic, view, leak_check, tmp_path / "leak")
+    assert code == 2 and s is None
+    assert "done markers differ from the freeze" in capsys.readouterr().out
+
+
+def test_a_shard_manifest_no_done_marker_lists_is_refused(tmp_path, cfg, dic, leak_check, capsys):
+    """heldout_leak_check reads every manifest of a folder: an unlisted one in a view folder would be checked, so it is refused."""
+    store, view = tmp_path / "store", tmp_path / "view"
+    commit(tmp_path, store, cfg, dic, "pk-a--p0", CLEAN_A, 480)
+    assert fsv.main(["freeze", "--store", str(store), "--view", str(view)]) == 0
+    listed = sl.committed_manifests(view, sl.is_shard_manifest)
+    extra = Path(listed[0]).parent / "pk-a-train-999999.json"           # a manifest name the loader would accept, not in any marker
+    shutil.copy(listed[0], extra)
+    assert sl.is_shard_manifest(extra.name)
+    code, s = check_view(dic, view, leak_check, tmp_path / "leak")
+    assert code == 2 and s is None
+    assert "not listed by a done marker" in capsys.readouterr().out
+
+
+def test_a_refused_rerun_leaves_no_summary_from_an_earlier_passing_run(tmp_path, cfg, dic, leak_check, capsys):
+    store, view, out = tmp_path / "store", tmp_path / "view", tmp_path / "leak"
+    commit(tmp_path, store, cfg, dic, "pk-a--p0", CLEAN_A, 496)
+    assert fsv.main(["freeze", "--store", str(store), "--view", str(view)]) == 0
+    code, s = check_view(dic, view, leak_check, out)
+    assert code == 0 and s["passed"] is True and (out / "leaks.csv").is_file()
+    marker = view / "done" / "pk-a--p0.json"
+    marker.write_text(marker.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    code, s = check_view(dic, view, leak_check, out)                       # same --out, the view no longer checks
+    assert code == 2 and s is None and not (out / "leaks.csv").exists()
+    assert "removed leak_summary.json, leaks.csv of an earlier run" in capsys.readouterr().out
+
+
+def test_a_run_prints_its_time_for_the_rehearsal_record(tmp_path, cfg, dic, leak_check, capsys):
+    store, view = tmp_path / "store", tmp_path / "view"
+    commit(tmp_path, store, cfg, dic, "pk-a--p0", CLEAN_A, 512)
+    assert fsv.main(["freeze", "--store", str(store), "--view", str(view)]) == 0
+    code, _ = check_view(dic, view, leak_check, tmp_path / "leak")
+    assert code == 0
+    assert "heldout_leak_check: exit 0, 1 shard folders," in capsys.readouterr().out
 
 
 def test_a_view_whose_committed_file_changed_is_refused_and_nothing_is_written(tmp_path, cfg, dic, leak_check, capsys):

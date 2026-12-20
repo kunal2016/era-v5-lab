@@ -258,18 +258,26 @@ the length of a command line:
 python3 -I teams/01-data-a/pipeline/view_leak_check.py --view "$RUN/train_view" \
   --heldout teams/05-architecture/heldout_v1/data/heldout_v1.jsonl --tokenizer "$TOKENIZER" \
   --byte-table "$BYTE_TABLE_DIR" --out "$RUN/train_view_leak"
-# exit 0: no leak; 1: a leak (leaks.csv names each pair); 2: refused (the view or a shard does not check)
+# exit 0: no leak; 1: a leak (leaks.csv names each pair); 2: refused (not a frozen view, the view changed since its freeze,
+# or a shard folder holds a manifest no done marker lists)
 ```
 
 Then add `--leak-check=$RUN/train_view_leak/leak_summary.json` to `V5_TRAIN_ARGS_FILE`, next to `--mixture-config`.
 
 - Run it on the view the loader reads, after `freeze`: the summary covers that view's shards. A new view (later parts joining) needs a
-  new check and a new `--leak-check`.
+  new check and a new `--leak-check`. It refuses the live store (no `FROZEN.json`) and a view that no longer checks as
+  `frozen_store_view.py check` does (done markers, listed objects, store catalog), before reading any shard.
+- It removes `leak_summary.json` and `leaks.csv` from `--out` before it checks anything, so a refused or failed run never leaves an
+  earlier passing summary there for the trainer.
 - `--heldout` must be the same file as the run's `--heldout-data`: the trainer compares its sha256.
 - The check reports; it removes nothing, and it is not part of `finish_data_a.py`. What a leak means for the corpus is #1990's question
   (TSAI): with a leak, the trainer does not start, and the pairs in `leaks.csv` go to TSAI with the summary.
-- It reads every train shard and decodes each document with the byte table. On the full run's view it is a job of its own; measure it on
-  the rehearsal's shards before launch.
+- It reads every train shard and decodes each document with the byte table. On the full run's view it is a job of its own: it prints its
+  time (`heldout_leak_check: exit N, K shard folders, S s`). Record it for the full-scale rehearsal before launch:
+
+  | Rehearsal | View (parts, shard folders) | Time | Machine |
+  | --- | --- | --- | --- |
+  | (to run) | | | |
 
 ## If something fails
 
