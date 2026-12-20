@@ -267,6 +267,8 @@ Then add `--leak-check=$RUN/train_view_leak/leak_summary.json` to `V5_TRAIN_ARGS
 - Run it on the view the loader reads, after `freeze`: the summary covers that view's shards. A new view (later parts joining) needs a
   new check and a new `--leak-check`. It refuses the live store (no `FROZEN.json`) and a view that no longer checks as
   `frozen_store_view.py check` does (done markers, listed objects, store catalog), before reading any shard.
+- The summary covers the view's pretraining shards only. Post-training shards (SFT, RL, DPO) are not in the store, so a passing summary
+  says nothing about them. A shard in the view whose manifest lacks a field the checker needs is refused (exit 2), not skipped.
 - It removes `leak_summary.json` and `leaks.csv` from `--out` before it checks anything, so a refused or failed run never leaves an
   earlier passing summary there for the trainer.
 - `--heldout` must be the same file as the run's `--heldout-data`: the trainer compares its sha256.
