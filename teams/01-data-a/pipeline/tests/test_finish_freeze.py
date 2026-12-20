@@ -72,11 +72,12 @@ def store(tmp_path, cfg, dic):
     return conf
 
 
-def step(conf, parts):
-    """Step 8 as finish() runs it: its commands, their exit codes, then the links (Failed when one does not hold)."""
+def step(conf, parts, state=None):
+    """Step 8 as finish() runs it: its commands, their exit codes, then the links (Failed when one does not hold). `state` is what finish()
+    passes: on a resume, the FROZEN.json sha256 of the last successful freeze (bound_frozen_sha256)."""
     cmds = fin.freeze_commands(conf, sys.executable)
     codes = [fin.run_command(c, Path(conf["out"]) / "logs" / "freeze.log") for c in cmds]
-    return [c[3] for c in cmds], codes, (lambda: fin.check_step("freeze", conf, {"out": conf["out"] + "/r2b"}, parts, {}))
+    return [c[3] for c in cmds], codes, (lambda: fin.check_step("freeze", conf, {"out": conf["out"] + "/r2b"}, parts, state or {}))
 
 
 def test_the_step_freezes_the_verified_store_and_records_the_view_and_both_loader_pins(store):
@@ -173,3 +174,73 @@ def test_the_training_handover_is_ready_only_with_a_view_and_both_loader_pins():
         assert got["training_handover"] == "blocked" and got["training_handover_reason"]
     assert fin.training_handover({"status": "skipped", "reason": fin.VIEW_NULL}, None) == {
         "training_handover": "blocked", "training_handover_reason": fin.VIEW_NULL}
+
+
+# --- Data A review on #2267 (19 Dec): the frozen markers are exactly the queued parts, and a resumed freeze is bound to the last good one ---
+
+def reseal(view, claimed_parts):
+    """Rewrite FROZEN.json to match the view's done/ as it now is (markers, store catalog, loader pins), while its "parts" claims
+    `claimed_parts`: a view that frozen_store_view.py check passes, but whose frozen markers are not the parts it claims."""
+    f = Path(view) / fin.FROZEN
+    rec = json.loads(f.read_text(encoding="utf-8"))
+    rec["markers_sha256"] = {m.stem: _sha(m) for m in sorted((Path(view) / "done").glob("*.json"))}
+    rec["store_catalog_sha256"] = fsv.sl.committed_catalog_sha256(Path(view))
+    rec["loader_pins"] = fsv.loader_pins(Path(view))
+    rec["parts"], rec["part_count"] = sorted(claimed_parts), len(claimed_parts)
+    f.write_text(json.dumps(rec, indent=1, sort_keys=True), encoding="utf-8")
+
+
+def test_data_a_review_an_incomplete_view_is_refused_even_when_its_frozen_record_claims_every_queued_part(store):
+    parts = sorted(DOCS)
+    step(store, parts)
+    view = Path(store["view"])
+    (view / "done" / "pk-b--part-00000.json").unlink()                      # a frozen marker gone ...
+    reseal(view, parts)                                                       # ... and FROZEN.json still claiming all three parts
+    assert fsv.check(view) == []                                              # the view reads as its record says
+    names, codes, links = step(store, parts)
+    assert names == ["check"] and codes == [0]
+    with pytest.raises(fin.Failed, match=r"not exactly the queued parts: 2 marker files, 2 in FROZEN.json's markers_sha256, 3 queued "
+                                         r"\(queued, no marker: \['pk-b--part-00000'\]"):
+        links()
+
+
+def test_data_a_review_a_view_with_a_marker_of_a_part_not_queued_is_refused(store, tmp_path, cfg, dic):
+    parts = sorted(DOCS)
+    DOCS["pk-c--part-00000"] = [W.doc("d0", " w1 w2 a part that is not queued")]
+    try:
+        commit(tmp_path, store["store"], cfg, dic, "pk-c--part-00000", 512)
+    finally:
+        del DOCS["pk-c--part-00000"]
+    step(store, parts)                                                        # the view freezes all four committed parts
+    view = Path(store["view"])
+    reseal(view, parts)                                                       # FROZEN.json claims only the three queued ones
+    names, codes, links = step(store, parts)
+    assert names == ["check"] and codes == [0]
+    with pytest.raises(fin.Failed, match=r"not exactly the queued parts: 4 marker files, .*marker, not queued: \['pk-c--part-00000'\]"):
+        links()
+
+
+def test_data_a_review_a_view_replaced_after_a_successful_freeze_is_refused_on_the_resume(store):
+    import datetime
+    parts = sorted(DOCS)
+    _, codes, links = step(store, parts)
+    first = links()["frozen_sha256"]
+    view = Path(store["view"])
+    shutil.rmtree(view)
+    fsv.freeze(store["store"], view, now=datetime.datetime(2026, 12, 31, tzinfo=datetime.timezone.utc))   # the same store, frozen again
+    assert fsv.check(view) == [] and _sha(view / fin.FROZEN) != first
+    names, codes, links = step(store, parts, {"bound_frozen_sha256": first})
+    assert names == ["check"] and codes == [0]
+    with pytest.raises(fin.Failed, match=r"not the .* that the last successful finish in this out folder recorded: the view was replaced"):
+        links()
+    assert step(store, parts, {"bound_frozen_sha256": _sha(view / fin.FROZEN)})[2]()["frozen_sha256"] == _sha(view / fin.FROZEN)
+
+
+def test_data_a_review_the_binding_comes_from_the_last_successful_freeze_and_survives_a_failed_run():
+    good = {"steps": {"freeze": {"status": "passed", "checked": {"frozen_sha256": "a" * 64}}}}
+    assert fin.bound_frozen_sha256(good) == "a" * 64
+    failed_later = {"status": "failed", "failed_step": "store_check", "steps": {"store_check": {"status": "failed"}}, "bound_frozen_sha256": "a" * 64}
+    assert fin.bound_frozen_sha256(failed_later) == "a" * 64                  # a run that failed before step 8 keeps the binding
+    assert fin.bound_frozen_sha256({}) is None                                 # no earlier receipt: the first freeze
+    assert fin.bound_frozen_sha256({"steps": {"freeze": {"status": "failed", "checked": {"frozen_sha256": "a" * 64}}}}) is None
+    assert fin.bound_frozen_sha256({"bound_frozen_sha256": "not hex"}) is None

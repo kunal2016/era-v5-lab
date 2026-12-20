@@ -207,6 +207,20 @@ def test_a_second_run_is_a_resume_and_changes_nothing(setup):
     assert receipt(config)["steps"]["r2b"]["checked"]["drop_list_sha256"] == first
 
 
+
+def test_data_a_review_a_resume_keeps_the_binding_to_the_last_successful_freeze_in_every_receipt_after_it(setup):
+    """#2267 review: the FROZEN.json sha256 of the last freeze that passed in this out folder is carried into each later receipt
+    (bound_frozen_sha256), also through a run that has no step 8 of its own, so a view replaced later is refused on any resume."""
+    path, config = setup
+    assert fin.main(["--config", str(path)]) == 0
+    r = receipt(config)
+    assert "bound_frozen_sha256" not in r                                     # no freeze has passed here yet
+    r["steps"]["freeze"] = {"status": "passed", "checked": {"frozen_sha256": "c" * 64}}   # as a finish whose step 8 passed leaves it
+    (REPO / config["out"] / fin.RECEIPT).write_text(json.dumps(r), encoding="utf-8")
+    for _ in range(2):                                                        # the next run, and the one after it
+        assert fin.main(["--config", str(path)]) == 0
+        assert receipt(config)["bound_frozen_sha256"] == "c" * 64
+
 def test_a_failed_store_check_stops_before_r2b(setup, capsys):
     path, config = setup
     with open(REPO / config["queue"], "a", encoding="utf-8") as f:   # a queued part that never streamed
