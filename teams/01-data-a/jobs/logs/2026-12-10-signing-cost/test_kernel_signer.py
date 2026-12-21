@@ -105,6 +105,29 @@ def test_the_compiled_signer_writes_mains_files(kernel, tmp_path, pack, n):
     assert files["kernel"] == files["python"]
 
 
+@pytest.mark.parametrize("pack,n", [("code-go", 300), ("code-python", 40), ("code-rust", 60), ("en-dclm", 200)])
+def test_the_compiled_signer_with_the_fast_tokeniser_writes_the_fast_python_files(kernel, tmp_path, monkeypatch, pack, n):
+    """The fast tokeniser changes the code 5-grams, so the reference is main's PartSigner with code_shingles_fast."""
+    import fast_code_tokens as fct
+    rng = random.Random(11)
+    docs = [(2 * r + 1, pack, f"id{r}", text(rng, pack), None) for r in range(n)]
+    files = {}
+    for name in ("python_fast", "kernel_fast"):
+        if name == "python_fast":
+            with monkeypatch.context() as m:
+                m.setattr(ps, "code_shingles", fct.code_shingles_fast)
+                signer = ps.PartSigner({}, spool_dir=tmp_path / name / "spool")
+                for d in docs:
+                    signer.add(*d)
+        else:
+            signer = ks.KernelPartSigner({}, spool_dir=tmp_path / name / "spool", binary=kernel, batch=64,
+                                         tokens=fct.code_tokens_fast)
+            for d in docs:
+                signer.add(*d)
+        files[name] = signer.write(tmp_path / name, f"train/{pack}/part-00000.parquet", "train", pack, "0" * 64)["files"]
+    assert files["kernel_fast"] == files["python_fast"]
+
+
 def test_a_signer_without_a_binary_is_refused():
     with pytest.raises(ValueError):
         ks.KernelPartSigner({})
@@ -162,8 +185,11 @@ def test_python_and_sigkernel_modes_are_refused_when_a_native_kernel_is_active(m
 def test_sigkernel_mode_records_its_binary_sha256(tmp_path):
     f, sha = lib(tmp_path)
     b = bench.active_backend("sigkernel", HOOK_OFF, {}, str(f))
-    assert b == {"name": "sigkernel", "signature": "sigkernel (5-gram hashing and MinHash)", "binary": str(f),
-                 "binary_sha256": sha}
+    assert b == {"name": "sigkernel", "signature": "sigkernel (5-gram hashing and MinHash)", "code_tokens": "Pygments",
+                 "binary": str(f), "binary_sha256": sha}
+    fast = bench.active_backend("sigkernel_fast", HOOK_OFF, {}, str(f))
+    assert fast["name"] == "sigkernel" and fast["code_tokens"] == "fast_code_tokens" and fast["binary_sha256"] == sha
+    assert bench.active_backend("python_fast", NO_HOOK, {})["code_tokens"] == "fast_code_tokens"
     assert bench.active_backend("python", NO_HOOK, {})["native_hook"] == "absent on this checkout"
 
 

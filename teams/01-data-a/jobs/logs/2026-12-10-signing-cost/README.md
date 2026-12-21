@@ -168,11 +168,13 @@ imports it, and the fast code tokeniser is not included (it changes the method).
 - `bench_signer_path.py`: CPU of `PartSigner.add` + `write` on a cleaned part, each mode in a fresh process: main's
   Python signer, `KernelPartSigner`, and optionally a kernel that replaces `minhash_overlap.signature()` alone through
   `MINHASH_NATIVE_LIB` / `MINHASH_NATIVE_SHA256` (#2322), on a checkout that has it. The kernel's own process CPU is
-  counted. It reports a speed-up only when every mode wrote the Python signer's files. Before timing, each run names
+  counted. It reports a speed-up only when every mode wrote its reference's files: the Python signer's, or
+  `python_fast`'s for the fast-tokeniser modes (`same_files_as_reference`, `files_checked_against` in `results.json`).
+  Before timing, each run names
   the backend it really uses and stops if it is not the mode's own: `native` needs `minhash_overlap._native()` (#2322's
   hook) to return a loaded kernel whose library has the sha256 given, so on a checkout without that hook it stops
-  instead of timing the Python signer; `python` and `sigkernel` need no native kernel active. `results.json` records
-  each mode's backend and the sha256 of the binary it ran.
+  instead of timing the Python signer; the other modes need no native kernel active. `results.json` records each
+  mode's backend, its code tokeniser and the sha256 of the binary it ran.
 
 This is the quantity #2322 measured (the per-document signing path, 1.24x there), so the two can be compared on the
 same parts. Results, 19 Dec, one 16-CPU machine (WSL), the cleaned parts of section 1's raw parts (`clean_off`): CPU
@@ -192,6 +194,21 @@ a fresh process; every run of every mode wrote the Python signer's files (same s
 - en-dclm's runs wrote their temporary files to a RAM-backed temporary folder, code-js-ts's to disk (`TMPDIR`); this touches only
   `write`, a few seconds of each run, in every mode alike.
 
+Code with the fast tokeniser as well (`bench_signer_path.py --fast`): `python_fast` is main's `PartSigner` with
+`code_shingles_fast`, `sigkernel_fast` is `KernelPartSigner` with `code_tokens_fast`. The fast tokeniser changes the code
+5-grams (section 3), so these two are checked against each other, not against main's files:
+
+| Part | Python signer (Pygments) | Python, fast tokeniser | Compiled signer, fast tokeniser |
+| --- | --- | --- | --- |
+| code-js-ts (85,596 documents, 232 MB text) | 300.5 s | 128.5 s (2.34x) | **82.0 s (3.66x**; 1.57x over the fast tokeniser alone) |
+
+- Same machine, 19 Dec, median of 3; each fast mode wrote `python_fast`'s files in every run. The Python (Pygments)
+  baseline varied between runs (360.8 s in the run above, 300.5 s here), so each table's ratios use its own run's
+  baseline.
+- On code the fast tokeniser is the larger step (2.34x); the compiled signer then adds 1.57x, more than with Pygments
+  (1.20x), because hashing is a larger share once Pygments is gone. #1803's clean-stage figures point the same way
+  (code-js-ts signing's extra time 282 s with Pygments, 86 s with both; fork only).
+
 Not done: 14 tests in the dedup and provenance suites fail on main (streamed-run and caps-table helpers changed by later
 PRs; the same with and without these fixes) and need repair before dedup can return; the compiled signer is measured
 on one prose part and two code parts only.
@@ -205,7 +222,7 @@ on one prose part and two code parts only.
 | `sigkernel/`, `sig_kernel.py` | The compiled signer's kernel (Rust, standard library only) and its Python side: 5-gram hashing and MinHash, byte for byte |
 | `kernel_signer.py` | `KernelPartSigner`: main's `PartSigner` with the hashing and MinHash in sigkernel (evidence only) |
 | `test_kernel_signer.py` | The kernel and `KernelPartSigner` give main's hashes, signatures and files exactly |
-| `bench_signer_path.py` | Signing path (`add` + `write`) CPU per mode on a cleaned part, each mode in a fresh process; checks the files match |
+| `bench_signer_path.py` | Signing path (`add` + `write`) CPU per mode on a cleaned part, each mode in a fresh process; checks the files match; `--fast` adds the fast tokeniser's modes |
 | `fast_code_tokens.py`, `test_fast_code_tokens.py` | The fast code tokeniser (evidence; a method change, used by no stage) and its 36 tests against `code_shingles` |
 | `code_tokens_eval.py` | Pygments against `fast_code_tokens.py` on a cleaned sample's code packs (runs from main) |
 

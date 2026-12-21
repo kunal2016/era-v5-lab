@@ -3,6 +3,7 @@ to sigkernel (this folder's sigkernel/ and sig_kernel.py). Evidence only: no pip
 
     from kernel_signer import KernelPartSigner
     signer = KernelPartSigner(settings, spool_dir=..., binary="<built sigkernel>")   # then add() / write() as PartSigner
+    signer = KernelPartSigner(..., tokens=fast_code_tokens.code_tokens_fast)         # code tokens by the fast tokeniser
 
 What stays in Python, as in main's PartSigner: the H1 key, its sha256, the number digest and Pygments code tokenising.
 What moves to the kernel: jaccard_matrix.gram_hashes (the pandas SipHash of each word or token, then the 5-gram
@@ -11,7 +12,9 @@ Every file write() makes is byte for byte what main's PartSigner writes (test_ke
 settings and the fingerprint are unchanged.
 
 code_tokens() repeats the token loop of overlap_rules.code_shingles without its last step (gram_hashes); the test checks
-that gram_hashes(code_tokens(...)) equals code_shingles(...) on every code pack's lexer.
+that gram_hashes(code_tokens(...)) equals code_shingles(...) on every code pack's lexer. `tokens` replaces it, for
+example with fast_code_tokens.code_tokens_fast (a method change: the code files then match a Python signer that uses
+code_shingles_fast, not main's).
 """
 import hashlib
 import re
@@ -49,11 +52,12 @@ def code_tokens(text, pack):
 
 
 class KernelPartSigner(ps.PartSigner):
-    def __init__(self, settings=None, spool_dir=None, sig_block=ps.SIG_BLOCK, binary=None, batch=BATCH):
+    def __init__(self, settings=None, spool_dir=None, sig_block=ps.SIG_BLOCK, binary=None, batch=BATCH, tokens=None):
         if not binary:
             raise ValueError("binary: a built sigkernel (cargo build --release in sigkernel/)")
         super().__init__(settings, spool_dir, sig_block)
         self.batch, self.pending = batch, []
+        self.tokens = tokens or code_tokens
         self.kernel = SigKernel(binary, self.a, self.b, self.settings["k"])
 
     def add(self, row, pack, doc_id, text, url=None):
@@ -68,7 +72,7 @@ class KernelPartSigner(ps.PartSigner):
         self.urls.append(1 if url else 0)
         code = None
         if domain(pack) == "code":
-            tokens, lines = code_tokens(text or "", pack)
+            tokens, lines = self.tokens(text or "", pack)
             code = (len(self.rows) - 1, lines, tokens)
         self.pending.append((key, code))
         if len(self.pending) >= self.batch:
