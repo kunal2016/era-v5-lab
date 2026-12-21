@@ -79,19 +79,21 @@ change. `code_tokens_eval.py` compared it with Pygments on the cleaned sample's 
 every candidate pair that either tokeniser's LSH 32 x 4 proposed is scored by both rules (the code duplicate rule,
 Jaccard at least 0.85 and at least 20 lines). So the table compares the two rules on the same candidates; it is not
 two independent dedup runs. `code_tokens_eval.py` now also reports `independent_pairs`, each tokeniser's own LSH
-candidates and rule, as a run with only that tokeniser would find them; those counts come from its next run:
+candidates and rule, as a run with only that tokeniser would find them (rerun on the same sample, 21 Dec):
 
-| Pack | Documents | Speed-up | Pairs: Pygments / fast / both |
-| --- | --- | --- | --- |
-| code-rust | 58,200 | 4.4x | 530 / 530 / 530 |
-| code-python | 72,604 | 6.3x | 24 / 23 / 23 |
-| code-go | 76,955 | 3.9x | 6 / 6 / 6 |
-| code-cpp | 54,587 | 6.7x | 5 / 4 / 4 |
-| code-java | 84,678 | 4.3x | 3 / 3 / 2 |
-| code-js-ts | 116,061 | 4.9x | 0 / 0 / 0 |
-| All | 462,885 | 5.1x | 568 / 566 / 565 |
+| Pack | Documents | Speed-up | Pairs (pooled): Pygments / fast / both | Pairs (independent): Pygments / fast / both |
+| --- | --- | --- | --- | --- |
+| code-rust | 58,200 | 4.4x | 530 / 530 / 530 | 530 / 530 / 530 |
+| code-python | 72,604 | 6.3x | 24 / 23 / 23 | 24 / 23 / 23 |
+| code-go | 76,955 | 3.9x | 6 / 6 / 6 | 6 / 6 / 6 |
+| code-cpp | 54,587 | 6.7x | 5 / 4 / 4 | 5 / 4 / 4 |
+| code-java | 84,678 | 4.3x | 3 / 3 / 2 | 3 / 3 / 2 |
+| code-js-ts | 116,061 | 4.9x | 0 / 0 / 0 | 0 / 0 / 0 |
+| All | 462,885 | 5.1x | 568 / 566 / 565 | 568 / 566 / 565 |
 
-On the pooled candidates, 565 of Pygments' 568 pairs (99.5%), 1 extra; three of the four disagreements sit at the threshold (Pygments 0.854 to
+On the pooled candidates, 565 of Pygments' 568 pairs (99.5%), 1 extra. Run independently, each tokeniser finds the same pairs as on the
+pooled candidates in every pack (565 found by both; 3 only by Pygments, 1 only by the fast tokeniser), so the pooled LSH
+added no pair that a tokeniser's own LSH missed; three of the four disagreements sit at the threshold (Pygments 0.854 to
 0.861, fast 0.831 to 0.842). A threshold of 0.84 would add 85 extra pairs, so the rule stays at 0.85. 36 documents count
 lines differently for the 20-line rule.
 
@@ -153,7 +155,7 @@ estimate); the H1 key and number digest in Python set a floor near 1.6 to 1.7 ti
 2. When does training need the drop list? The loader's `config_sha256` includes the drop list's SHA256, so a run started
    without one cannot take one mid-run: training waits, or the list applies from a later stage or mixture change.
 3. Where does a side channel read text: decoded shards, kept cleaned parts, or H1 in the stream?
-4. Is the fast code tokeniser acceptable (565 of 568 pairs on pooled candidates, 1 extra, 59 to 69% less signing time on code)?
+4. Is the fast code tokeniser acceptable (565 of 568 pairs, pooled and independent, 1 extra, 59 to 69% less signing time on code)?
 
 ### 3b. The compiled signer from main (19 Dec)
 
