@@ -113,7 +113,8 @@ logs/verify_shards.log say why).
 RESUME  Run the same command again. R2b keeps the jobs it finished (.done files); the stamp leaves a manifest that already
 names this drop list as it is; the checks run again; a view this store already froze is checked, not frozen again, and only
 the view the last successful freeze in <out> recorded is accepted (the receipt's bound_frozen_sha256 keeps that sha256 across
-runs, also across a run that failed before step 8) (a
+runs, also across a run that failed before step 8); once a freeze passed here, freeze is never run again: if that view
+is gone, step 8 stops before any command, so no view is made a second time (a
 view folder that is not empty and has no FROZEN.json, from a freeze that stopped, is refused: remove it, it holds only
 copies of done markers and a link to the store's out/). A receipt in <out> for another config is refused.
 
@@ -342,8 +343,9 @@ def spec_argv(sh):
     return argv
 
 
-def commands(cfg, r2b, parts, sample):
-    """{step: [command, ...]}: every command each step runs, from the repository root."""
+def commands(cfg, r2b, parts, sample, bound=None):
+    """{step: [command, ...]}: every command each step runs, from the repository root. bound: the FROZEN.json sha256 of the
+    last successful freeze in this out folder (bound_frozen_sha256), if any."""
     py, out, r2b_out = sys.executable, path_of(cfg["out"]), path_of(r2b["out"])
     dl, gs = str(r2b_out / "drop_list.csv"), str(r2b_out / "global_dedup_summary.json")
     inv = [py, "-I", SCRIPTS["part_invariants"], "--store", cfg["store"], "--queue", cfg["queue"],
@@ -363,14 +365,16 @@ def commands(cfg, r2b, parts, sample):
             "stamped_check": [inv + ["--drop-list", dl, "--stamped", "--out", str(out / "stamped_check")]],
             "verify_shards": verify,
             "s3_readback": s3,
-            "freeze": freeze_commands(cfg, py) if cfg["view"] is not None else []}
+            "freeze": freeze_commands(cfg, py, bound) if cfg["view"] is not None else []}
 
 
-def freeze_commands(cfg, py):
-    """freeze then check; on a resume (the view holds a FROZEN.json) only check: the view is made once (#1996, row 28a)."""
+def freeze_commands(cfg, py, bound=None):
+    """freeze then check; on a resume only check: the view is made once (#1996, row 28a). A resume is one where the view holds
+    a FROZEN.json, or where a successful freeze is recorded in this out folder (bound, its FROZEN.json sha256): then freeze is
+    never scheduled, even if the view is gone, so a missing view is refused, not made again (Data A lead review, 21 Dec)."""
     fsv, view = SCRIPTS["frozen_store_view"], cfg["view"]
     check = [py, "-I", fsv, "check", "--view", view]
-    if (path_of(view) / FROZEN).is_file():
+    if bound or (path_of(view) / FROZEN).is_file():
         return [check]
     return [[py, "-I", fsv, "freeze", "--store", cfg["store"], "--view", view], check]
 
@@ -561,7 +565,7 @@ def finish(config_path):
             raise Refused(f"{old} is the receipt of another config ({prev.get('config_sha256')}); use another out folder")
     bound = bound_frozen_sha256(prev)
     (out / "logs").mkdir(parents=True, exist_ok=True)
-    cmds = commands(cfg, r2b, parts, sample)
+    cmds = commands(cfg, r2b, parts, sample, bound)
     receipt = {"tool": "finish_data_a.py", "code_sha256": sha256(__file__), "config": cfg, "config_sha256": config_sha,
                "scripts_sha256": {k: sha256(REPO / v) for k, v in SCRIPTS.items()}, "queue_parts": len(parts),
                "verify_sample": {"rule": vs.RULE, "file_sha256": sha256(path_of(cfg["verify_sample"])), "parts": sample},
@@ -592,7 +596,9 @@ def finish(config_path):
         (out / step).mkdir(exist_ok=True)
         missing = [p for p in sample.values() if not (store_layout.upload_dir_strict(path_of(cfg["store"]), p) / vs.SAMPLE_DIR).is_dir()] \
             if step == "verify_shards" else []
-        codes = [] if missing else [run_command(c, log) for c in cmds[step]]
+        # a successful freeze is recorded here but its view is gone: refuse before any command, so no view is made again
+        lost_view = step == "freeze" and bound and not (path_of(cfg["view"]) / FROZEN).is_file()
+        codes = [] if missing or lost_view else [run_command(c, log) for c in cmds[step]]
         entry = {"commands": cmds[step] if step != "verify_shards" else len(cmds[step]), "exit": codes,
                  "seconds": round(time.time() - t0, 1), "log": str(log)}
         if step == "verify_shards":
@@ -602,6 +608,10 @@ def finish(config_path):
             if missing:
                 raise Failed(f"{step}: sampled parts with no {vs.SAMPLE_DIR}/ in their upload (the keep stage did not "
                              f"run or its files were not uploaded): {missing[:10]}")
+            if lost_view:
+                raise Failed(f"{step}: the last successful freeze in this out folder recorded a view with FROZEN.json sha256 {bound}, "
+                             f"and {path_of(cfg['view']) / FROZEN} is gone; nothing was run, and no view is made again (a view is made "
+                             "once, #1996 row 28a). Restore that view, or start a new finish with a new out folder and a new view")
             bad = [(c, i) for i, c in enumerate(codes) if c != 0]
             if bad:
                 what = (f"verify_shards.py found problems in {len(bad)} of {len(codes)} sampled parts: "
@@ -641,7 +651,9 @@ def main(argv=None):
             cfg, r2b = load_config(a.config)
             parts = queue_parts(cfg["queue"])
             skip = freeze_skipped(cfg, minhash_off(cfg))
-            for step, cmds in commands(cfg, r2b, parts, sample_of(cfg, parts)).items():
+            old = path_of(cfg["out"]) / RECEIPT
+            bound = bound_frozen_sha256(json.loads(old.read_text(encoding="utf-8"))) if old.is_file() else None
+            for step, cmds in commands(cfg, r2b, parts, sample_of(cfg, parts), bound).items():
                 print(f"== {step}")
                 if step == "freeze" and skip:
                     print(f"  (does not run: {skip})")

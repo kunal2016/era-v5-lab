@@ -221,6 +221,24 @@ def test_data_a_review_a_resume_keeps_the_binding_to_the_last_successful_freeze_
         assert fin.main(["--config", str(path)]) == 0
         assert receipt(config)["bound_frozen_sha256"] == "c" * 64
 
+def test_data_a_review_a_lost_view_is_refused_before_any_command_runs(setup, monkeypatch):
+    """#2267 review (21 Dec): a successful freeze is recorded in this out folder, and its view is gone. The finish stops at step 8
+    before running anything, so no view is made again (not even one that would be refused afterwards)."""
+    path, config = setup
+    assert fin.main(["--config", str(path)]) == 0
+    r = receipt(config)
+    r["steps"]["freeze"] = {"status": "passed", "checked": {"frozen_sha256": "c" * 64}}   # as a finish whose step 8 passed leaves it
+    (REPO / config["out"] / fin.RECEIPT).write_text(json.dumps(r), encoding="utf-8")
+    monkeypatch.setattr(fin, "freeze_skipped", lambda cfg, off: None)       # let step 8 run here (this store is p1536)
+    view = REPO / config["view"]
+    assert not view.exists()
+    assert fin.main(["--config", str(path)]) == 1
+    r = receipt(config)
+    assert r["failed_step"] == "freeze" and r["steps"]["freeze"]["exit"] == []           # nothing was run
+    assert "is gone; nothing was run, and no view is made again" in r["reason"] and "c" * 64 in r["reason"]
+    assert not view.exists() and r["bound_frozen_sha256"] == "c" * 64      # no view made; the binding is kept
+
+
 def test_a_failed_store_check_stops_before_r2b(setup, capsys):
     path, config = setup
     with open(REPO / config["queue"], "a", encoding="utf-8") as f:   # a queued part that never streamed

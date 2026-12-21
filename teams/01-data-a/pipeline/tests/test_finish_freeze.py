@@ -75,7 +75,7 @@ def store(tmp_path, cfg, dic):
 def step(conf, parts, state=None):
     """Step 8 as finish() runs it: its commands, their exit codes, then the links (Failed when one does not hold). `state` is what finish()
     passes: on a resume, the FROZEN.json sha256 of the last successful freeze (bound_frozen_sha256)."""
-    cmds = fin.freeze_commands(conf, sys.executable)
+    cmds = fin.freeze_commands(conf, sys.executable, (state or {}).get("bound_frozen_sha256"))   # as finish() builds them
     codes = [fin.run_command(c, Path(conf["out"]) / "logs" / "freeze.log") for c in cmds]
     return [c[3] for c in cmds], codes, (lambda: fin.check_step("freeze", conf, {"out": conf["out"] + "/r2b"}, parts, state or {}))
 
@@ -244,3 +244,19 @@ def test_data_a_review_the_binding_comes_from_the_last_successful_freeze_and_sur
     assert fin.bound_frozen_sha256({}) is None                                 # no earlier receipt: the first freeze
     assert fin.bound_frozen_sha256({"steps": {"freeze": {"status": "failed", "checked": {"frozen_sha256": "a" * 64}}}}) is None
     assert fin.bound_frozen_sha256({"bound_frozen_sha256": "not hex"}) is None
+
+
+def test_data_a_review_a_view_lost_after_a_successful_freeze_is_never_made_again(store):
+    """#2267 review (21 Dec): with a successful freeze recorded, a resume whose view is gone schedules only check, which fails
+    and creates nothing; freeze is never scheduled again (a view is made once, #1996 row 28a)."""
+    parts = sorted(DOCS)
+    _, codes, links = step(store, parts)
+    first = links()["frozen_sha256"]
+    view = Path(store["view"])
+    shutil.rmtree(view)
+    names, codes, links = step(store, parts, {"bound_frozen_sha256": first})
+    assert names == ["check"] and codes[0] != 0                                # no freeze scheduled; check finds no view
+    assert not (view / fin.FROZEN).exists()                                   # and nothing made one
+    with pytest.raises(fin.Failed):
+        links()
+    assert fin.freeze_commands(store, sys.executable)[0][3] == "freeze"       # without a recorded freeze, the first run freezes
