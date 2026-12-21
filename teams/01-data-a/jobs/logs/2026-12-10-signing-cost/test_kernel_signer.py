@@ -108,3 +108,79 @@ def test_the_compiled_signer_writes_mains_files(kernel, tmp_path, pack, n):
 def test_a_signer_without_a_binary_is_refused():
     with pytest.raises(ValueError):
         ks.KernelPartSigner({})
+
+
+# --- bench_signer_path.py names the backend each mode really uses, and refuses a wrong one (Vijay's review, #2341) -------
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import types  # noqa: E402
+
+import bench_signer_path as bench  # noqa: E402
+
+NO_HOOK = types.SimpleNamespace()                                  # minhash_overlap on main: no native hook
+HOOK_OFF = types.SimpleNamespace(_native=lambda: None)              # #2322's hook, no kernel loaded
+HOOK_ON = types.SimpleNamespace(_native=lambda: object())           # #2322's hook, a kernel loaded
+
+
+def lib(tmp_path):
+    f = tmp_path / "libminhash_kernel.so"
+    f.write_bytes(b"a made-up kernel library")
+    return f, hashlib.sha256(f.read_bytes()).hexdigest()
+
+
+def test_native_mode_is_refused_on_a_checkout_without_the_native_hook(tmp_path):
+    f, sha = lib(tmp_path)
+    with pytest.raises(SystemExit, match="no native hook .* would time the Python signer"):
+        bench.active_backend("native", NO_HOOK, {"MINHASH_NATIVE_LIB": str(f), "MINHASH_NATIVE_SHA256": sha})
+
+
+def test_native_mode_is_refused_when_the_hook_loaded_no_kernel(tmp_path):
+    f, sha = lib(tmp_path)
+    with pytest.raises(SystemExit, match="loaded no kernel"):
+        bench.active_backend("native", HOOK_OFF, {"MINHASH_NATIVE_LIB": str(f), "MINHASH_NATIVE_SHA256": sha})
+
+
+def test_native_mode_is_refused_when_the_library_is_not_the_one_given(tmp_path):
+    f, _ = lib(tmp_path)
+    with pytest.raises(SystemExit, match="not the " + "0" * 64 + " given"):
+        bench.active_backend("native", HOOK_ON, {"MINHASH_NATIVE_LIB": str(f), "MINHASH_NATIVE_SHA256": "0" * 64})
+
+
+def test_native_mode_records_its_library_and_sha256(tmp_path):
+    f, sha = lib(tmp_path)
+    b = bench.active_backend("native", HOOK_ON, {"MINHASH_NATIVE_LIB": str(f), "MINHASH_NATIVE_SHA256": sha})
+    assert b["name"] == "native" and b["library"] == str(f) and b["library_sha256"] == sha
+
+
+@pytest.mark.parametrize("mode", ["python", "sigkernel"])
+def test_python_and_sigkernel_modes_are_refused_when_a_native_kernel_is_active(mode, tmp_path):
+    f, _ = lib(tmp_path)
+    with pytest.raises(SystemExit, match=f"{mode} mode refused: a native kernel is active"):
+        bench.active_backend(mode, HOOK_ON, {}, str(f))
+
+
+def test_sigkernel_mode_records_its_binary_sha256(tmp_path):
+    f, sha = lib(tmp_path)
+    b = bench.active_backend("sigkernel", HOOK_OFF, {}, str(f))
+    assert b == {"name": "sigkernel", "signature": "sigkernel (5-gram hashing and MinHash)", "binary": str(f),
+                 "binary_sha256": sha}
+    assert bench.active_backend("python", NO_HOOK, {})["native_hook"] == "absent on this checkout"
+
+
+def test_the_benchmark_stops_before_any_result_when_native_is_not_active(tmp_path):
+    """End to end on this checkout: if minhash_overlap has no native hook (main before #2322), --native-lib stops the run
+    with the reason, and no results.json is written, so no Python timing can be reported as native."""
+    import minhash_overlap as mh
+    if getattr(mh, "_native", None) is not None:
+        pytest.skip("this checkout has a native hook (#2322): the refusal case is covered by the unit tests above")
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+    part = tmp_path / "part-00000.parquet"
+    pq.write_table(pa.table({"text": ["one two three four five six", "alpha beta gamma delta epsilon zeta"]}), part)
+    f, sha = lib(tmp_path)
+    out = tmp_path / "out"
+    p = subprocess.run([sys.executable, "-B", str(HERE / "bench_signer_path.py"), str(part), "--pack", "en-dclm",
+                        "--native-lib", str(f), "--native-sha256", sha, "--repeats", "1", "--out", str(out)],
+                       capture_output=True, text=True, env={**os.environ, "TMPDIR": str(tmp_path)})
+    assert p.returncode != 0 and "native run on part-00000.parquet failed" in p.stderr
+    assert "no native hook" in p.stderr and not (out / "results.json").exists()

@@ -161,11 +161,16 @@ imports it, and the fast code tokeniser is not included (it changes the method).
 - `test_kernel_signer.py`: the kernel's 5-gram hashes and signatures equal `jaccard_matrix.shingles` / `gram_hashes`
   and `minhash_overlap.signature` (1,500 word keys and 1,500 token lists), the code tokens equal `code_shingles`
   before hashing on every code lexer, and `KernelPartSigner` writes the same files, by sha256, as main's `PartSigner`
-  (prose, code, math, an empty part, many batches). 21 tests; needs `cargo`.
+  (prose, code, math, an empty part, many batches); and `bench_signer_path.py` refuses a mode whose backend is not
+  its own. 29 tests; the kernel's need `cargo`.
 - `bench_signer_path.py`: CPU of `PartSigner.add` + `write` on a cleaned part, each mode in a fresh process: main's
   Python signer, `KernelPartSigner`, and optionally a kernel that replaces `minhash_overlap.signature()` alone through
   `MINHASH_NATIVE_LIB` / `MINHASH_NATIVE_SHA256` (#2322), on a checkout that has it. The kernel's own process CPU is
-  counted. It reports a speed-up only when every mode wrote the Python signer's files.
+  counted. It reports a speed-up only when every mode wrote the Python signer's files. Before timing, each run names
+  the backend it really uses and stops if it is not the mode's own: `native` needs `minhash_overlap._native()` (#2322's
+  hook) to return a loaded kernel whose library has the sha256 given, so on a checkout without that hook it stops
+  instead of timing the Python signer; `python` and `sigkernel` need no native kernel active. `results.json` records
+  each mode's backend and the sha256 of the binary it ran.
 
 This is the quantity #2322 measured (the per-document signing path, 1.24x there), so the two can be compared on the
 same parts. Results, 19 Dec, one 16-CPU machine (WSL), the cleaned parts of section 1's raw parts (`clean_off`): CPU
