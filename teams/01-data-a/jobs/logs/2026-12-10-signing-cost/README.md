@@ -10,7 +10,7 @@ the point.
 The compiled signer's kernel is in this folder (`sigkernel/`, `sig_kernel.py`, `kernel_signer.py`; section 3b, added
 19 Dec), so its signing-path speed and its byte-identical files can be checked from main with `bench_signer_path.py`.
 The fast code tokeniser is here too (`fast_code_tokens.py`, from `t01-signer-speed`), so `code_tokens_eval.py` (565 of
-568 pairs, and its tokenising times) runs from main. Still *fork only*: the clean-stage figures with the fast tokeniser
+568 pairs on pooled candidates, and its tokenising times) runs from main. Still *fork only*: the clean-stage figures with the fast tokeniser
 or the compiled signer (`bench_sign_cost.py --also-fast` / `--kernel`), because the clean job's workers import
 `dedup/part_signature.py` and using either there is a pipeline change. No pipeline file uses anything in this folder;
 the fast tokeniser changes the method, so using it anywhere needs decision 4 (section 5).
@@ -75,8 +75,11 @@ What remains is mostly fixed per part. On 200,000 made-up documents: 936 MB befo
 
 `fast_code_tokens.py` follows each Pygments lexer's rules (comments, docstrings, Rust doc comments, how each language
 cuts strings) with one compiled regular expression per language. It changes the code 5-grams, so it is a method
-change. `code_tokens_eval.py` compared it with Pygments on the cleaned sample's six code packs (candidate pairs from LSH
-32 x 4 under either tokeniser, then the code duplicate rule, Jaccard at least 0.85 and at least 20 lines, both ways):
+change. `code_tokens_eval.py` compared it with Pygments on the cleaned sample's six code packs. The pairs are pooled:
+every candidate pair that either tokeniser's LSH 32 x 4 proposed is scored by both rules (the code duplicate rule,
+Jaccard at least 0.85 and at least 20 lines). So the table compares the two rules on the same candidates; it is not
+two independent dedup runs. `code_tokens_eval.py` now also reports `independent_pairs`, each tokeniser's own LSH
+candidates and rule, as a run with only that tokeniser would find them; those counts come from its next run:
 
 | Pack | Documents | Speed-up | Pairs: Pygments / fast / both |
 | --- | --- | --- | --- |
@@ -88,7 +91,7 @@ change. `code_tokens_eval.py` compared it with Pygments on the cleaned sample's 
 | code-js-ts | 116,061 | 4.9x | 0 / 0 / 0 |
 | All | 462,885 | 5.1x | 568 / 566 / 565 |
 
-565 of Pygments' 568 pairs (99.5%), 1 extra; three of the four disagreements sit at the threshold (Pygments 0.854 to
+On the pooled candidates, 565 of Pygments' 568 pairs (99.5%), 1 extra; three of the four disagreements sit at the threshold (Pygments 0.854 to
 0.861, fast 0.831 to 0.842). A threshold of 0.84 would add 85 extra pairs, so the rule stays at 0.85. 36 documents count
 lines differently for the 20-line rule.
 
@@ -150,7 +153,7 @@ estimate); the H1 key and number digest in Python set a floor near 1.6 to 1.7 ti
 2. When does training need the drop list? The loader's `config_sha256` includes the drop list's SHA256, so a run started
    without one cannot take one mid-run: training waits, or the list applies from a later stage or mixture change.
 3. Where does a side channel read text: decoded shards, kept cleaned parts, or H1 in the stream?
-4. Is the fast code tokeniser acceptable (565 of 568 pairs, 1 extra, 59 to 69% less signing time on code)?
+4. Is the fast code tokeniser acceptable (565 of 568 pairs on pooled candidates, 1 extra, 59 to 69% less signing time on code)?
 
 ### 3b. The compiled signer from main (19 Dec)
 

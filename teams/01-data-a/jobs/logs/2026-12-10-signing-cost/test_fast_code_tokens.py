@@ -105,3 +105,33 @@ def test_a_python_docstring_is_one_token_and_rust_doc_comments_are_code():
 def test_every_configured_code_pack_has_a_family_and_short_text_gives_no_grams():
     assert {family(p) for p in CODE_LEXERS} <= {"python", "cpp", "java", "go", "rust", "typescript"}
     assert code_shingles_fast("x = 1", "code-python") == (b"", 1)
+
+
+# --- code_tokens_eval.py: pooled candidates against each tokeniser's own (Vijay's review, #2342) ------------------------
+def test_the_eval_reports_pooled_and_independent_pairs(tmp_path):
+    """Pooled pairs score the candidates of either tokeniser's LSH with both rules; independent pairs are each tokeniser's
+    own candidates and rule. Independent is never more than pooled, and planted copies are found both ways."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+    repo = Path(__file__).resolve().parents[5]
+    body = "".join(f"def f{i}(a, b):\n    x = a + b * {i}\n    return x - {i}\n\n" for i in range(12))
+    docs = [body, body.replace("return x - 3", "return x - 33"), body + "# trailing comment\n",
+            "".join(f"class K{i}:\n    v = {i * 7}\n\n" for i in range(30))]
+    folder = tmp_path / "train" / "code-python"
+    folder.mkdir(parents=True)
+    pq.write_table(pa.table({"text": docs}), folder / "part-00000.parquet")
+    out = tmp_path / "out"
+    p = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve().parent / "code_tokens_eval.py"), "--docs",
+                        str(tmp_path / "train"), "--packs", "code-python", "--out", str(out)],
+                       cwd=repo, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr[-2000:]
+    row = json.loads((out / "results.json").read_text())["packs"]["code-python"]
+    pooled, ind = row["pairs"], row["independent_pairs"]
+    assert ind["pygments"] <= pooled["pygments"] and ind["fast"] <= pooled["fast"]
+    assert row["candidates"] >= max(row["candidates_by_tokeniser"].values())
+    assert ind["pygments"] >= 3 and ind["fast"] >= 3 and ind["both"] >= 3        # docs 0, 1 and 2 are copies
+    assert "Independent (each tokeniser's own LSH candidates and rule)" in p.stdout
