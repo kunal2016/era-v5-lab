@@ -89,7 +89,7 @@ candidates and rule, as a run with only that tokeniser would find them (rerun on
 | code-cpp | 54,587 | 6.7x | 5 / 4 / 4 | 5 / 4 / 4 |
 | code-java | 84,678 | 4.3x | 3 / 3 / 2 | 3 / 3 / 2 |
 | code-js-ts | 116,061 | 4.9x | 0 / 0 / 0 | 0 / 0 / 0 |
-| All | 462,885 | 5.1x | 568 / 566 / 565 | 568 / 566 / 565 |
+| All | 463,085 | 5.1x | 568 / 566 / 565 | 568 / 566 / 565 |
 
 On the pooled candidates, 565 of Pygments' 568 pairs (99.5%), 1 extra. Run independently, each tokeniser finds the same pairs as on the
 pooled candidates in every pack (565 found by both; 3 only by Pygments, 1 only by the fast tokeniser), so the pooled LSH
